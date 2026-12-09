@@ -8,6 +8,15 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 - **SamsungRootKit**: https://github.com/shangu2003/SamsungRootKit (forked to https://github.com/onnxscibroccoli/SamsungRootKit)
 - XDA Thread: https://xdaforums.com/t/root-dirtyinit-universal-no-config-u-r-init-s0-root-for-all-samsung-devices.4802242/
 
+## Instructions
+
+See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste).
+
+Covers:
+- Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
+- Bind-mount workaround for `/system` paths (proven on `/system/etc/hosts`)
+- Experimental notes for placing a ksu/ksud binary via the same bind method
+
 ## Confirmed Working (from XDA)
 
 **Device**: SM-A146U (Galaxy A14 5G, Verizon - A146USQUKEZJ3)
