@@ -31,6 +31,17 @@ uid=0(root) gid=0(root) groups=3009(readproc) context=u:r:init:s0
 Permissive
 ```
 
+### Proper KernelSU Versions (from SamsungRootKit)
+
+SamsungRootKit v1.0.0 (used in the confirmed working procedure) embeds the proper dual-variant KernelSU support for late-load / persistence paths:
+
+| Variant | Manager APK | ksud | Package |
+|---------|-------------|------|---------|
+| **KernelSU** | `KernelSU_Manager_v3.3.0_32601.apk` | `ksud-samsung-multi-kdp` (unified multi-KMI, embeds kernelsu.ko for android13-5.15 through android16-6.12) | `me.weishu.kernelsu` |
+| **KernelSU-Next** | `KernelSU_Next_v3.4.0_33294.apk` | `ksud-samsung-multi-kdp-next` | `com.rifsxd.ksunext` |
+
+These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit (u:r:init:s0) the primary path is user-space OverlayFS rather than kernel-level KernelSU, but the SamsungRootKit-first procedure is what provided stable sessions on this firmware.
+
 ### Key Observations
 
 - OverlayFS present in `/proc/filesystems` (`nodev overlay`).
