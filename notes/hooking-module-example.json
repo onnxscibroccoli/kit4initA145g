@@ -1,0 +1,21 @@
+{
+  "module": "pacm-bypass",
+  "version": 3,
+  "name": "ENABLE PACM BYPASS",
+  "description": "PACM is the Protected AT Command Manager. It enforces which AT commands are allowed to pass from AP over to CP, and which are blocked without an EM Token. This module hooks PACM's enforcement methods to return the values required to enable all AT commands without an EM Token.",
+  "author": "FWX",
+  "hooks": [
+    {
+      "class": "com.android.server.PACMService$PACServiceSocketThread",
+      "method": "isDevAndNoship",
+      "returnType": "boolean",
+      "returnValue": true,
+      "deopt": true
+    }
+  ],
+  "activationCommand": {
+    "method": "bypassPacm",
+    "args": [1],
+    "argTypes": ["int"]
+  }
+}
