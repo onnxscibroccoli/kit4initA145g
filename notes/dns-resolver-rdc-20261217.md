@@ -106,3 +106,12 @@ RDC localhost reconnected and the following read-only checks were executed direc
 The stale resolver test instance is conclusively absent by both process lookup and listener inspection. The firewall execution path remains unverified: domain-transition commands suppress child output/status, and neither the netd nor init-domain snapshot attempt yielded a retrievable artifact. No firewall rules were added, deleted, or flushed. Do not create the apply shim yet; first establish an observable, supported route to query the active ruleset and confirm command exit status (prefer an Android netd-supported control interface or a permitted execution domain that returns output). Then capture v4/v6 baselines before designing reversible changes.
 
 Android Private DNS, `/system/etc/hosts`, the pending unapproved hosts candidate, IPv6 state, and all existing firewall rules remain unchanged.
+
+
+### Follow-up execution probe — 16:26 local
+
+- Touched `/data/local/tmp/broccoli-v4-readonly.txt`, then invoked `exec -d init /system/bin/sh -c '...iptables-save > file; echo EXIT:$? >> file'`. The target remained empty.
+- Repeated with a harmless control command (`echo CHILD_OK > /data/local/tmp/broccoli-child-probe.txt`) after touching the file. The target also remained empty. This confirms the current domain-transition path is not providing a working shell/redirection execution channel, even for a harmless write probe; it does not establish whether the child failed to launch, was denied, or was killed before the write.
+- Both temporary probe files were removed. No persistent device files were left by this probe.
+
+This narrows the blocker: do not use `exec`/`dexec` as a file-writing shim in the present configuration. A viable path must either invoke a supported Android netd control surface directly from an authorized process, or use another documented DirtyInit facility that can execute and report a child result. No firewall changes were made.
