@@ -61,3 +61,25 @@ No new on-device command could therefore be executed or verified in this continu
 - Do not flush existing iptables/ip6tables rules or disable IPv6.
 - Do not claim interception, persistence, or startup integration until tested on-device.
 - File-driven configuration and direct file bind mounts are acceptable; full-system OverlayFS propagation is not required for this resolver deployment.
+
+
+## Live RDC continuation — 2026-12-17 16:20 local
+
+RDC reconnected during this continuation. Read-only device checks completed:
+
+- `$HOME/dirtyinit whoami` returned `root`.
+- `id` returned `uid=0(root) gid=0(root) groups=3009(readproc) context=u:r:init:s0`; `getcon` returned `u:r:init:s0`.
+- `pgrep dnsmasq` returned no PID.
+- DirtyInit `ss -lun` completed. Its UDP section showed one loopback listener on port 5060 and no listener on 53, 5353, or 5300. Thus the prior test resolver is not currently listening on its test port; the process check also found no dnsmasq process.
+- DirtyInit `ifconfig` completed and enumerated the device interfaces, including `lo`, `wlan0`, and cellular `rmnet*` interfaces.
+- `which iptables` and `which ip6tables` returned not found because the relay's PATH lookup does not expose them. A listing of `/system/bin` confirmed both binaries exist there, alongside `iptables-save` and `ip6tables-save`. The binaries are ELF executables.
+
+### Firewall execution-path test and blocker
+
+- Direct shorthand invocation of an absolute executable is parsed by DirtyInit as a domain-transition request; malformed invocation produced `dexec: /-S: No such file or directory`. Use the documented `dexec` syntax, not a bare absolute path.
+- Auto-detected transition for `/system/bin/iptables` and `/system/bin/ip6tables` selected `u:r:system_file:s0` and failed with `setexeccon write failed: Invalid argument`. That is not a viable execution domain.
+- Explicit `dexec -d netd /system/bin/iptables -S`, `iptables --version`, and the corresponding IPv6 read command returned only the transition banner. DirtyInit's dexec redirects child stdout/stderr to `/dev/null`, so this did not expose ruleset output or an exit status.
+- Attempted to use `iptables-save -f` / `ip6tables-save -f` and a shell-script redirection probe to capture output into `/data/local/tmp`; the resulting files remained empty. A script staged under Termux app-private home was not readable/executable through the netd transition. A subsequent DirtyInit echo-based script creation attempt was parsed as a command rather than a file write because its content began with an absolute executable path. No firewall mutation was attempted.
+- The current blocker is therefore **observable, verifiable command execution in the required SELinux domain**, not absence of the binaries or kernel support. Need a supported way to stage a readable script/config under a path accessible to netd and retrieve exit status/output, or a different authorized netd control interface. Do not apply firewall rules until apply/verify/rollback can be proven.
+
+No rules were added, deleted, or flushed. Android Private DNS, hosts, IPv6 enablement, and resolver deployment remain unchanged.
