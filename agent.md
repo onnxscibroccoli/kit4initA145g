@@ -38,9 +38,11 @@ This baseline already includes the AdGuard Mobile Ads component. Do not add the 
 
 ### B. Additional security sources (separate category)
 
-2. **URLhaus hostfile**
-   - Source: https://urlhaus.abuse.ch/downloads/hostfile
+2. **URLhaus-derived AdGuard HostlistsRegistry mirror**
+   - Source: https://raw.githubusercontent.com/AdguardTeam/HostlistsRegistry/main/assets/filter_11.txt
+   - Upstream project: https://urlhaus.abuse.ch/
    - Rationale: malicious URL/domain infrastructure; security protection, not an advertising list.
+   - Important: the anonymous URLhaus hostfile endpoint now returns HTTP 410; URLhaus exports require an Auth-Key. The HostlistsRegistry filter is the maintained AdGuard-compatible mirror and was used for the review candidate.
 
 3. **HaGeZi Fake Sites**
    - Source: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/fake.txt
@@ -86,6 +88,15 @@ This baseline already includes the AdGuard Mobile Ads component. Do not add the 
 - **Balanced (initial):** AdGuard DNS filter + URLhaus + HaGeZi Fake Sites; strict allowlist and staged review.
 - **Expanded (opt-in):** Balanced + HaGeZi Pop-Up Ads; then evaluate HaGeZi TIF Mini separately.
 - Do not enable the optional sources automatically.
+
+## Generated review candidate — 2026-12-17
+
+A review-only candidate was generated on the device and committed under `review/`:
+- `review/hosts-candidate-20261217.txt.gz` — complete compressed hosts file; decompress to inspect.
+- `review/manifest-20261217.json` — source versions, SHA-256 checksums, counts, exclusions, and final file hash.
+- `review/README.md` — inspection instructions and format limitations.
+
+Candidate statistics: 217,912 blocked domains; 217,927 lines; 6,319,196 bytes uncompressed. SHA-256: `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`. **Review only: it has not been installed.**
 
 ## Updater workflow
 
