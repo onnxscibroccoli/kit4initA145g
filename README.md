@@ -12,9 +12,12 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste).
 
+See **[agent.md](agent.md)** for the hosts-file updater specification, candidate source list, safety policy, and staged approval workflow. No blocklist has been installed by that specification.
+
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
 - Safe file-level bind-mount workaround for `/system/etc/hosts` (recovered and verified active)
+- Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
 - 2026-12-16 reconciliation log, including verified active mounts, recovered hosts bind, and pending SD mirror
 
