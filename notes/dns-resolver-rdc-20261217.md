@@ -115,3 +115,19 @@ Android Private DNS, `/system/etc/hosts`, the pending unapproved hosts candidate
 - Both temporary probe files were removed. No persistent device files were left by this probe.
 
 This narrows the blocker: do not use `exec`/`dexec` as a file-writing shim in the present configuration. A viable path must either invoke a supported Android netd control surface directly from an authorized process, or use another documented DirtyInit facility that can execute and report a child result. No firewall changes were made.
+
+
+## Live RDC continuation — 2026-12-17 16:32 local
+
+RDC device discovery reports `localhost` (Galaxy A14 5G, device ID `566d623e-df45-4b16-b2be-4cbd08567a49`, app v0.3.6) online. The other registered workstations remain offline.
+
+A read-only diagnostic batch was submitted through RDC to use the DirtyInit built-ins (rather than Termux binaries):
+- `~/dirtyinit ps`
+- `~/dirtyinit ss -lun`
+- `~/dirtyinit ss -ltn`
+- `~/dirtyinit netstat -an`
+- `~/dirtyinit ifconfig`
+
+The RDC start-process call remained in the remote `executing` state during this continuation and returned no command output. It has not been treated as a completed audit. Do not retry that same side-effecting call while its call ID remains pending/executing; poll its result or inspect the process output when RDC exposes the process PID. No new firewall command or mutation was issued in this continuation.
+
+The preceding committed log remains the authoritative record of the prior resolver test and the 16:20–16:26 RDC probes. The established blocker remains the lack of an observable, supported firewall execution path. The next action is to recover the pending RDC diagnostic output; if the batch is stalled, terminate only that diagnostic process through RDC once its process PID is available, then run the DirtyInit checks individually (start with `whoami`, `id`, `pgrep dnsmasq`, and `ss -lun`). Continue with read-only firewall introspection only after the relay is responsive. No IPv4/IPv6 rules, Private DNS settings, hosts files, or IPv6 enablement were changed.
