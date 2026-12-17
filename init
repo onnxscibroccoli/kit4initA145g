@@ -1,0 +1,48 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+DIRTYINIT="${HOME}/dirtyinit"
+if [ ! -x "$DIRTYINIT" ]; then
+  echo "ERROR: DirtyInit CLI not found or not executable: $DIRTYINIT" >&2
+  exit 1
+fi
+
+echo "A14 Overlay bootstrap — SM-A146U / A146USQUKEZJ3"
+echo "Prerequisite: run SamsungRootKit first if this boot/session requires it."
+
+# The first missing overlay setup automatically mounts the existing scratch
+# ext4 image at /dev/.overlay. It does not create, format, resize, or replace it.
+status="$("$DIRTYINIT" overlay status 2>&1 || true)"
+for target in /vendor /system_ext /product; do
+  if printf '%s\n' "$status" | grep -Fq "mount:  $target"; then
+    echo "==> $target already active; skip"
+  else
+    echo "==> overlay setup $target"
+    "$DIRTYINIT" overlay setup "$target"
+    status="$("$DIRTYINIT" overlay status 2>&1 || true)"
+  fi
+done
+
+echo "==> overlay status"
+"$DIRTYINIT" overlay status
+
+# Re-establish the recovered file-level hosts bind only when absent.
+# The backing file is inside the existing scratch image; never overwrite it.
+mounts="$("$DIRTYINIT" mount 2>&1 || true)"
+if printf '%s\n' "$mounts" | grep -Fq ' /system/etc/hosts '; then
+  echo "Hosts bind already active; leaving it unchanged."
+else
+  echo "==> ensuring persistent hosts backing file"
+  "$DIRTYINIT" mkdir -p /dev/.overlay/system_bind/etc
+  if ! "$DIRTYINIT" cat /dev/.overlay/system_bind/etc/hosts >/dev/null 2>&1; then
+    "$DIRTYINIT" cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
+  fi
+  echo "==> bind-mounting hosts file"
+  "$DIRTYINIT" mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
+fi
+
+echo "==> final mount verification"
+"$DIRTYINIT" mount | grep -E '(/dev/.overlay| /vendor | /system_ext | /product | /system/etc/hosts )' || true
+echo "==> hosts content"
+"$DIRTYINIT" cat /system/etc/hosts
+echo "BOOTSTRAP COMPLETE"
