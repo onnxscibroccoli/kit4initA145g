@@ -153,7 +153,7 @@ The script checks the current overlay status and skips already-active mounts. If
 
 The script was executed twice in the current session. The second run skipped all three active overlays and the existing hosts bind without attempting to stack mounts. A post-reboot run has not yet been tested; the reboot path is supported by the inspected DirtyInit scratch setup implementation but still requires a real reboot validation.
 
-The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit` and that SamsungRootKit has been run first when required for a stable session.
+The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit`, SamsungRootKit has been run, and the DirtyInit exploit has been triggered so the init relay is live. It does not launch either app or exploit automatically.
 
 ## Cleanup
 
