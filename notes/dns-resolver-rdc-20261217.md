@@ -131,3 +131,25 @@ A read-only diagnostic batch was submitted through RDC to use the DirtyInit buil
 The RDC start-process call remained in the remote `executing` state during this continuation and returned no command output. It has not been treated as a completed audit. Do not retry that same side-effecting call while its call ID remains pending/executing; poll its result or inspect the process output when RDC exposes the process PID. No new firewall command or mutation was issued in this continuation.
 
 The preceding committed log remains the authoritative record of the prior resolver test and the 16:20–16:26 RDC probes. The established blocker remains the lack of an observable, supported firewall execution path. The next action is to recover the pending RDC diagnostic output; if the batch is stalled, terminate only that diagnostic process through RDC once its process PID is available, then run the DirtyInit checks individually (start with `whoami`, `id`, `pgrep dnsmasq`, and `ss -lun`). Continue with read-only firewall introspection only after the relay is responsive. No IPv4/IPv6 rules, Private DNS settings, hosts files, or IPv6 enablement were changed.
+
+
+## Live RDC continuation — 2026-12-17 16:34 local
+
+The previously pending diagnostic batch completed successfully (RDC shell PID 28511, exit code 0). It executed all five requested built-in checks. The output was very large because DirtyInit `ps`, `ss`, and `netstat` include extensive process/socket information; the command completed with the `ifconfig` interface inventory.
+
+Follow-up narrow checks were then run individually:
+
+- `~/dirtyinit pgrep dnsmasq` returned no PID.
+- `~/dirtyinit ss -lun | grep -E '(:53|:5353|:5300)'` returned no matching lines. No DNS listener on those ports was found in this filtered socket check.
+- `~/dirtyinit whoami` -> `root`.
+- `~/dirtyinit id` -> `uid=0(root) gid=0(root) groups=3009(readproc) context=u:r:init:s0`.
+- `~/dirtyinit getcon` -> `u:r:init:s0`.
+- `/proc/net/ip_tables_names` lists `nat`, `mangle`, `raw`, and `filter`.
+- `/proc/net/ip6_tables_names` lists `mangle`, `raw`, and `filter`; no IPv6 `nat` table is exposed.
+- DirtyInit `ls` confirmed these binaries exist: `/system/bin/iptables`, `iptables-save`, `ip6tables`, `ip6tables-save`, and `ndc`.
+
+These results confirm that the relay is responsive, the prior dnsmasq test instance is absent, the DNS test ports have no matching listeners in the filtered socket output, and the kernel table names match the earlier audit. They do **not** reveal the active firewall rules. No ruleset snapshot has been obtained and no firewall mutation has been attempted.
+
+### Current engineering decision
+
+Do not create or apply the IPv4 shim yet. The required baseline is the actual current v4/v6 ruleset plus an observable command result. The DirtyInit relay itself is responsive, but its `exec`/`dexec` child path still suppresses output/status and the previous file-output probes failed. The next investigation should focus on a supported Android netd control interface or another documented execution path that can return both stdout and an exit status. Keep all probes read-only until the baseline is captured. No DNS service, interception, persistence, hosts replacement, Private DNS change, or IPv6 change is active.
