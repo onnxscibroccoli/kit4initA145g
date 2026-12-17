@@ -15,7 +15,7 @@ The updater must never format, replace, resize, or reinitialize the existing ove
 
 ## Important provider status
 
-`base.dns.mullvad.net` was Mullvad's DNS-over-TLS/HTTPS profile for ads + trackers + malware. Mullvad shut down its public encrypted DNS service on **2026-11-02**. The hostname is therefore not a usable current filtering endpoint. Mullvad's `dns-blocklists` repository is archived; its README and inventory remain useful as historical provenance for the Base profile, not as a live service or a guarantee of ongoing curation.
+`base.dns.mullvad.net` was Mullvad's DNS-over-TLS/HTTPS profile for ads + trackers + malware. Mullvad shut down its public encrypted DNS service on **2026-11-02**. The hostname is therefore not a usable current filtering endpoint. Mullvad's public encrypted DNS endpoint is retired, but the separate `mullvad/dns-blocklists` repository is **not archived** and was updated on 2026-12-16. It remains an active source inventory for Mullvad VPN-relay DNS filtering. Its recipe is useful for rebuilding the Base policy locally, but it does not make `base.dns.mullvad.net` available again.
 
 Historical Mullvad Base composition included:
 - Advertising: OISD Small, Frellwit's Swedish hosts, AdGuardDNS (Firebog mirror), HaGeZi popup-ad domains, Mullvad's own ad list, AdGuard Mobile ad servers.
