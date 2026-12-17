@@ -302,3 +302,16 @@ RDC localhost was online and selected explicitly (device ID `566d623e-df45-4b16-
 Stop repeating the same dexec invocations; the 12-attempt caps were honored. Do not launch a second netd daemon as a diagnostic. The next step is source-/binary-level diagnosis of DirtyInit dexec and a supported Binder metadata/control route. No firewall baseline exists yet, so no apply shim is authorized. No firewall, hosts, Private DNS, IPv6, or persistent startup state was changed.
 
 A focused investigation report was added at `notes/dexec-failure-investigation-20261217.md`.
+
+
+### Matching-domain dexec probe — 2026-12-17
+
+The upstream DirtyInit README describes dexec as an experimental fork/grandchild transition workaround and explicitly warns that it is clunky and unreliable. To rule out a domain/entrypoint mismatch, a matching-domain test was run:
+
+```
+$HOME/dirtyinit dexec -d toolbox /system/bin/toybox id
+```
+
+The relay correctly identified `/system/bin/toybox -> u:r:toolbox:s0`, matching the observed `toolbox_exec` file label, but the process still exited 139. This further supports a defect in the dexec mechanism or its fork/relay lifecycle rather than only an incorrect target domain. No additional blind retry loop was started: the two 12-attempt wrappers had already exhausted their cap, and subsequent single-shot variants (direct log, auto-domain toybox, matching explicit toolbox) also failed.
+
+No firewall mutation, DNS deployment, hosts change, Private DNS change, IPv6 change, or persistent startup change occurred.
