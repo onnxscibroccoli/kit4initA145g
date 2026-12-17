@@ -281,3 +281,24 @@ This appears to be a netd-owned child waiting on its input pipe. It was discover
 ### Engineering decision
 
 The current dexec implementation is crashing deterministically in the tested configurations (12/12 for tee shell and 12/12 for netd iptables version). Stop repeating these same invocations. Next investigate why the DirtyInit dexec relay process segfaults and identify a supported, observable Android netd Binder/control path. Do not guess Binder transaction numbers, do not write to netd's iptables-restore pipe, and do not mutate firewall state until an actual v4/v6 baseline and verified rollback path are available.
+
+
+## Live RDC continuation — 2026-12-17 (dexec diagnosis)
+
+RDC localhost was online and selected explicitly (device ID `566d623e-df45-4b16-b2be-4cbd08567a49`). The previous 12-attempt wrappers and call history were recovered. The following additional probes were run read-only:
+
+- DirtyInit `help` confirmed 163 built-ins, including `ss`, `netstat`, `ifconfig`, `getfattr`, `dmesg`, `find`, and experimental `exec/dexec`.
+- Direct `dexec -d netd /system/bin/log -t ...` returned 139 after printing the transition banner. No logcat marker was observed.
+- `dexec /system/bin/toybox true`, the documented auto-domain pattern, selected `u:r:toolbox:s0` and also returned 139.
+- SELinux file labels were inspected using DirtyInit `getfattr`: iptables and log are `system_file`; toybox is `toolbox_exec`; netd is `netd_exec`; iptables-restore is `system_file`.
+- This broadens the failure beyond the netd/iptables pair: the tested explicit-domain and auto-domain dexec paths both crash. The exact native cause remains unknown; no current dexec-specific tombstone was found. The visible `tombstone_31` belongs to an unrelated KernelSU zygote SIGSYS/seccomp crash dated 2026-12-10.
+- `/proc/net/ip_tables_names` lists IPv4 nat/mangle/raw/filter. `/proc/net/ip6_tables_names` lists IPv6 mangle/raw/filter only. This does not reveal active rules.
+- `/system/bin/service list` again displayed `android.system.net.netd.INetd/default`, `netd`, `netd_listener`, and `network_management`; however, `service check` and read-only `service call ... 1598968902` descriptor probes reported the service as not found. No usable Binder inspection path was established.
+- Existing PID 836 (`netd`) and PID 860 (`iptables-restore --noflush -w -v`, waiting on `pipe_read`) remain untouched. Do not signal either process or write to PID 860's pipe.
+- No dnsmasq PID was found and no listener matching ports 53/5353/5354 was found in the filtered socket check.
+
+### Updated engineering decision
+
+Stop repeating the same dexec invocations; the 12-attempt caps were honored. Do not launch a second netd daemon as a diagnostic. The next step is source-/binary-level diagnosis of DirtyInit dexec and a supported Binder metadata/control route. No firewall baseline exists yet, so no apply shim is authorized. No firewall, hosts, Private DNS, IPv6, or persistent startup state was changed.
+
+A focused investigation report was added at `notes/dexec-failure-investigation-20261217.md`.
