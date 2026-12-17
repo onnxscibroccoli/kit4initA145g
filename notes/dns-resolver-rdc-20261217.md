@@ -212,3 +212,33 @@ A deeper Binder/service-manager inspection found an important distinction:
 ### Revised investigation direction
 
 The next technical lead is the registered Binder interface `android.system.net.netd.INetd/default` / `netd`, rather than the absent legacy `/dev/socket/netd`. Identify a supported, read-only Binder inspection route and verify service identity/permissions before attempting any firewall operation. Do not guess Binder transaction numbers or invoke mutating methods. Continue to require a retrievable v4/v6 baseline and a separately verified rollback path before implementing interception.
+
+
+## Live RDC continuation — 2026-12-17 16:17–17:07 local (history recovered 17:36)
+
+RDC's local call-history file was queried to recover the exact command sequence from the preceding session. The connected device is `localhost` (ID `566d623e-df45-4b16-b2be-4cbd08567a49`, app v0.3.6); it is online at the time of this continuation.
+
+### Read-only device checks
+
+- At 16:17–16:18, DirtyInit `whoami` returned `root`; `id` returned UID 0 / `u:r:init:s0`; `getcon` returned `u:r:init:s0`.
+- DirtyInit `ps`, `ss -lun`, and `netstat -an` completed, but their full outputs exceeded RDC's 4 KiB history cap and are not recoverable from the stored history excerpt.
+- DirtyInit `ifconfig` enumerated Android interfaces including `lo`, `wlan0`, cellular `rmnet*`, and tunnel interfaces. The command returned normally.
+- DirtyInit `which iptables` and `which ip6tables` returned not found; this is a PATH limitation, not proof that the binaries are absent. `/system/bin/iptables`, `/system/bin/ip6tables`, `iptables-save`, and `ip6tables-save` were found in prior listing probes.
+- A later Termux-context snapshot at 17:06 showed app UID 10347 / `u:r:untrusted_app_27:s0`, no dnsmasq/iptables process in the filtered process list, and no matching DNS listener on the selected ports. The command did not run under DirtyInit; it must not be confused with the root/init checks.
+
+### Earlier dexec failures (exactly distinguished)
+
+- At 16:23, a file-staging attempt using DirtyInit `echo` parsed shell text as a command and returned `dexec: /-S: No such file or directory`. The attempted capture script was not validly staged.
+- At 16:23, `dexec -d netd /system/bin/sh /data/local/tmp/broccoli-fw-capture.sh` returned the transition banner, but the expected capture file did not contain a usable ruleset or exit status.
+- At 16:26, `exec /system/bin/iptables ...` auto-selected `u:r:system_file:s0` and failed `setexeccon ... Invalid argument`. Explicit `exec -d netd /system/bin/iptables --version`, `iptables-save`, `ip6tables-save`, and `iptables -t nat -S` returned only transition banners; child stdout/stderr were not visible.
+- At 17:07, direct `exec` auto-domain attempts again selected `system_file` and failed. Explicit init-domain attempts for iptables caused the DirtyInit process to segfault. An explicit netd shell capture attempt also segfaulted before creating either expected output or status file.
+- The 16:40 probes of `dexec -d netd` and `dexec -d init` with `/system/bin/log` did not produce the expected marker in logcat. They remain inconclusive, not evidence of successful child execution.
+- No firewall mutation was issued in these attempts. No ruleset baseline was obtained.
+
+### New dexec contract supplied for this continuation
+
+The operator supplied the full dexec usage/behavior contract: explicit `dexec -d <domain> <command> [args...]` or `--domain=`; explicit SELinux domain selection; parent relay resumes after a vfork child; child output is redirected to `/dev/null`; logcat is the only documented observation channel; each child has a five-second SIGKILL timeout; zygote app domains are unreachable; environment is empty; and the child must be a valid entrypoint. This contract is recorded as operator-provided documentation and has not yet been independently validated on this device.
+
+### Current handoff and next safe test
+
+The immediate test is a bounded, read-only dexec reliability probe, not firewall deployment. First verify that a non-mutating executable can run in an explicit reachable domain and produce an independently observable marker. Use a retry wrapper capped at 12 attempts, record each attempt and outcome, stop immediately on a positive observable result, and do not interpret the transition banner alone as success. Only after a reliable observation channel exists should we query the active IPv4/IPv6 rulesets. Preserve existing rules, hosts, Private DNS, and IPv6 state; do not insert, delete, flush, or redirect traffic during this probe.
