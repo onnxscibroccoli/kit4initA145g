@@ -153,3 +153,34 @@ These results confirm that the relay is responsive, the prior dnsmasq test insta
 ### Current engineering decision
 
 Do not create or apply the IPv4 shim yet. The required baseline is the actual current v4/v6 ruleset plus an observable command result. The DirtyInit relay itself is responsive, but its `exec`/`dexec` child path still suppresses output/status and the previous file-output probes failed. The next investigation should focus on a supported Android netd control interface or another documented execution path that can return both stdout and an exit status. Keep all probes read-only until the baseline is captured. No DNS service, interception, persistence, hosts replacement, Private DNS change, or IPv6 change is active.
+
+
+## Live RDC continuation — 2026-12-17 16:36 local
+
+RDC `localhost` reconnected and accepted individual read-only commands. Device ID `566d623e-df45-4b16-b2be-4cbd08567a49`, app v0.3.6.
+
+### Device and resolver state
+
+- `$HOME/dirtyinit whoami` returned `root`.
+- `$HOME/dirtyinit id` returned `uid=0(root) gid=0(root) groups=3009(readproc) context=u:r:init:s0`.
+- `$HOME/dirtyinit pgrep dnsmasq` returned no PID.
+- `$HOME/dirtyinit ss -lun` completed. Its UDP table showed `127.0.0.1:5060` and `0.0.0.0:41557` only; no listener on DNS port 53, test port 5353, or 5300 was visible. The command emits TCP/TCP6/UNIX sections too; it is a broad snapshot, not a UDP-only output.
+- No resolver process or test listener is active. No resolver was started during this continuation.
+
+### Netd / command-path probes
+
+- `cmd netd help` from the Termux shell returned `cmd: Can't find service: netd`.
+- DirtyInit `ls -l /dev/socket/netd` returned `No such file or directory`.
+- DirtyInit `ls -l /dev/socket/dnsproxyd` showed an empty directory.
+- `/system/bin/ndc help` produced no output and exited 1 after approximately 10 seconds.
+- `/system/bin/ndc resolver getnetdns 0` also produced no output and exited 1 after approximately 10 seconds.
+- `service list` was not available in the Termux shell (`service: command not found`).
+- DirtyInit help confirms `raw <syscall_nr> [x0..x5]` is a raw-syscall interface, not a general child-process runner; `exec [-d domain|path] <binary> [args]` remains domain-transitioning execution.
+- `/system/bin/ip6tables --version` ran in the Termux shell and returned `ip6tables v1.8.10 (legacy)`. This only confirms the binary version, not permission to inspect or change rules.
+- An RDC request for `/system/bin/iptables --version` was blocked pending user confirmation and surfaced in the RDC approval panel. It has not been run. No retry was made.
+
+### Result / decision
+
+The device relay is responsive, root/init identity is verified, and the prior dnsmasq test instance remains absent. The ordinary Termux command route cannot find a `netd` service; the probed legacy `ndc` calls did not return a usable response, and the expected `/dev/socket/netd` path is absent. This does not yet identify the correct Android service interface or prove that no alternate netd control surface exists.
+
+No iptables/ip6tables rules were read, inserted, deleted, or flushed in this continuation. No firewall snapshot was captured. No hosts file, Private DNS setting, IPv6 setting, or persistent DNS configuration was changed. The IPv4 shim remains blocked pending a supported, observable read-only ruleset query and verified command status. IPv6 remains a separate unresolved design path.
