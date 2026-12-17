@@ -88,3 +88,12 @@ RDC/DirtyInit investigation and the exact resume sequence are recorded in [notes
 ### RDC resume checkpoint — 2026-12-17 17:05 local
 
 The current resume attempt reconnected to the localhost RDC device, but both the first read-only device probe and a harmless shell liveness probe remained pending without output. They are not treated as completed. The last verified device investigation remains the 16:40 Binder inventory documented in [the RDC session log](notes/dns-resolver-rdc-20261217-continuation-1705.md). No firewall baseline or supported Binder inspection route has been established. No resolver, firewall, Private DNS, IPv6, or hosts configuration was changed. Recover pending RDC call results before issuing new device commands; keep all deployment gated on observable command status, a captured firewall baseline, and a tested rollback path.
+
+
+### RDC execution recovery — 2026-12-17 17:20 local
+
+The two previously pending RDC calls completed. RDC connectivity is restored. A direct DirtyInit invocation re-established UID 0 / `u:r:init:s0` with SELinux permissive. No dnsmasq process was present; no listener on UDP/TCP 5353 was observed.
+
+Firewall inspection is still blocked at the DirtyInit execution layer. Default `exec` attempted an invalid transition to `u:r:system_file:s0`; explicit init-domain `exec` calls segfaulted; and `dexec -d netd` with a shell redirection segfaulted before creating its output files. These were read-only attempts. No firewall mutation was performed. The RDC execution channel is responsive; the remaining blocker is obtaining a supported, observable privileged execution path with stdout/stderr and exit status.
+
+No firewall rules, DNS settings, Private DNS, hosts file, or IPv6 settings were changed. The hosts candidate remains unapproved and uninstalled. Do not proceed to interception until the active IPv4/IPv6 ruleset and policy-routing baseline are captured and rollback is tested. Full details: [RDC execution recovery log](notes/dns-resolver-rdc-20261217-continuation-1705.md).
