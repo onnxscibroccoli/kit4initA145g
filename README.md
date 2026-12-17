@@ -10,7 +10,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## Instructions
 
-See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script bootstraps the existing OverlayFS after reboot from Termux.
+See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script provides a Termux entrypoint to reactivate the existing OverlayFS after reboot.
 
 See **[agent.md](agent.md)** for the hosts-file updater specification, candidate source list, safety policy, and staged approval workflow. No blocklist has been installed by that specification.
 
