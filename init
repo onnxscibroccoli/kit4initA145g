@@ -8,7 +8,7 @@ if [ ! -x "$DIRTYINIT" ]; then
 fi
 
 echo "A14 Overlay bootstrap — SM-A146U / A146USQUKEZJ3"
-echo "Prerequisite: run SamsungRootKit first if this boot/session requires it."
+echo "Prerequisite: run SamsungRootKit, then trigger DirtyInit so the init relay is live."
 
 # The first missing overlay setup automatically mounts the existing scratch
 # ext4 image at /dev/.overlay. It does not create, format, resize, or replace it.
