@@ -196,3 +196,19 @@ Additional read-only Android service discovery was performed through RDC:
 - The service inventory suggests Android's network-management / Connectivity service surface is the next place to inspect, but the empty help responses do not establish a supported command interface or grant firewall control.
 
 No firewall command or mutation was issued. The IPv4 ruleset remains unobserved; no baseline snapshot exists. The pending RDC approval for the read-only `iptables --version` query remains separate and has not been run. No resolver, hosts, Private DNS, IPv6, or persistent-startup state was changed.
+
+
+## Live RDC continuation — 2026-12-17 16:40 local
+
+A deeper Binder/service-manager inspection found an important distinction:
+
+- `/system/bin/service list` completed from the Termux shell and reported 375 services. Its listing includes `android.system.net.netd.INetd/default` (entry 76), `netd` (entry 219), `netd_listener` (entry 220), and `network_management` (entry 223, interface `android.os.INetworkManagementService`).
+- This conflicts with the earlier `cmd -l` / `dumpsys -l` output, which did not list a shell-command service named `netd`. The Binder listing is stronger evidence that a netd Binder service is registered, even though there is no `/dev/socket/netd` path.
+- `/system/bin/service check netd` and `service check android.system.net.netd.INetd/default` both reported not found. `dumpsys netd` reported `Can't find service: netd`. This indicates that the service listing and these legacy check/dumpsys interfaces do not resolve the entry in the same way; do not infer a usable CLI from the listing alone.
+- `dumpsys network_management` from the Termux app UID was denied for missing `android.permission.DUMP`.
+- A benign logging-channel probe was attempted with `dexec -d netd` and `dexec -d init`, invoking `/system/bin/log`; the corresponding marker did not appear in logcat. A shell-pipe variant also produced no marker. This did not establish child execution or an output channel, so the probe is treated as inconclusive.
+- No firewall binary was executed through the domain-transition path in this probe. No rules were read or modified.
+
+### Revised investigation direction
+
+The next technical lead is the registered Binder interface `android.system.net.netd.INetd/default` / `netd`, rather than the absent legacy `/dev/socket/netd`. Identify a supported, read-only Binder inspection route and verify service identity/permissions before attempting any firewall operation. Do not guess Binder transaction numbers or invoke mutating methods. Continue to require a retrievable v4/v6 baseline and a separately verified rollback path before implementing interception.
