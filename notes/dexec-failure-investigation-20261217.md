@@ -131,3 +131,24 @@ The current RDC session was reconnected and the local call history recovered. Fu
 - The service-manager interface-descriptor probes did not resolve the listed AIDL service names.
 
 No firewall mutation or resolver deployment was performed. The detailed chronological record remains in `notes/dns-resolver-rdc-20261217.md`.
+
+
+## Additional exact-entrypoint test
+
+The DirtyInit upstream README describes dexec as an experimental, deliberately rough fork/grandchild transition implementation and explicitly warns that it is unreliable. It explains that the original init-connected child must survive while a grandchild attempts the SELinux type transition. This is consistent with treating the feature as best-effort, not a production execution substrate.
+
+One further matching-domain test was performed:
+
+```
+$HOME/dirtyinit dexec -d toolbox /system/bin/toybox id
+```
+
+The relay printed `/system/bin/toybox -> u:r:toolbox:s0`, matching the executable's observed `toolbox_exec` label, but the DirtyInit process still exited 139. This rules out the earlier mismatch between the explicit target domain and the toybox entrypoint as the sole explanation.
+
+### Retry budget decision
+
+The user-requested retry cap was honored: the two bounded wrappers each stopped at 12 attempts, and subsequent single-shot probes used materially different command forms (direct log executable, auto-domain toybox, and explicit matching toolbox-domain toybox). All still failed with 139. No additional blind retries are justified until the binary/source is inspected or the invocation path changes materially.
+
+The repository's upstream README is itself candid that dexec is a clumsy experimental implementation and that its success rate is unreliable. That supports pausing repeated retries rather than treating the transition banner as success.
+
+No firewall mutation was performed.
