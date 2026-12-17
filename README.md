@@ -102,3 +102,10 @@ No firewall rules, DNS settings, Private DNS, hosts file, or IPv6 settings were 
 ### DNS / dexec status — 2026-12-17 17:44
 
 The latest RDC continuation created bounded 12-attempt dexec wrappers, but both tested paths (tee-domain shell/log marker and netd-domain iptables version query) segfaulted on every attempt (exit 139). A direct netd-domain toybox probe also segfaulted. Read-only inspection identified the existing `/system/bin/netd` process (PID 836) and its sleeping `/system/bin/iptables-restore --noflush -w -v` child (PID 860, `u:r:netd:s0`, waiting on `pipe_read`). Neither process was started or modified by this work; do not signal or write to the child's pipe. dnsmasq remains stopped, DNS test ports 53/5353/5354 have no listener, and no firewall/hosts/Private DNS/IPv6 state was changed. See [the detailed RDC session log](notes/dns-resolver-rdc-20261217.md).
+
+
+### RDC dexec diagnosis — 2026-12-17
+
+The current bounded follow-up confirms the experimental DirtyInit `dexec` path is failing across both explicit-domain and automatic toolbox-domain probes (exit 139 after the transition banner). The same result occurred with a direct logging probe and the documented `dexec /system/bin/toybox true` pattern. The exact native crash cause is not yet established; the unrelated older tombstone must not be misattributed. SELinux labels, IPv4/IPv6 netfilter table names, Binder service discovery, and preservation checks are documented in [the focused dexec investigation](notes/dexec-failure-investigation-20261217.md) and the [chronological RDC log](notes/dns-resolver-rdc-20261217.md).
+
+No DNS interception or firewall mutation has occurred. No dnsmasq process or listener on ports 53/5353/5354 was found. Android Private DNS, IPv6 enablement, hosts, and existing firewall rules remain unchanged. Do not launch a duplicate netd daemon or write to netd's existing iptables-restore pipe. Next work is diagnosis of the DirtyInit dexec implementation and a supported, observable Binder route; obtain a retrievable v4/v6 ruleset baseline and test rollback before any interception change.
