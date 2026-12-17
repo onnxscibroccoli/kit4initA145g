@@ -77,3 +77,10 @@ Latest device evidence confirms `/dev/.overlay` is ext4 RW and OverlayFS is moun
 - Testing and contribution back to upstream where possible.
 
 **Disclaimer**: For security research and educational purposes only. Temporary root on locked bootloader. Use at your own risk.
+
+
+## DNS Resolver / Interception Work — 2026-12-17
+
+Android's existing `/system/bin/dnsmasq` passed an isolated loopback test on `127.0.0.1:5353`: a local test domain returned `0.0.0.0`, and an external domain resolved through configured upstream DNS servers. This validates the resolver binary and basic configuration only; it does **not** establish system-wide DNS interception or persistence.
+
+RDC/DirtyInit investigation and the exact resume sequence are recorded in [notes/dns-resolver-rdc-20261217.md](notes/dns-resolver-rdc-20261217.md). Next: read-only on-device process/socket and firewall-path audit, then a narrowly scoped reversible IPv4 rules shim. IPv6 requires a separately validated path; IPv6 NAT REDIRECT support was absent in the prior kernel audit. Android Private DNS, the existing hosts file, the pending unapproved hosts candidate, and unrelated firewall rules remain unchanged.
