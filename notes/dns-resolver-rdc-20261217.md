@@ -86,3 +86,23 @@ No rules were added, deleted, or flushed. Android Private DNS, hosts, IPv6 enabl
 
 
 A follow-up attempt to stage a one-line shell script using DirtyInit's built-in `echo` also failed: the relay tokenized an absolute executable path embedded in the text and tried to dispatch it as a command (`dexec: /-S: No such file or directory`). Prefixing the script line with `:` did not avoid that parser behavior. The file was not created, so the script-based output capture path remains unresolved. This is a relay parser / staging limitation, not evidence that the firewall command itself succeeded or failed.
+
+
+## Live RDC continuation — 2026-12-17 16:25 local
+
+RDC localhost reconnected and the following read-only checks were executed directly through the device's DirtyInit relay:
+
+- `$HOME/dirtyinit whoami` -> `root`.
+- `$HOME/dirtyinit id` -> `uid=0(root) gid=0(root) groups=3009(readproc) context=u:r:init:s0`; `getcon` -> `u:r:init:s0`.
+- `pgrep dnsmasq` returned no PID. The resolver test process is not running.
+- DirtyInit `ss -lun` completed. Its UDP table showed loopback `127.0.0.1:5060` and wildcard `0.0.0.0:36368`; no UDP listener on 53, 5353, or 5300 was present. The relay's `ss -lun` output also included TCP and UNIX sections despite the requested flags, so treat it as a broad socket snapshot rather than a strict UDP-only report.
+- The absolute binaries `/system/bin/iptables`, `/system/bin/iptables-save`, `/system/bin/ip6tables-save`, `/system/bin/sh`, `/system/bin/toybox`, and `/system/bin/ndc` exist. `which` does not resolve the iptables binaries from the DirtyInit command PATH.
+- `help exec` and `help dexec` confirm both use domain-transitioning execution. Plain `exec /system/bin/iptables ...` auto-selects `u:r:system_file:s0` and fails with `setexeccon write failed: Invalid argument`.
+- Explicit `exec -d netd` invocations of `iptables --version`, `iptables-save`, `ip6tables-save`, and `iptables -t nat -S` returned only the transition banner. Child output and exit status remain unavailable, so this is not proof that those commands succeeded.
+- Explicit `exec -d init` attempts to create `/data/local/tmp/broccoli-iptables-v4.snapshot` and `...-v6.snapshot` using `iptables-save -f` / `ip6tables-save -f` did not produce either file. No snapshot was captured.
+
+### Result and next step
+
+The stale resolver test instance is conclusively absent by both process lookup and listener inspection. The firewall execution path remains unverified: domain-transition commands suppress child output/status, and neither the netd nor init-domain snapshot attempt yielded a retrievable artifact. No firewall rules were added, deleted, or flushed. Do not create the apply shim yet; first establish an observable, supported route to query the active ruleset and confirm command exit status (prefer an Android netd-supported control interface or a permitted execution domain that returns output). Then capture v4/v6 baselines before designing reversible changes.
+
+Android Private DNS, `/system/etc/hosts`, the pending unapproved hosts candidate, IPv6 state, and all existing firewall rules remain unchanged.
