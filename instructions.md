@@ -56,25 +56,33 @@ mkdir -p /dev/.overlay/system_bind/framework
 
 (Add more as needed: `priv-app`, `app`, etc.)
 
-### 2. Proof-of-concept: /system/etc/hosts
+### 2. Recommended: bind only /system/etc/hosts
+
+The older directory-bind example mounted a directory containing only `hosts` over all of `/system/etc`, which hides the other files in that directory. Prefer a **file-level bind mount**. This preserves every other file in `/system/etc`.
 
 ```bash
-cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/
+mkdir -p /dev/.overlay/system_bind/etc
 ```
 
 ```bash
-echo "192.168.1.1     test-bind-worked" >> /dev/.overlay/system_bind/etc/hosts
+cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
 ```
 
 ```bash
-mount --bind /dev/.overlay/system_bind/etc /system/etc
+mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
 ```
 
 ```bash
 cat /system/etc/hosts
 ```
 
-This historical procedure was documented as confirmed on this device. The test hostname/IP line is only a disposable proof marker; remove it before using a production hosts policy.
+Verify the bind mount with:
+
+```bash
+cat /proc/mounts
+```
+
+Look for a mount entry whose target is `/system/etc/hosts`. Edit the staged copy under `/dev/.overlay/system_bind/etc/hosts`; changes become visible at `/system/etc/hosts`. The base hosts file is copied unchanged by this procedure. No test hostname is added.
 
 ### 3. Single binary example (toybox)
 
@@ -156,8 +164,10 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
   - `/system_ext` upper/work: `/dev/.overlay/system_ext/upper`, `/dev/.overlay/system_ext/work`
   - `/product` upper/work: `/dev/.overlay/product/upper`, `/dev/.overlay/product/work`
 - Full `overlay setup /system` remains blocked by the root mount propagation failure (`MS_PRIVATE on /system: Invalid argument`). No root namespace change was attempted.
-- The historical hosts-file method is still the intended workaround: stage a copy in `/dev/.overlay/system_bind/etc/hosts`, then bind the directory onto `/system/etc`. The prior documented proof used a disposable marker line.
-- Current-session hosts bind is **not yet verified active**. The first relay session ended during file metadata inspection (SIGSEGV); a newly launched DirtyInit relay also terminated on `stat`. Do not infer the hosts bind is currently installed.
+- Recovered the hosts-file workaround using a **file-level** bind (not the older directory-level bind): created `/dev/.overlay/system_bind/etc/hosts` from the stock file and mounted it onto `/system/etc/hosts`.
+- Verified `cat /system/etc/hosts` still returns the stock localhost entries and `/proc/mounts` contains `/dev/block/loop101 /system/etc/hosts ext4 rw`. The bind is active in the current init mount namespace.
+- The previous directory-level recipe is unsafe as written because a directory containing only `hosts` would hide other `/system/etc` entries. The file-level recipe above is now the recommended method.
+- DirtyInit relay sessions can terminate when invoking `stat`; the successful recovery used `cat`, `cp`, `mkdir`, and `mount` built-ins instead.
 - External SD mirroring is not yet established. The SD volume is exFAT (noexec); use an ext4 filesystem inside an image for live upper/work storage or metadata-preserving sync. Do not raw-`dd` a mounted live filesystem.
 
 ## Device Notes
