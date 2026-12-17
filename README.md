@@ -14,9 +14,9 @@ See **[instructions.md](instructions.md)** for copy-pasteable single-command ste
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- Bind-mount workaround for `/system` paths (historically proven on `/system/etc/hosts`)
+- Safe file-level bind-mount workaround for `/system/etc/hosts` (recovered and verified active)
 - Experimental notes for placing a ksu/ksud binary via the same bind method
-- 2026-12-16 reconciliation log, including verified active mounts and outstanding hosts/SD-mirror checks
+- 2026-12-16 reconciliation log, including verified active mounts, recovered hosts bind, and pending SD mirror
 
 ## Confirmed Working (from XDA)
 
@@ -64,7 +64,7 @@ These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit
 
 ## Current Reconciliation — 2026-12-16
 
-Latest device evidence confirms `/dev/.overlay` is ext4 RW and OverlayFS is mounted RW on `/vendor`, `/system_ext`, and `/product`, using their dedicated upper/work directories. Full `/system` OverlayFS remains blocked by the root mount propagation limitation. The historical `/system/etc/hosts` bind-mount procedure is preserved in `instructions.md`, but the current-session bind has not yet been verified active because the DirtyInit relay terminated during metadata inspection. External SD upper/work mirroring remains pending; the SD is exFAT/noexec, so use an ext4 image and do not raw-copy a mounted live filesystem.
+Latest device evidence confirms `/dev/.overlay` is ext4 RW and OverlayFS is mounted RW on `/vendor`, `/system_ext`, and `/product`, using their dedicated upper/work directories. Full `/system` OverlayFS remains blocked by the root mount propagation limitation. The hosts-file workaround has been restored with a file-level bind from `/dev/.overlay/system_bind/etc/hosts` to `/system/etc/hosts`; `/proc/mounts` confirmed the target mount and `cat` returned the stock localhost entries. The older directory-level bind recipe was corrected because it would hide the rest of `/system/etc`. External SD upper/work mirroring remains pending; the SD is exFAT/noexec, so use an ext4 image and do not raw-copy a mounted live filesystem.
 
 ## Goals
 
