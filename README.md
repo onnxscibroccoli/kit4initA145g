@@ -14,8 +14,9 @@ See **[instructions.md](instructions.md)** for copy-pasteable single-command ste
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- Bind-mount workaround for `/system` paths (proven on `/system/etc/hosts`)
+- Bind-mount workaround for `/system` paths (historically proven on `/system/etc/hosts`)
 - Experimental notes for placing a ksu/ksud binary via the same bind method
+- 2026-12-16 reconciliation log, including verified active mounts and outstanding hosts/SD-mirror checks
 
 ## Confirmed Working (from XDA)
 
@@ -61,15 +62,15 @@ These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit
   - SHA-256: `3d246de9bc608a5aba14af2a32dff5615feb54a291dda4a9121f87c753518f3b`
 - Stability improved by running SamsungRootKit first (avoids ~1-minute reboot behavior).
 
+## Current Reconciliation — 2026-12-16
+
+Latest device evidence confirms `/dev/.overlay` is ext4 RW and OverlayFS is mounted RW on `/vendor`, `/system_ext`, and `/product`, using their dedicated upper/work directories. Full `/system` OverlayFS remains blocked by the root mount propagation limitation. The historical `/system/etc/hosts` bind-mount procedure is preserved in `instructions.md`, but the current-session bind has not yet been verified active because the DirtyInit relay terminated during metadata inspection. External SD upper/work mirroring remains pending; the SD is exFAT/noexec, so use an ext4 image and do not raw-copy a mounted live filesystem.
+
 ## Goals
 
 - Persistent system OverlayFS using DirtyInit temporary root.
 - Support for upcoming hooking engine (system_server / ART / AbxOverflow path).
 - Device-specific notes, scripts, and modules for A14 5G family.
 - Testing and contribution back to upstream where possible.
-
-## Status
-
-Early setup. Forks of upstream repos are in place. Further tooling and scripts will be added as testing progresses on hardware.
 
 **Disclaimer**: For security research and educational purposes only. Temporary root on locked bootloader. Use at your own risk.
