@@ -1,0 +1,43 @@
+{
+  "generated_utc": "2026-12-17T04:10:10+00:00",
+  "status": "REVIEW_ONLY_NOT_INSTALLED",
+  "device": "Samsung Galaxy A14 5G SM-A146U / Android 15",
+  "sources": {
+    "adguard_dns": {
+      "version": "1.0.90.30",
+      "last_modified_utc": "2026-12-17T02:14:10.806Z",
+      "unique_valid_domains": 205756,
+      "exception_domains": 184,
+      "rejected_or_unsupported_lines": 785,
+      "sha256": "c297ff3f2ea16c368304d79d5b23510209f0ca75d74559755d7bc81e0b67432e"
+    },
+    "urlhaus_adguard_mirror": {
+      "version": "1.0.30.92",
+      "last_modified_utc": "2026-12-17T01:11:35.630Z",
+      "unique_valid_domains": 2579,
+      "rejected_or_unsupported_lines": 0,
+      "sha256": "6c03270ad387e4a78505e59d426f104a3d98d2edd9728643bb2c3d24ff5c8369"
+    },
+    "hagezi_fake": {
+      "last_modified_utc": "2026-12-16T22:45:00Z",
+      "unique_valid_domains": 9638,
+      "sha256": "0734bdd901d4744e834cf7722059569ba82000ffd7f7c60bc3e38edf53453269"
+    }
+  },
+  "source_union_unique_domains_before_allowlist": 217972,
+  "allowlist_domains": 205,
+  "final_blocked_domains": 217912,
+  "removed_by_allowlist": 60,
+  "final_hosts_lines": 217927,
+  "final_hosts_bytes": 6319196,
+  "final_hosts_sha256": "127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954",
+  "compressed_gzip_bytes": 1809572,
+  "compressed_gzip_sha256": "0cfe25258560df764a35c59527a6f0cd2609a81986dd360d33265eb251218315",
+  "notes": [
+    "URLhaus direct anonymous hostfile endpoint returned HTTP 410 because current URLhaus exports require an Auth-Key; used the current AdGuard HostlistsRegistry URLhaus-derived filter_11 mirror instead.",
+    "Only supported domain-block rules and plain domain entries were converted. Regex, wildcard, IP-literal, cosmetic, redirect, and unsupported rules were excluded.",
+    "Hosts files cannot encode wildcard subdomain matching. A listed hostname is blocked exactly; AdGuard's full subdomain semantics are not fully reproduced.",
+    "AdGuard DNS filter includes AdGuard Base, Social Media, Tracking Protection, Mobile Ads, EasyList and EasyPrivacy components according to the current registry description.",
+    "No active system hosts file was modified."
+  ]
+}
