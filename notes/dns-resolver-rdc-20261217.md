@@ -242,3 +242,42 @@ The operator supplied the full dexec usage/behavior contract: explicit `dexec -d
 ### Current handoff and next safe test
 
 The immediate test is a bounded, read-only dexec reliability probe, not firewall deployment. First verify that a non-mutating executable can run in an explicit reachable domain and produce an independently observable marker. Use a retry wrapper capped at 12 attempts, record each attempt and outcome, stop immediately on a positive observable result, and do not interpret the transition banner alone as success. Only after a reliable observation channel exists should we query the active IPv4/IPv6 rulesets. Preserve existing rules, hosts, Private DNS, and IPv6 state; do not insert, delete, flush, or redirect traffic during this probe.
+
+
+## Live RDC continuation — 2026-12-17 17:36–17:44 local
+
+RDC history was recovered and committed before continuing. The exact 16:17–17:07 call-history summary is above. This continuation then tested the operator-provided dexec interface with bounded retries.
+
+### Bounded dexec retry results
+
+Two Termux-side retry wrappers were created under `$HOME`:
+
+- `~/dexec-retry.sh`: up to 12 attempts of `$HOME/dirtyinit dexec -d tee sh -c '/system/bin/log ...'`, checking logcat for a unique marker after each attempt.
+- `~/dexec-netd-retry.sh`: up to 12 attempts of the read-only `$HOME/dirtyinit dexec -d netd /system/bin/iptables --version`, stopping on a zero return code.
+
+Results:
+- All 12 tee-domain attempts returned exit code 139 (SIGSEGV); no marker appeared in logcat.
+- All 12 netd-domain iptables-version attempts returned exit code 139.
+- A direct single invocation of the same netd iptables version query also returned 139 after printing the dexec transition banner.
+- A direct netd-domain `/system/bin/toybox id` attempt also returned 139.
+- Therefore the transition banner alone is not evidence of child execution. The retry wrapper behaved as designed: it stopped after the 12-attempt cap and did not continue looping indefinitely.
+- Crash log buffer inspection returned no useful crash entry. DirtyInit still reports UID 0, `u:r:init:s0`, SELinux Permissive.
+
+### Important pre-existing Android netd process discovered
+
+A read-only process check found:
+- PID 836: `/system/bin/netd`, PPID 1, UID 0, SELinux context `u:r:netd:s0`.
+- PID 860: `/system/bin/iptables-restore --noflush -w -v`, PPID 836, UID 0, SELinux context `u:r:netd:s0`, sleeping in `pipe_read`.
+
+This appears to be a netd-owned child waiting on its input pipe. It was discovered by inspection, not started by this work. **Do not kill, signal, write to, or otherwise interfere with PID 860 or its pipe.** The existence of this process confirms that netd is active and uses iptables-restore internally; it does not expose the active ruleset or authorize injecting commands into the pipe.
+
+### Resolver / firewall preservation check
+
+- `pgrep dnsmasq` returned no PID.
+- DirtyInit `ss -lntup` showed no listener on ports 53, 5353, or 5354.
+- No firewall rules were inserted, deleted, flushed, or redirected.
+- No hosts file, Android Private DNS setting, IPv6 setting, or startup configuration was changed.
+
+### Engineering decision
+
+The current dexec implementation is crashing deterministically in the tested configurations (12/12 for tee shell and 12/12 for netd iptables version). Stop repeating these same invocations. Next investigate why the DirtyInit dexec relay process segfaults and identify a supported, observable Android netd Binder/control path. Do not guess Binder transaction numbers, do not write to netd's iptables-restore pipe, and do not mutate firewall state until an actual v4/v6 baseline and verified rollback path are available.
