@@ -83,3 +83,6 @@ RDC reconnected during this continuation. Read-only device checks completed:
 - The current blocker is therefore **observable, verifiable command execution in the required SELinux domain**, not absence of the binaries or kernel support. Need a supported way to stage a readable script/config under a path accessible to netd and retrieve exit status/output, or a different authorized netd control interface. Do not apply firewall rules until apply/verify/rollback can be proven.
 
 No rules were added, deleted, or flushed. Android Private DNS, hosts, IPv6 enablement, and resolver deployment remain unchanged.
+
+
+A follow-up attempt to stage a one-line shell script using DirtyInit's built-in `echo` also failed: the relay tokenized an absolute executable path embedded in the text and tried to dispatch it as a command (`dexec: /-S: No such file or directory`). Prefixing the script line with `:` did not avoid that parser behavior. The file was not created, so the script-based output capture path remains unresolved. This is a relay parser / staging limitation, not evidence that the firewall command itself succeeded or failed.
