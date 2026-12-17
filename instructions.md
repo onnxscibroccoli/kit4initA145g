@@ -139,7 +139,21 @@ This does **not** load the kernel module by itself; it only makes the userspace 
 
 ## Persistence
 
-Bind-mounts and overlays do **not** survive reboot. Re-apply the relevant `overlay setup` and `mount --bind` commands after each boot (or wrap them in a script under `/data` or `/dev/.overlay`).
+Bind-mounts and overlays do **not** survive reboot. The repository now includes an idempotent Termux bootstrap script at [init](init).
+
+Install/run it from Termux:
+
+```bash
+cp /path/to/kit4initA145g/init ~/init
+chmod 700 ~/init
+~/init
+```
+
+The script checks the current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` invokes DirtyInit's existing scratch-image setup path, which finds the existing `/data/media/0/overlay_scratch.img`, attaches it to a free loop device, and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`, and restores the file-level hosts bind if absent. It never formats, resizes, or replaces the image.
+
+The script was executed twice in the current session. The second run skipped all three active overlays and the existing hosts bind without attempting to stack mounts. A post-reboot run has not yet been tested; the reboot path is supported by the inspected DirtyInit scratch setup implementation but still requires a real reboot validation.
+
+The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit` and that SamsungRootKit has been run first when required for a stable session.
 
 ## Cleanup
 
