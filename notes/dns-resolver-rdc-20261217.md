@@ -184,3 +184,15 @@ RDC `localhost` reconnected and accepted individual read-only commands. Device I
 The device relay is responsive, root/init identity is verified, and the prior dnsmasq test instance remains absent. The ordinary Termux command route cannot find a `netd` service; the probed legacy `ndc` calls did not return a usable response, and the expected `/dev/socket/netd` path is absent. This does not yet identify the correct Android service interface or prove that no alternate netd control surface exists.
 
 No iptables/ip6tables rules were read, inserted, deleted, or flushed in this continuation. No firewall snapshot was captured. No hosts file, Private DNS setting, IPv6 setting, or persistent DNS configuration was changed. The IPv4 shim remains blocked pending a supported, observable read-only ruleset query and verified command status. IPv6 remains a separate unresolved design path.
+
+
+## Live RDC continuation — 2026-12-17 16:38 local
+
+Additional read-only Android service discovery was performed through RDC:
+
+- `/system/bin/cmd -l` and `/system/bin/dumpsys -l` both completed and exposed Android services including `connectivity`, `connectivity_native`, `network_management`, `netpolicy`, and `tethering`. Neither listed a service named `netd`.
+- DirtyInit `ls /dev/socket` enumerated the available sockets. It includes `dnsproxyd` and `fwmarkd`, but no `netd` socket. The `dnsproxyd` directory itself was empty in the earlier targeted listing.
+- `cmd network_management help`, `cmd connectivity help`, and `cmd tethering help` returned no output and exited successfully. These invocations did not return an inspectable command grammar or ruleset.
+- The service inventory suggests Android's network-management / Connectivity service surface is the next place to inspect, but the empty help responses do not establish a supported command interface or grant firewall control.
+
+No firewall command or mutation was issued. The IPv4 ruleset remains unobserved; no baseline snapshot exists. The pending RDC approval for the read-only `iptables --version` query remains separate and has not been run. No resolver, hosts, Private DNS, IPv6, or persistent-startup state was changed.
