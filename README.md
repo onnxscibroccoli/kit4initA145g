@@ -97,3 +97,8 @@ The two previously pending RDC calls completed. RDC connectivity is restored. A 
 Firewall inspection is still blocked at the DirtyInit execution layer. Default `exec` attempted an invalid transition to `u:r:system_file:s0`; explicit init-domain `exec` calls segfaulted; and `dexec -d netd` with a shell redirection segfaulted before creating its output files. These were read-only attempts. No firewall mutation was performed. The RDC execution channel is responsive; the remaining blocker is obtaining a supported, observable privileged execution path with stdout/stderr and exit status.
 
 No firewall rules, DNS settings, Private DNS, hosts file, or IPv6 settings were changed. The hosts candidate remains unapproved and uninstalled. Do not proceed to interception until the active IPv4/IPv6 ruleset and policy-routing baseline are captured and rollback is tested. Full details: [RDC execution recovery log](notes/dns-resolver-rdc-20261217-continuation-1705.md).
+
+
+### DNS / dexec status — 2026-12-17 17:44
+
+The latest RDC continuation created bounded 12-attempt dexec wrappers, but both tested paths (tee-domain shell/log marker and netd-domain iptables version query) segfaulted on every attempt (exit 139). A direct netd-domain toybox probe also segfaulted. Read-only inspection identified the existing `/system/bin/netd` process (PID 836) and its sleeping `/system/bin/iptables-restore --noflush -w -v` child (PID 860, `u:r:netd:s0`, waiting on `pipe_read`). Neither process was started or modified by this work; do not signal or write to the child's pipe. dnsmasq remains stopped, DNS test ports 53/5353/5354 have no listener, and no firewall/hosts/Private DNS/IPv6 state was changed. See [the detailed RDC session log](notes/dns-resolver-rdc-20261217.md).
