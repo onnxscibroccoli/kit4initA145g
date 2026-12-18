@@ -47,6 +47,8 @@ static char g_policy[PATH_MAX] = DEFAULT_POLICY;
 static char g_audit[PATH_MAX] = DEFAULT_AUDIT;
 static char g_pid[PATH_MAX] = DEFAULT_PID;
 
+static void json_escape(char *dst, size_t cap, const char *src);
+
 static int read_full(int fd, void *buf, size_t n) {
     unsigned char *p = buf;
     size_t done = 0;
@@ -65,6 +67,17 @@ static int write_full(int fd, const void *buf, size_t n) {
         ssize_t r = send(fd, p + done, n - done, MSG_NOSIGNAL);
         if (r < 0) { if (errno == EINTR) continue; return -1; }
         if (r == 0) return -1;
+        done += (size_t)r;
+    }
+    return 0;
+}
+static int write_file_full(int fd, const void *buf, size_t n) {
+    const unsigned char *p = buf;
+    size_t done = 0;
+    while (done < n) {
+        ssize_t r = write(fd, p + done, n - done);
+        if (r < 0) { if (errno == EINTR) continue; return -1; }
+        if (r == 0) { errno = EIO; return -1; }
         done += (size_t)r;
     }
     return 0;
@@ -107,16 +120,18 @@ static void on_signal(int sig) {
 static void audit_event(const struct ucred *c, const char *event, const char *detail,
                         int result_errno) {
     char line[1024];
+    char safe_detail[512];
+    json_escape(safe_detail, sizeof(safe_detail), detail ? detail : "");
     int n = snprintf(line, sizeof(line),
         "{\"ts\":%lld,\"event\":\"%s\",\"uid\":%u,\"gid\":%u,"
         "\"pid\":%u,\"detail\":\"%s\",\"errno\":%d}\n",
         (long long)time(NULL), event, (unsigned)c->uid, (unsigned)c->gid,
-        (unsigned)c->pid, detail ? detail : "", result_errno);
+        (unsigned)c->pid, safe_detail, result_errno);
     if (n <= 0) return;
     if ((size_t)n >= sizeof(line)) n = (int)sizeof(line) - 1;
     int fd = open(g_audit, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) return;
-    (void)write(fd, line, (size_t)n);
+    (void)write_file_full(fd, line, (size_t)n);
     close(fd);
 }
 static int parse_u32_after(const char *s, const char *key, uint32_t *out) {
@@ -160,14 +175,14 @@ static int save_policy(const struct policy *p) {
         "{\"version\":1,\"admin_uid\":%u,\"manager_uid\":%u,"
         "\"allow_all_cli\":%s,\"grants\":[",
         p->admin_uid, p->manager_uid, p->allow_all_cli ? "true" : "false");
-    if (n < 0 || write(fd, head, (size_t)n) != n) { close(fd); unlink(tmp); errno=EIO; return -1; }
+    if (n < 0 || write_file_full(fd, head, (size_t)n) < 0) { close(fd); unlink(tmp); errno=EIO; return -1; }
     for (size_t i = 0; i < p->count; i++) {
         char item[128];
         n = snprintf(item, sizeof(item), "%s{\"uid\":%u,\"expires_at\":%lld}",
                      i ? "," : "", p->grants[i].uid, (long long)p->grants[i].expires_at);
-        if (n < 0 || write(fd, item, (size_t)n) != n) { close(fd); unlink(tmp); errno=EIO; return -1; }
+        if (n < 0 || write_file_full(fd, item, (size_t)n) < 0) { close(fd); unlink(tmp); errno=EIO; return -1; }
     }
-    if (write(fd, "]}\n", 3) != 3 || fsync(fd) < 0) { close(fd); unlink(tmp); errno=EIO; return -1; }
+    if (write_file_full(fd, "]}\n", 3) < 0 || fsync(fd) < 0) { close(fd); unlink(tmp); errno=EIO; return -1; }
     if (fchown(fd, 0, 0) < 0 || fchmod(fd, 0600) < 0) { close(fd); unlink(tmp); return -1; }
     close(fd);
     if (rename(tmp, g_policy) < 0) { unlink(tmp); return -1; }
@@ -300,7 +315,7 @@ static int handle_ctl(int fd, const struct ucred *cred, const unsigned char *pay
             size_t pos = pol.count;
             for (size_t j=0;j<pol.count;j++) if (pol.grants[j].uid==uid) { pos=j; break; }
             if (!strcmp(opname,"grant")) {
-                if (parse_u64_after(req, "\"ttl\":", &ttl) < 0 || ttl > 31536000ULL) { rc=-1; err=EINVAL; }
+                if (parse_u64_after(req, "\"ttl\":", &ttl) < 0 || ttl == 0 || ttl > 31536000ULL) { rc=-1; err=EINVAL; }
                 else if (pos == MAX_GRANTS) { rc=-1; err=ENOSPC; }
                 else {
                     if (pos == pol.count) pol.count++;

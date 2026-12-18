@@ -32,7 +32,7 @@ Opcodes `0x03–0x08` are broker stream/control frames:
 
 Control opcodes `0x09/0x0A` exchange UTF-8 JSON. Initial control operations are `status`, `grant`, `deny`, `allow_all_cli`, `manager_uid`, `list`, and `log`. The module opcodes `0x0B/0x0C` are reserved only; a privileged module RPC/installer is not implemented.
 
-The companion MainActivity now contains client-side 0x09/0x0A RPC for status, UID grant/revoke, grant listing, and audit tail. It verifies the bundled empty-default `repos.json` digest and safely inspects a selected ZIP's size, paths, `module.prop`, and SHA-256. The manager's module lifecycle controls remain disabled: no privileged ZIP import/install, enable/disable/remove, or module RPC backend is implemented.
+The companion MainActivity now contains client-side 0x09/0x0A RPC for status, UID grant/revoke, grant listing, and audit tail. It verifies the bundled empty-default `repos.json` digest and inspects a selected ZIP without extracting it: compressed size is limited to 32 MiB, expanded content to 128 MiB, entry count to 4096, paths are checked for traversal, `module.prop` is limited to 64 KiB, and the archive SHA-256 is displayed. The manager's module lifecycle controls remain disabled: no privileged ZIP import/install, enable/disable/remove, or module RPC backend is implemented.
 
 The EXEC request is a binary payload containing flags, target UID, argc, initial terminal geometry, then length-prefixed argv strings. No caller-supplied UID field is trusted: the broker obtains the peer UID/PID/GID from `SO_PEERCRED` on every accepted connection.
 

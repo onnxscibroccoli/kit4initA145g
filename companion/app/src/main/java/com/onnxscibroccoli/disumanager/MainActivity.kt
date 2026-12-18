@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private val socketPath = "/data/local/tmp/disu/su.sock"
     private val maxFrameBytes = 1024 * 1024
     private val maxModuleZipBytes = 32 * 1024 * 1024
+    private val maxExpandedModuleBytes = 128L * 1024 * 1024
     private val reposSha256 =
         "633d55dcc21c4ff2c3080893d7ee5fdeae8f478774f383c9f5c130ab76dbabb7"
 
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
         targetUid = EditText(this).apply {
             hint = "Target Android UID"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(targetUid)
         root.addView(button("Policy decision…") { showPolicyMenu() })
@@ -289,26 +290,33 @@ class MainActivity : Activity() {
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry = zip.nextEntry
             var entryCount = 0
+            var expandedBytes = 0L
             while (entry != null) {
                 entryCount++
                 if (entryCount > 4096) throw IOException("Too many ZIP entries")
-                val normalized = entry.name.replace('\\\\', '/')
+                val normalized = entry.name.replace('\\', '/')
                 if (normalized.startsWith("/") ||
                     normalized.split('/').any { it == ".." } ||
                     normalized.contains(':')
-                ) throw IOException("Unsafe ZIP path: ${entry.name}")
-                if (normalized == "module.prop") {
-                    val out = ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    var count: Int
-                    while (zip.read(buffer).also { count = it } >= 0) {
-                        if (out.size() + count > 64 * 1024) {
+                ) throw IOException("Unsafe ZIP path")
+                val moduleOut = if (normalized == "module.prop") ByteArrayOutputStream() else null
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = zip.read(buffer)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    expandedBytes += count.toLong()
+                    if (expandedBytes > maxExpandedModuleBytes) {
+                        throw IOException("Expanded ZIP exceeds 128 MiB limit")
+                    }
+                    if (moduleOut != null) {
+                        if (moduleOut.size() + count > 64 * 1024) {
                             throw IOException("module.prop exceeds 64 KiB")
                         }
-                        out.write(buffer, 0, count)
+                        moduleOut.write(buffer, 0, count)
                     }
-                    moduleProp = out.toString("UTF-8")
                 }
+                if (moduleOut != null) moduleProp = moduleOut.toString("UTF-8")
                 zip.closeEntry()
                 entry = zip.nextEntry
             }

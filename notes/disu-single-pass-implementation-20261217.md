@@ -102,3 +102,21 @@ Do not infer EACCES/EPERM or claim a SELinux denial from the signal-9 observatio
 - The Manager UID has not been registered. A package UID must be obtained from the installed APK on device and explicitly provisioned before its control actions are enabled.
 - `-mm/-M` mount namespace and `-p/-m` caller-environment preservation are not implemented. The broker explicitly rejects these flags with `EOPNOTSUPP (95)`.
 - Module opcodes are reserved; arbitrary ZIP module installation is not implemented.
+
+
+## Final pass addendum — 2026-12-17
+
+After the first Manager CI attempt for commit `42e45bb528e8d1504e7b64092b9dcc1e11ec8f7b`, the build log identified two Kotlin compile errors: an invalid `EditText.singleLine` property and an over-escaped backslash character literal in the ZIP path normalizer. Both were corrected in the working tree (`setSingleLine(true)`, Kotlin `'\\'` character literal). The ZIP inspector was additionally changed to drain all entries while enforcing a cumulative 128 MiB expanded-size cap; it performs no extraction.
+
+Native source hardening in the working tree:
+- Regular-file writes for policy and audit now loop across partial writes and EINTR.
+- Audit detail text is JSON-escaped before appending to JSONL.
+- Grant TTL must be in the range 1–31,536,000 seconds; TTL zero can no longer create a permanent grant.
+- The C sources rebuilt cleanly on the A14 with `clang -O2 -Wall -Wextra -Werror -std=c11`.
+- `./disu_shim -v`: exit 0; `./disu_shim --help`: exit 0.
+- `./disu-ctl status`: exit 1; connect failed with `ENOENT (2)` because no broker socket exists.
+- `git diff --check`: exit 0.
+- Updated staged `dirtyinit-sud` still fails to launch via `dexec -d toolbox`: child PID 14183 was killed by signal 9; DEXEC wrapper returned exit 137. No PID file or socket was created. No kernel errno is inferable from SIGKILL.
+- The Manager asset `repos.json` SHA-256 was rechecked as `633d55dcc21c4ff2c3080893d7ee5fdeae8f478774f383c9f5c130ab76dbabb7`.
+
+The earlier Manager workflow for `42e45bb...` failed at Kotlin compilation; it did not generate an APK or checksum. The fixes above must be included in a subsequent commit and the artifact workflow re-run against that exact commit before a final APK/ZIP checksum can be reported.
