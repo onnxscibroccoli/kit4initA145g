@@ -43,11 +43,10 @@ jobs:
           #include <assert.h>
           #include <stdint.h>
           #include "disu/disu_proto.h"
-          _Static_assert(D|SU_MAGIC == 0x44495355u, "wire magic");
+          _Static_assert(DISU_MAGIC == 0x44495355u, "wire magic");
           EOF
           # Keep the compile-time assertions explicit and independently check
           # every assigned opcode, including control and module transport.
-          sed -i 's/D|SU_MAGIC/DISU_MAGIC/' /tmp/disu-proto-smoke.c
           cat >> /tmp/disu-proto-smoke.c <<'EOF'
           _Static_assert(DISU_EXEC_REQ == 0x01, "EXEC_REQ");
           _Static_assert(DISU_EXEC_ACK == 0x02, "EXEC_ACK");
