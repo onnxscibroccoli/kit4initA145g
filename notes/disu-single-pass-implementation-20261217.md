@@ -27,7 +27,7 @@
 - Added `disu/Makefile`.
 - Updated `disu/README.md` with the contract and unverified/blocked status.
 
-The companion APK's MainActivity has not been converted to live RPC; module import/enable/disable/remove and repository SHA-256 verification are not implemented in this run. Opcodes 0x0B/0x0C are reserved only.
+The companion MainActivity was subsequently wired in source to client-side 0x09/0x0A status, grant/revoke, grant-list, and audit-tail RPC. It verifies the bundled empty-default `repos.json` SHA-256 and can inspect a selected module ZIP for bounded size, safe paths, root `module.prop`, and archive SHA-256. It does not install modules; enable/disable/remove and the privileged module RPC backend remain disabled. The APK has not yet been rebuilt or runtime-tested after this UI change. Opcodes 0x0B/0x0C remain reserved only.
 
 ## Build and CLI tests
 
@@ -92,7 +92,7 @@ Do not infer EACCES/EPERM or claim a SELinux denial from the signal-9 observatio
 | 3 — shim source and CLI flags | Source/build pass; actual su calls blocked by ENOENT |
 | 4 — staged binaries | Staged in isolated directory; no PATH/init integration |
 | 5 — policy/audit/control source | Implemented in source; no live grant/deny/status RPC verification |
-| 6 — Manager live RPC and modules | Not implemented; current UI remains scaffold |
+| 6 — Manager | Partial source: 0x09/0x0A status/policy/audit RPC and ZIP inspection; APK rebuild/runtime pending; module lifecycle disabled |
 
 ## Security caveats
 

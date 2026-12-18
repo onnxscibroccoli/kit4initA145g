@@ -30,7 +30,9 @@ Opcodes `0x03–0x08` are broker stream/control frames:
 - `0x07`: forwarded signal (u32 signal number).
 - `0x08`: exit status (u32 exit code, u32 terminating signal).
 
-Control opcodes `0x09/0x0A` exchange UTF-8 JSON. Initial control operations are `status`, `grant`, `deny`, `allow_all_cli`, `manager_uid`, `list`, and `log`. The module opcodes `0x0B/0x0C` are reserved only; a module RPC/installer is not implemented.
+Control opcodes `0x09/0x0A` exchange UTF-8 JSON. Initial control operations are `status`, `grant`, `deny`, `allow_all_cli`, `manager_uid`, `list`, and `log`. The module opcodes `0x0B/0x0C` are reserved only; a privileged module RPC/installer is not implemented.
+
+The companion MainActivity now contains client-side 0x09/0x0A RPC for status, UID grant/revoke, grant listing, and audit tail. It verifies the bundled empty-default `repos.json` digest and safely inspects a selected ZIP's size, paths, `module.prop`, and SHA-256. The manager's module lifecycle controls remain disabled: no privileged ZIP import/install, enable/disable/remove, or module RPC backend is implemented.
 
 The EXEC request is a binary payload containing flags, target UID, argc, initial terminal geometry, then length-prefixed argv strings. No caller-supplied UID field is trusted: the broker obtains the peer UID/PID/GID from `SO_PEERCRED` on every accepted connection.
 
@@ -100,7 +102,7 @@ The directory `/data/local/tmp/disu` is root-owned mode 0711; its `bin` director
 | Phase 3 `su` parsing | PARTIAL | `-v` and `--help` pass; no broker execution |
 | Phase 4 staging | PARTIAL | Files staged in dedicated directory; no PATH or shell bootstrap |
 | Phase 5 policy/ctl | SOURCE + BUILD ONLY | No live RPC; no deny/grant behavior verified |
-| Phase 6 live Manager RPC/modules | NOT IMPLEMENTED | Current companion remains UI scaffold; module opcodes reserved only |
+| Phase 6 Manager | PARTIAL SOURCE | 0x09/0x0A client UI + ZIP inspection/hash; no APK install/runtime test and module lifecycle disabled |
 | CI artifact integrity | Workflow configured | Must be verified for the commit that includes this source |
 
 No production authorization has been granted. Do not enable or install this broker until the runtime gate passes and the Manager's package UID is verified and explicitly registered.
