@@ -120,3 +120,11 @@ Native source hardening in the working tree:
 - The Manager asset `repos.json` SHA-256 was rechecked as `633d55dcc21c4ff2c3080893d7ee5fdeae8f478774f383c9f5c130ab76dbabb7`.
 
 The earlier Manager workflow for `42e45bb...` failed at Kotlin compilation; it did not generate an APK or checksum. The fixes above must be included in a subsequent commit and the artifact workflow re-run against that exact commit before a final APK/ZIP checksum can be reported.
+
+
+## Privilege confirmation enforcement
+
+The `allow_all_cli` operation now requires the exact `"confirm":"I_ACCEPT_ROOT_RISK"` value in the broker's 0x09 request; the CLI also rejects any other phrase before connecting. This prevents alternate clients from substituting a generic boolean for the confirmation string. Verification on A14:
+- `make clean && make CC=clang`: all three native binaries compile with `-Wall -Wextra -Werror`.
+- `disu-ctl allow-all-cli --confirm NOT_THE_PHRASE`: exit 64 (rejected before RPC).
+- `disu-ctl allow-all-cli --confirm I_ACCEPT_ROOT_RISK`: CLI passes syntax validation, then exits 1 with connect `ENOENT (2)` because broker remains unavailable. Broker-side confirmation was code-reviewed but cannot be exercised without the daemon.

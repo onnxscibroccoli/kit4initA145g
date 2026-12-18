@@ -335,7 +335,7 @@ static int handle_ctl(int fd, const struct ucred *cred, const unsigned char *pay
         }
     } else if (!strcmp(opname, "allow_all_cli")) {
         if (!admin) { rc=-1; err=EACCES; }
-        else if (!strstr(req, "\"confirmed\":true")) { rc=-1; err=EINVAL; }
+        else if (!strstr(req, "\"confirm\":\"I_ACCEPT_ROOT_RISK\"")) { rc=-1; err=EINVAL; }
         else {
             pol.allow_all_cli = 1;
             if (save_policy(&pol)<0) { rc=-1; err=errno; }

@@ -50,7 +50,7 @@ int main(int argc,char **argv){
     } else if(!strcmp(op,"allow-all-cli")){
         if(i+2!=argc||strcmp(argv[i],"--confirm")||strcmp(argv[i+1],"I_ACCEPT_ROOT_RISK")){usage(argv[0]);return 64;}
         fprintf(stderr,"WARNING: this grants root execution only to the configured admin UID.\n");
-        snprintf(req,sizeof(req),"{\"op\":\"allow_all_cli\",\"confirmed\":true}");
+        snprintf(req,sizeof(req),"{\"op\":\"allow_all_cli\",\"confirm\":\"I_ACCEPT_ROOT_RISK\"}");
     } else {usage(argv[0]);return 64;}
 
     int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);if(fd<0){perror("socket");return 1;}
