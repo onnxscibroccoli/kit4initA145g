@@ -225,3 +225,8 @@ The dnsproxy PID file originally captured a launcher PID rather than the actual 
 ## DirtyInit DEXEC Stability — 2026-12-17
 
 The stable DEXEC source patch and its reproducible patch scripts are preserved under `patches/`. See [implementation and verification note](notes/dexec-stability-implementation-20261217.md), [unified source diff](patches/dirtyinit-dexec-stability-20261217.patch), and [safe retry wrapper](scripts/dexec-safe.sh). The stable-v2 binary hash is recorded in the note; the original installed DirtyInit binary was preserved.
+
+
+## DISU — DirtyInit Superuser Interface (in development)
+
+The DISU protocol/daemon foundation and Android companion project are under [disu/](disu/README.md) and [companion/](companion/). Work is isolated on `feat/dirtyinit-sud-shim`. Phase 1 framing/credential/audit tests pass; the companion UI foundation and GitHub Actions build are in progress. The current daemon is non-executing and must not be treated as a production `su` broker. See [the latest progress and test log](notes/disu-phase2-and-companion-progress-20261217.md).

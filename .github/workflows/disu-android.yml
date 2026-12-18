@@ -2,7 +2,7 @@ name: DISU Android companion
 on:
   push:
     branches: [feat/dirtyinit-sud-shim]
-    paths: ["companion/**", ".github/workflows/disu-android.yml"]
+    paths: ["companion/**", "disu/**", ".github/workflows/disu-android.yml"]
   pull_request:
     paths: ["companion/**", ".github/workflows/disu-android.yml"]
   workflow_dispatch:
