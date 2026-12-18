@@ -230,3 +230,8 @@ The stable DEXEC source patch and its reproducible patch scripts are preserved u
 ## DISU — DirtyInit Superuser Interface (in development)
 
 The DISU protocol/daemon foundation and Android companion project are under [disu/](disu/README.md) and [companion/](companion/). Work is isolated on `feat/dirtyinit-sud-shim`. Phase 1 framing/credential/audit tests pass; the companion UI foundation and GitHub Actions build are in progress. The current daemon is non-executing and must not be treated as a production `su` broker. See [the latest progress and test log](notes/disu-phase2-and-companion-progress-20261217.md).
+
+
+## DISU broker implementation status — 2026-12-17
+
+An experimental native broker, framed `su` client, control CLI, and Makefile are present under [disu/](disu/README.md). The sources compile on the SM-A146U using Termux clang with `-Wall -Wextra -Werror`. They are staged under `/data/local/tmp/disu/bin`, but the custom broker ELF is killed by SIGKILL when launched through the current DEXEC toolbox path. Consequently `su.sock` is absent, command requests return `ENOENT (2)`, and the broker stream/policy RPC gates remain unverified. No PATH hook or init change was made. The Android Manager live RPC and module manager are not implemented. See [the exact run log](notes/disu-single-pass-implementation-20261217.md). Do not use this build as a production root broker.

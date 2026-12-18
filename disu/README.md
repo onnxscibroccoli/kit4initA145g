@@ -1,35 +1,106 @@
 # DISU — DirtyInit Superuser Interface
 
-DISU is a local, permission-aware superuser broker for the DirtyInit environment.
+DISU is an experimental local superuser broker for the DirtyInit environment. It is not production-ready and must not be placed on a global PATH or used as a general-purpose `su` implementation until the runtime gates below pass.
 
-## Current implementation
+## Components
 
-- Phase 1 protocol framing, peer credential capture, audit logging, and rejection tests are complete.
-- The Android companion project is a buildable UI foundation. It currently performs a socket reachability probe only.
-- No command execution, policy mutation, CLI hook, or production daemon startup is enabled yet.
+- `dirtyinit-sud.c`: AF_UNIX broker, peer credentials, policy checks, audit records, command sessions.
+- `disu_shim.c`: client-side `su` argument parser and framed stream client.
+- `disu-ctl.c`: local policy/status/audit CLI.
+- `disu_proto.h`: version 1 little-endian framing contract.
+- `Makefile`: Termux/Android NDK-compatible native build and staging targets.
 
-## Security model
+## Wire contract
 
-- Authorization is based on kernel-supplied SO_PEERCRED UID/PID, never caller-supplied identity fields.
-- Default policy is deny.
-- CLI callers can request a bounded grant or explicitly opt into a clearly warned allow-all policy for the CLI principal only. The Manager must not silently broaden that grant to every Android app.
-- The manager package UID must be provisioned and verified before its control operations are accepted.
-- Audit records are append-only JSONL and should be root-owned mode 0600.
+Every frame has a 12-byte header:
 
-## Build
+| Offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 4 | magic `0x44495355` (little-endian) |
+| 4 | 2 | protocol version (1) |
+| 6 | 2 | message opcode |
+| 8 | 4 | payload length (little-endian; max 1 MiB) |
 
-The companion Android project is under `companion/`. GitHub Actions builds a debug APK and uploads it as an artifact.
+Opcodes `0x03–0x08` are broker stream/control frames:
 
-## Not production-ready
+- `0x03`: stdin data; a zero-length frame means EOF.
+- `0x04`: stdout data.
+- `0x05`: stderr data.
+- `0x06`: PTY window size (rows, columns, x-pixel, y-pixel; four u16 values).
+- `0x07`: forwarded signal (u32 signal number).
+- `0x08`: exit status (u32 exit code, u32 terminating signal).
 
-The current daemon returns EOPNOTSUPP for every recognized opcode. Do not install it as a root broker. Phase 2 must implement a tested transport and authorization gate before any EXEC operation is enabled.
+Control opcodes `0x09/0x0A` exchange UTF-8 JSON. Initial control operations are `status`, `grant`, `deny`, `allow_all_cli`, `manager_uid`, `list`, and `log`. The module opcodes `0x0B/0x0C` are reserved only; a module RPC/installer is not implemented.
 
+The EXEC request is a binary payload containing flags, target UID, argc, initial terminal geometry, then length-prefixed argv strings. No caller-supplied UID field is trusted: the broker obtains the peer UID/PID/GID from `SO_PEERCRED` on every accepted connection.
 
-## Current gate status (2026-12-17)
+## Policy and audit design
 
-Phase 2 Gate 2 is blocked by the existing init relay transport: DEXEC can launch commands and propagate exit status, but child stdin/stdout/stderr, PTY, signals, environment, and cwd are not transported. The tested I/O assertion exited 1. The exact source-level cause and device evidence are recorded in [the Phase 2 gate report](../notes/disu-phase2-gate-report-20261217.md). Phases 3–6 are not enabled until a coordinated, versioned init-side relay and client implementation passes Gate 2. The existing debug companion APK CI build is green, but it is not a live broker.
+- Initial policy denies command execution.
+- A grant is UID-scoped and expires by wall-clock TTL.
+- `allow_all_cli --confirm I_ACCEPT_ROOT_RISK` is explicit opt-in, disabled by default, and limited to the configured admin UID. It must never mean all Android application UIDs.
+- The policy file is written to a temporary sibling, fsynced, and renamed atomically.
+- Audit records are append-only JSONL and intended to be root-owned, mode 0600.
+- Socket mode is 0666 to permit local clients to connect; this is not authorization. `SO_PEERCRED` plus the default-deny policy are mandatory.
 
+CLI examples (only once the broker has passed the runtime gate):
 
-## Recovery run (2026-12-18)
+```sh
+disu-ctl status
+disu-ctl grant --uid 10347 --ttl 300
+disu-ctl deny --uid 10347
+disu-ctl list
+disu-ctl log --tail 50
+disu-ctl allow-all-cli --confirm I_ACCEPT_ROOT_RISK
+su -v
+su -c 'id'
+```
 
-The live `@dfi_init` abstract relay is reachable, but the injected receiver/payload source is absent from the available checkout. Repeated Gate 2 checks still show no child stdin/stdout/stderr transport and no SIGINT forwarding; `/data/local/tmp/disu/su.sock` is absent (`ENOENT`). A controlled DEXEC probe confirms a child can run as UID 0 in `u:r:toolbox:s0`, providing a possible separate broker launch path; that broker has not yet been implemented or validated. The Phase 1 daemon remains unprivileged and echo-only, so Phases 2–6 are not enabled. See [the recovery-run diagnostics](../notes/disu-recovery-run-20261218.md) for device evidence, hashes, errno interpretation, and the required source dependency. No protected runtime files or shell bootstrap were changed.
+`-mm/-M` and `-p/-m` are parsed by the shim but are not implemented by this protocol version; the broker rejects these flags with `EOPNOTSUPP (95)` rather than silently pretending to apply them. Do not rely on these options until a versioned contract implements and verifies their exact semantics.
+
+## Build and stage
+
+On the A14 Termux environment:
+
+```sh
+cd "$HOME/kit4initA145g/disu"
+make clean
+make CC=clang
+```
+
+The current staged files are under `/data/local/tmp/disu/bin` (`dirtyinit-sud`, `su`, `disu-ctl`). No shell/PATH hook was changed. Do not add the directory to PATH until the broker is confirmed running and all tests pass.
+
+## Current execution status — 2026-12-17
+
+The native broker, shim, and control CLI compile on the SM-A146U with:
+
+```sh
+clang -O2 -Wall -Wextra -Werror -std=c11
+```
+
+Device observations:
+- `dexec -d toolbox /system/bin/id` launches as UID 0, `u:r:toolbox:s0`, and exits 0.
+- Executing the custom `dirtyinit-sud` ELF through DEXEC in both foreground and `--daemon` modes ends with **SIGKILL (reported exit 137)**.
+- A DEXEC system shell that attempts to launch the staged custom `su` or broker ELF also ends with SIGKILL (137).
+- `getenforce` reports `Permissive`. The staged binary file label is `u:object_r:shell_data_file:s0`. The captured AVC log did not identify a matching denial for `dirtyinit-sud`; no syscall errno is established for the SIGKILL.
+- `/data/local/tmp/disu/su.sock` and the broker PID file are absent. No daemon process remains.
+- `su -v` and `su --help` exit 0 in Termux. Broker-dependent requests fail at connect with **ENOENT (2)**; `su -c` returns 125 because no broker endpoint exists.
+- The DEXEC wrapper's earlier stdin/stdout/stderr tests remain failed. The standalone broker implementation has not yet passed those tests because the kernel/relay execution path kills its ELF before it binds the socket.
+
+The directory `/data/local/tmp/disu` is root-owned mode 0711; its `bin` directory and staged executables are root-owned, mode 0755. No socket, pidfile, root daemon, module, PATH hook, or init change is active.
+
+## Verification gate
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Phase 1 framing/credential skeleton | Prior implementation only | Existing Phase 1 test notes |
+| Phase 2 compile | PASS | A14 clang build with `-Wall -Wextra -Werror` |
+| Phase 2 broker launch / socket | BLOCKED | Custom ELF killed by signal 9; socket absent |
+| Phase 2 stdin/stdout/stderr, PTY, signals, disconnect | NOT VERIFIED | Requires running broker |
+| Phase 3 `su` parsing | PARTIAL | `-v` and `--help` pass; no broker execution |
+| Phase 4 staging | PARTIAL | Files staged in dedicated directory; no PATH or shell bootstrap |
+| Phase 5 policy/ctl | SOURCE + BUILD ONLY | No live RPC; no deny/grant behavior verified |
+| Phase 6 live Manager RPC/modules | NOT IMPLEMENTED | Current companion remains UI scaffold; module opcodes reserved only |
+| CI artifact integrity | Workflow configured | Must be verified for the commit that includes this source |
+
+No production authorization has been granted. Do not enable or install this broker until the runtime gate passes and the Manager's package UID is verified and explicitly registered.
