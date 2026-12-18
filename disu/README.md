@@ -23,7 +23,3 @@ The companion Android project is under `companion/`. GitHub Actions builds a deb
 ## Not production-ready
 
 The current daemon returns EOPNOTSUPP for every recognized opcode. Do not install it as a root broker. Phase 2 must implement a tested transport and authorization gate before any EXEC operation is enabled.
-
-## CLI client
-
-`disu-ctl.c` is a protocol client for status and policy requests. The current Phase 1 daemon intentionally does not implement CTL_REQ, so requests fail closed until the Phase 2 control handler is installed. The `allow-all-cli` command requires an explicit typed confirmation and is scoped to the authenticated CLI principal only; it never means all app UIDs.

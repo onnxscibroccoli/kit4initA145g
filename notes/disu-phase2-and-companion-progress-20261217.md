@@ -42,3 +42,17 @@ The last command, once implemented, will grant broad authority only to the expli
 ## No device changes
 
 No production socket was created, no root daemon was started, no PATH or namespace hook was installed, no `su` shim was installed, and no DNS/hosts/OverlayFS component was changed.
+
+
+## 2026-12-17 device verification addendum
+
+- Added `disu-ctl.c` protocol client and compiled it on-device with Clang 21.1.8 using `-Wall -Wextra -Werror`.
+- CLI usage validation passed (exit 64 on missing/invalid invocation).
+- Explicit allow-all confirmation validation passed (wrong confirmation rejected).
+- Explicit allow-all warning path passed; connection to a nonexistent socket failed closed with exit 1 after printing the prominent warning.
+- Binary SHA-256: `a032549c55d9570ac0605d28a5fa79785e6714a7a7b90656f3778cda8fe78044`.
+- This does not verify daemon-side policy handling; the Phase 1 daemon has no CTL_RESP handler and no production socket was started.
+
+## GitHub Actions first run
+
+Workflow run 50213867370 failed during the `android-actions/setup-android@v3` step; Gradle/build/lint/artifact steps were skipped. The workflow is being amended to request Android 35 platform and build-tools explicitly. No APK artifact exists from this run.
