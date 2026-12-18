@@ -23,3 +23,8 @@ The companion Android project is under `companion/`. GitHub Actions builds a deb
 ## Not production-ready
 
 The current daemon returns EOPNOTSUPP for every recognized opcode. Do not install it as a root broker. Phase 2 must implement a tested transport and authorization gate before any EXEC operation is enabled.
+
+
+## Current gate status (2026-12-17)
+
+Phase 2 Gate 2 is blocked by the existing init relay transport: DEXEC can launch commands and propagate exit status, but child stdin/stdout/stderr, PTY, signals, environment, and cwd are not transported. The tested I/O assertion exited 1. The exact source-level cause and device evidence are recorded in [the Phase 2 gate report](../notes/disu-phase2-gate-report-20261217.md). Phases 3–6 are not enabled until a coordinated, versioned init-side relay and client implementation passes Gate 2. The existing debug companion APK CI build is green, but it is not a live broker.
