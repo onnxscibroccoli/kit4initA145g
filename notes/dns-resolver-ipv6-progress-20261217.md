@@ -96,3 +96,43 @@ The dnsproxy PID file originally captured a launcher PID rather than the actual 
 1. Continue with the Android native resolver configuration path only if it can preserve the user's Private DNS policy.
 2. Find a supported system service/entrypoint that can create the required transparent IPv6 socket; do not bypass SELinux or retry a child that has already started.
 3. Test any IPv6 mark/policy-routing changes with an impossible-match rule first, then end-to-end query/response source verification, and always roll back.
+
+
+## 2026-12-17 19:20 — additional validation and resolver-path findings
+
+### IPv4 TCP and UDP interception after DoT
+
+Both transport protocols now have independent netd-domain end-to-end tests against external DNS server `1.1.1.1:53`:
+
+- UDP query ID `0x1234`: 54-byte DNS response, RCODE 0, one A answer, `0.0.0.0`.
+- TCP query ID `0x4321`: 56-byte DNS-over-TCP frame (54-byte DNS message), RCODE 0, one A answer, `0.0.0.0`.
+
+The dnsmasq log recorded the intercepted `adservice.google.com` query and hosts-file answer. This confirms the active IPv4 REDIRECT path for both UDP and TCP after dnsmasq's upstream was changed to DNS-over-TLS.
+
+### IPv6 loopback endpoint
+
+The updated production configuration `listen-address=127.0.0.1,::1` passed validation. Tests against `[::1]:5353` passed:
+- UDP query for `adservice.google.com` returned `0.0.0.0`.
+- TCP query for `example.com` returned RCODE 0 with two A answers.
+
+This is a functional IPv6 local resolver endpoint. It does not transparently redirect arbitrary external IPv6 DNS traffic.
+
+### Native Android resolver route — read-only investigation only
+
+- The read-only `IDnsResolver.getResolverInfo` Binder transaction previously succeeded for netId 114 and returned active DNS servers plus a non-empty TLS-server list.
+- `ndc resolver help`, `ndc resolver getnetdns 114`, and `ndc resolver status` were killed through the current shell/netd execution path.
+- Attempts to read `private_dns_mode` and `private_dns_specifier` through the shell settings command were also killed.
+- `IDnsResolver.setResolverConfiguration` takes a `ResolverParamsParcel` containing plain DNS servers and TLS-related fields. The read-only result does not expose the TLS hostname (`tlsName`). A partial parcel write could clear or misconfigure the existing Private DNS path.
+- No resolver configuration, Private DNS setting, or per-network DNS server was changed.
+
+Reference: [Android 15 IDnsResolver.aidl](https://android.googlesource.com/platform/packages/modules/DnsResolver/+/refs/tags/android-security-15.0.0_r14/binder/android/net/IDnsResolver.aidl). The setter is permission-gated and is not being invoked without a complete, restorable snapshot.
+
+### IPv6 interception status
+
+- IPv6 NAT is not built (`CONFIG_IP6_NF_NAT` unset); no matching `ip6table_nat` module was found.
+- An actual TPROXY insertion into local `OUTPUT` returned `EINVAL`; the temporary test was removed.
+- A custom C transparent-socket helper was killed with SIGKILL through DEXEC even after temporary entrypoint-label tests. The safe wrapper reports the signal and stops; no retry or SELinux bypass was attempted.
+- No IPv6 mark, policy rule, route, or interception chain is active.
+- The IPv6 loopback resolver is active and verified. Transparent interception of arbitrary external IPv6 DNS remains unresolved.
+
+No hosts content, Private DNS, IPv6 enablement, or unrelated firewall state was modified.
