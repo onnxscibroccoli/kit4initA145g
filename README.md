@@ -178,3 +178,8 @@ The dnsproxy PID file originally captured a launcher PID rather than the actual 
 2. Find a supported system service/entrypoint that can create the required transparent IPv6 socket; do not bypass SELinux or retry a child that has already started.
 3. Test any IPv6 mark/policy-routing changes with an impossible-match rule first, then end-to-end query/response source verification, and always roll back.
 
+
+
+## DirtyInit DEXEC Stability — 2026-12-17
+
+The stable DEXEC source patch and its reproducible patch scripts are preserved under `patches/`. See [implementation and verification note](notes/dexec-stability-implementation-20261217.md), [unified source diff](patches/dirtyinit-dexec-stability-20261217.patch), and [safe retry wrapper](scripts/dexec-safe.sh). The stable-v2 binary hash is recorded in the note; the original installed DirtyInit binary was preserved.

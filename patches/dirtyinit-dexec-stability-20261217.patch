@@ -1,0 +1,283 @@
+diff --git a/native/dirtyinit.c b/native/dirtyinit.c
+index 9696eb0..8f6ef96 100644
+--- a/native/dirtyinit.c
++++ b/native/dirtyinit.c
+@@ -5087,13 +5087,11 @@ static int setexeccon_relay(int sock, const char *context) {
+                 errno_str((int)-fd));
+         return -1;
+     }
++
+     size_t len = strlen(context);
+-    int64_t wr;
+-    if (len > 0) {
+-        wr = relay_write(sock, fd, context, len + 1);
+-    } else {
+-        wr = relay_write(sock, fd, "\n", 1);
+-    }
++    int64_t wr = (len > 0)
++        ? relay_write(sock, fd, context, len + 1)
++        : relay_write(sock, fd, "\n", 1);
+     relay_close(sock, fd);
+ 
+     if (wr < 0) {
+@@ -5102,26 +5100,37 @@ static int setexeccon_relay(int sock, const char *context) {
+         return -1;
+     }
+ 
+-    /* Verify: read back what was actually set */
+-    if (len > 0) {
+-        int64_t rfd = relay_openat(sock, "/proc/self/attr/exec", MY_O_RDONLY, 0);
+-        if (rfd >= 0) {
+-            char readback[256];
+-            memset(readback, 0, sizeof(readback));
+-            int64_t rn = relay_read(sock, rfd, readback, sizeof(readback) - 1);
+-            relay_close(sock, rfd);
+-            if (rn > 0) {
+-                readback[rn] = '\0';
+-                /* Strip trailing newline */
+-                while (rn > 0 && (readback[rn-1] == '\n' || readback[rn-1] == '\0'))
+-                    readback[--rn] = '\0';
+-                if (strcmp(readback, context) != 0)
+-                    fprintf(stderr, "dexec: WARNING: setexeccon mismatch!\n"
+-                            "  wanted: '%s'\n  actual: '%s'\n", context, readback);
+-            } else {
+-                fprintf(stderr, "dexec: WARNING: /proc/self/attr/exec is empty after write\n");
+-            }
+-        }
++    /* A non-empty requested context must read back exactly.  Continuing
++     * after a mismatch can launch a child in the wrong SELinux domain. */
++    if (len == 0)
++        return 0;
++
++    int64_t rfd = relay_openat(sock, "/proc/self/attr/exec", MY_O_RDONLY, 0);
++    if (rfd < 0) {
++        fprintf(stderr, "dexec: cannot verify exec context: %s\n",
++                errno_str((int)-rfd));
++        return -1;
++    }
++
++    char readback[256];
++    memset(readback, 0, sizeof(readback));
++    int64_t rn = relay_read(sock, rfd, readback, sizeof(readback) - 1);
++    relay_close(sock, rfd);
++    if (rn <= 0) {
++        fprintf(stderr, "dexec: exec context readback failed: %s\n",
++                rn < 0 ? errno_str((int)-rn) : "empty");
++        return -1;
++    }
++
++    readback[rn] = '\0';
++    while (rn > 0 && (readback[rn - 1] == '\n' || readback[rn - 1] == '\0'))
++        readback[--rn] = '\0';
++
++    if (strcmp(readback, context) != 0) {
++        fprintf(stderr, "dexec: FATAL: exec context mismatch\n"
++                        "  wanted: '%s'\n  actual: '%s'\n",
++                context, readback);
++        return -1;
+     }
+     return 0;
+ }
+@@ -5209,7 +5218,10 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+     /* A previous failed dexec may have left a domain in
+      * /proc/self/attr/exec. Clear it unconditionally at entry so that
+      * auto-mode domain detection is never polluted by prior calls. */
+-    setexeccon_relay(sock, "");
++    if (setexeccon_relay(sock, "") < 0) {
++        fprintf(stderr, "dexec: cannot clear stale exec context; refusing execution\n");
++        return 1;
++    }
+ 
+     /* ── Phase 0: Parse -d/--domain flag ────────────────────────────── */
+     const char *explicit_domain = NULL;
+@@ -5558,9 +5570,15 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+         pack_u64(page + 24, 0);            /* x2: envp = NULL (no FLAG) */
+         pack_u32(page + 56, FLAG_X0_DATA | FLAG_X1_DATA);
+ 
+-        send_full(sock, page, PAGE_SIZE);
++        if (send_full(sock, page, PAGE_SIZE) < 0) {
++            fprintf(stderr, "dexec: failed to send execve request to relay\n");
++            goto child_abort;
++        }
+         uint8_t resp[PAGE_SIZE];
+-        recv_full(sock, resp, PAGE_SIZE);
++        if (recv_full(sock, resp, PAGE_SIZE) < 0) {
++            fprintf(stderr, "dexec: failed to receive execve result from relay\n");
++            goto child_abort;
++        }
+         int64_t exec_ret = unpack_i64(resp);
+ 
+         if (exec_ret <= 0) {
+@@ -5607,24 +5625,20 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+     }
+     if (logcat_pid > 0) track_child(logcat_pid);
+ 
+-    /* Wait for child with WNOHANG, then poll with increasing delays up to 75s.
+-     *
+-     * DO NOT use alarm() here. SIGALRM can fire during send_syscall()'s
+-     * internal select(), causing it to return INT64_MIN (false socket death).
+-     * Instead, handle the timeout entirely within the loop using sleep()
+-     * and cumulative elapsed time tracking. This keeps the relay protocol
+-     * safe from signal interruption. */
++    /* Wait for child with WNOHANG and bounded backoff (75s maximum).
++     * Return the real child exit status to the caller; the previous code
++     * always returned zero even when the child failed or was killed. */
+     {
+-        uint8_t wbuf[4];
++        uint8_t wbuf[4] = {0};
++        int timed_out = 0;
+         int64_t wr = send_syscall(sock, SYS_wait4,
+             (uint64_t)child_pid, 0, MY_WNOHANG, 0, 0, 0,
+             FLAG_X1_DATA, NULL, 0, wbuf, 4);
+ 
+         if (wr == 0) {
+-            /* Still running -- poll with increasing backoff up to 75s total */
+             int waited = 0;
+-            int intervals[] = {1, 2, 5, 10, 15, 20, 22};
+-            int nintervals = 7;
++            const int intervals[] = {1, 2, 5, 10, 15, 20, 22};
++            const int nintervals = (int)(sizeof(intervals) / sizeof(intervals[0]));
+             for (int iv = 0; iv < nintervals && wr == 0; iv++) {
+                 sleep((unsigned)intervals[iv]);
+                 waited += intervals[iv];
+@@ -5633,8 +5647,8 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+                     FLAG_X1_DATA, NULL, 0, wbuf, 4);
+             }
+             if (wr == 0) {
+-                /* Still running after 75s -- SIGKILL */
+-                fprintf(stderr, "dexec: child %lld timed out after %ds, sending SIGKILL\n",
++                timed_out = 1;
++                fprintf(stderr, "dexec: child %lld timed out after %ds; sending SIGKILL\n",
+                         (long long)child_pid, waited);
+                 relay_kill(sock, (int)child_pid, 9);
+                 wr = send_syscall(sock, SYS_wait4,
+@@ -5645,14 +5659,31 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+ 
+         if (wr > 0) {
+             uint32_t wstat = unpack_u32(wbuf);
+-            if (wstat & 0x7f)
+-                printf("[%lld] killed by signal %d\n",
+-                       (long long)child_pid, wstat & 0x7f);
+-            else
+-                printf("[%lld] exited %d\n",
+-                       (long long)child_pid, (wstat >> 8) & 0xff);
++            if (timed_out) {
++                printf("[%lld] timed out; killed\n", (long long)child_pid);
++                ret = 124;
++            } else if (WIFEXITED((int)wstat)) {
++                int child_rc = WEXITSTATUS((int)wstat);
++                printf("[%lld] exited %d\n", (long long)child_pid, child_rc);
++                ret = child_rc;
++            } else if (WIFSIGNALED((int)wstat)) {
++                int sig = WTERMSIG((int)wstat);
++                printf("[%lld] killed by signal %d\n", (long long)child_pid, sig);
++                ret = 128 + sig;
++            } else {
++                fprintf(stderr, "dexec: child %lld returned unrecognized wait status 0x%x\n",
++                        (long long)child_pid, wstat);
++                ret = 125;
++            }
+         } else if (wr < 0) {
+-            fprintf(stderr, "dexec: wait4: %s\n", errno_str((int)-wr));
++            fprintf(stderr, "dexec: wait4 failed: %s\n", errno_str((int)-wr));
++            /* Best-effort cleanup if relay communication is still available. */
++            relay_kill(sock, (int)child_pid, 9);
++            ret = 125;
++        } else {
++            fprintf(stderr, "dexec: child %lld remained unreaped after timeout kill\n",
++                    (long long)child_pid);
++            ret = 124;
+         }
+     }
+ 
+@@ -5661,7 +5692,6 @@ static int cmd_dexec(int sock, int argc, char *argv[]) {
+              "\xF0\x9F\x94\xB5 END dexec: %s [%s]", exec_binary, domain);
+     logdw_write_marker(sock, logdw_fd, marker_msg);
+ 
+-    ret = 0;
+     goto cleanup;
+ 
+ child_abort:
+@@ -5677,7 +5707,10 @@ cleanup:
+     /* ALWAYS clear exec context, even if we think it was never set.
+      * Belt-and-suspenders: the defensive clear at function entry handles
+      * stale state from prior calls, this handles our own failures. */
+-    setexeccon_relay(sock, "");
++    if (setexeccon_relay(sock, "") < 0) {
++        fprintf(stderr, "dexec: WARNING: failed to clear exec context during cleanup\n");
++        if (ret == 0) ret = 125;
++    }
+     (void)execcon_set;  /* suppress unused-variable warning */
+     if (logdw_fd >= 0)
+         relay_close(sock, logdw_fd);
+@@ -17488,10 +17521,33 @@ int main(int argc_main, char *argv_main[]) {
+             if (i > cmd_start) strncat(combined, " ", INPUT_BUF_SIZE - strlen(combined) - 1);
+             strncat(combined, argv_main[i], INPUT_BUF_SIZE - strlen(combined) - 1);
+         }
+-        dispatch_line(&sock, combined);
++        int dispatch_rc;
++        if (strcmp(argv_main[cmd_start], "dexec") == 0 ||
++            strcmp(argv_main[cmd_start], "exec") == 0) {
++            /* Preserve argv boundaries for domain execution.  The previous
++             * join-and-reparse path split arguments containing spaces. */
++            dispatch_rc = cmd_dexec(sock, argc_main - cmd_start,
++                                    &argv_main[cmd_start]);
++        } else if (argv_main[cmd_start][0] == '/') {
++            /* Absolute-path shorthand is dexec <binary> [args...]. */
++            int n = argc_main - cmd_start;
++            if (n + 1 > MAX_ARGS) {
++                fprintf(stderr, "dexec: too many command arguments (%d)\n", n);
++                dispatch_rc = 1;
++            } else {
++                char *dargv[MAX_ARGS];
++                dargv[0] = (char *)"dexec";
++                for (int i = 0; i < n; i++)
++                    dargv[i + 1] = argv_main[cmd_start + i];
++                dispatch_rc = cmd_dexec(sock, n + 1, dargv);
++            }
++        } else {
++            dispatch_rc = dispatch_line(&sock, combined);
++        }
+         shutdown(sock, SHUT_RDWR);
+         close(sock);
+-        return 0;
++        if (dispatch_rc == DISPATCH_EXIT) return 0;
++        return dispatch_rc < 0 ? 1 : dispatch_rc;
+     }
+ 
+     case MODE_RAW: {
+@@ -17501,10 +17557,11 @@ int main(int argc_main, char *argv_main[]) {
+             if (i > cmd_start) strncat(combined, " ", INPUT_BUF_SIZE - strlen(combined) - 1);
+             strncat(combined, argv_main[i], INPUT_BUF_SIZE - strlen(combined) - 1);
+         }
+-        dispatch_line(&sock, combined);
++        int dispatch_rc = dispatch_line(&sock, combined);
+         shutdown(sock, SHUT_RDWR);
+         close(sock);
+-        return 0;
++        if (dispatch_rc == DISPATCH_EXIT) return 0;
++        return dispatch_rc < 0 ? 1 : dispatch_rc;
+     }
+ 
+     case MODE_FILE: {
+@@ -17515,17 +17572,19 @@ int main(int argc_main, char *argv_main[]) {
+             return 1;
+         }
+         char line[INPUT_BUF_SIZE];
++        int file_rc = 0;
+         while (fgets(line, sizeof(line), fp)) {
+             char *t = trim(line);
+             if (*t == '\0' || *t == '#') continue;
+             printf(">> %s\n", t);
+             int rc = dispatch_line(&sock, t);
+             if (rc == DISPATCH_EXIT) break;
++            if (rc != 0) file_rc = rc < 0 ? 1 : rc;
+         }
+         fclose(fp);
+         shutdown(sock, SHUT_RDWR);
+         close(sock);
+-        return 0;
++        return file_rc;
+     }
+ 
+     case MODE_INTERACTIVE:
