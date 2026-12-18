@@ -15,6 +15,7 @@ No protected runtime assets were modified: `~/dirtyinit`, `dirtyinit-stable-v2`,
 - An AF_UNIX connect to abstract address `@dfi_init` succeeded.
 - `/data/local/tmp/disu/su.sock` is absent; a connect attempt returned `ENOENT (2)`.
 - No `dirtyinit-sud` or DISU daemon process was found.
+- A controlled DEXEC probe then demonstrated that `dirtyinit-stable-v2 dexec -d toolbox /system/bin/sh -c ...` can launch a child as `uid=0(root) gid=0(root) context=u:r:toolbox:s0`. This is a viable privileged launch primitive for a daemon prototype; it does not itself provide child stdio or prove daemon persistence/SELinux access to all required resources. The temporary identity marker was removed through DEXEC and verified absent.
 - The checkout's `native/` contains `dirtyinit.c`, `dfi_exploit.c`, and a pre-stable source backup. No `relay_payload.S`, payload binary, init-side receiver source, `sendmsg`/ `recvmsg`/ `SCM_RIGHTS` implementation, or v2/v3 stdio server was found in the source inventory.
 - The client source defines `FLAG_X0_DATA` through `FLAG_X4_DATA`; the exec request at lines around 5566–5571 packs `execve(path, argv, NULL)` and sets only `FLAG_X0_DATA | FLAG_X1_DATA`.
 
@@ -55,9 +56,9 @@ Representative hashes from the repeated run:
 
 ## Why Branch B cannot be safely completed here
 
-The requested brokered stdio architecture requires `dirtyinit-sud` itself to execute in a privileged context, create child processes, own their stdin/stdout/stderr pipes or PTY, and multiplex DISU frame types 0x03–0x07. The current daemon is a Termux-UID Phase 1 framing/credential-validation process; it is not running as init/root, and its code deliberately returns `EOPNOTSUPP`. The current DEXEC client does not expose remote descriptors or a child stream pump. The injected relay receiver source is missing.
+The requested brokered stdio architecture requires `dirtyinit-sud` itself to execute in a privileged context, create child processes, own their stdin/stdout/stderr pipes or PTY, and multiplex DISU frame types 0x03–0x07. The current Phase 1 daemon is still a Termux-UID framing/credential-validation process and deliberately returns `EOPNOTSUPP`. The DEXEC probe proves that a new child can run as UID 0 in `u:r:toolbox:s0`, so a broker can plausibly be launched as a separate privileged process without modifying the protected relay binary. This run did not yet implement or validate that daemon launch/persistence path.
 
-A userspace daemon can broker stdio without kernel `SCM_RIGHTS` *after it is already running in the privileged execution context*: it can create pipes/PTY locally and forward bytes over its own DISU socket. That does not make the Termux daemon privileged. Attempting to self-promote it, launch it through an undocumented exploit/payload path, patch the protected live relay, or stage FIFO/file-spool substitutes would violate the preservation/security constraints and would not establish a verifiable production contract. Therefore no shim, PATH hook, policy grant, module installer, or companion RPC was activated.
+A userspace daemon can broker stdio without kernel `SCM_RIGHTS` once running in the privileged execution context: it can create pipes/PTY locally and forward bytes over its own DISU socket. Kernel-level descriptor passing into the init relay is not required for that design. The missing init-side receiver source still prevents a coordinated DEXEC v3 protocol, but it does not preclude a separate root-toolbox broker. Therefore the actual remaining work is to implement and validate the broker's privileged lifecycle, socket ownership, child process streams, PTY, signals, environment/cwd, and policy; then integrate the shim, policy RPC, and Manager. No shim, PATH hook, policy grant, module installer, or companion RPC was activated in this run.
 
 ## Phase matrix
 
@@ -70,5 +71,5 @@ A userspace daemon can broker stdio without kernel `SCM_RIGHTS` *after it is alr
 
 ## Required engineering input
 
-To continue safely, provide the source/build recipe for the exact injected init relay payload (the component that owns `@dfi_init`) or an independently documented, supported mechanism to launch a persistent daemon directly in the intended privileged domain. Then implement and test the broker's local pipes/PTY and DISU 0x03–0x08 framing, policy checks, and SO_PEERCRED binding before exposing any `su` frontend.
+Next engineering step: implement a separate broker daemon and launch it as a DEXEC `toolbox` child (UID 0), then prove daemon persistence, socket access, SO_PEERCRED, policy enforcement, pipe-based stdin/stdout/stderr, PTY resize, signals, and teardown. The injected init relay payload source is only required if pursuing DEXEC v3/SCM_RIGHTS into the relay itself. Do not expose a `su` frontend until the broker tests pass.
 
