@@ -1,22 +1,25 @@
-# DirtyInit Superuser Broker (DISU)
+# DISU — DirtyInit Superuser Interface
 
-Experimental userspace su-compatibility broker for DirtyInit.
+DISU is a local, permission-aware superuser broker for the DirtyInit environment.
 
-Current status: Phase 1 passed on-device. Phase 2 is blocked because DEXEC currently uses envp=NULL and does not implement the required bidirectional stdio/SCM_RIGHTS transport. No su hook or privileged command execution is enabled.
+## Current implementation
 
-See [Phase 0/1 checkpoint](../notes/dirtyinit-sud-phase1-20261217.md) and [on-device test log](../notes/dirtyinit-sud-phase1-testlog-20261217.md).
+- Phase 1 protocol framing, peer credential capture, audit logging, and rejection tests are complete.
+- The Android companion project is a buildable UI foundation. It currently performs a socket reachability probe only.
+- No command execution, policy mutation, CLI hook, or production daemon startup is enabled yet.
 
-## Build (Termux)
+## Security model
 
-```sh
-pkg install clang
-mkdir -p "$HOME/disu"
-clang -std=c11 -Wall -Wextra -Werror -O2 \
-  "$HOME/disu/dirtyinit-sud.c" -o "$HOME/disu/dirtyinit-sud"
-```
+- Authorization is based on kernel-supplied SO_PEERCRED UID/PID, never caller-supplied identity fields.
+- Default policy is deny.
+- CLI callers can request a bounded grant or explicitly opt into a clearly warned allow-all policy for the CLI principal only. The Manager must not silently broaden that grant to every Android app.
+- The manager package UID must be provisioned and verified before its control operations are accepted.
+- Audit records are append-only JSONL and should be root-owned mode 0600.
 
-## Staging
+## Build
 
-Run only with a Termux-owned socket path during protocol tests. The daemon validates SO_PEERCRED and frame bounds, logs requests, and responds EOPNOTSUPP to every opcode. It does not execute commands.
+The companion Android project is under `companion/`. GitHub Actions builds a debug APK and uploads it as an artifact.
 
-The 0666 socket mode is staging protocol behavior, not authorization. Never treat socket access as permission to grant root. Production must enforce an explicit caller policy.
+## Not production-ready
+
+The current daemon returns EOPNOTSUPP for every recognized opcode. Do not install it as a root broker. Phase 2 must implement a tested transport and authorization gate before any EXEC operation is enabled.
