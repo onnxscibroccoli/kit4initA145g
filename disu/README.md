@@ -58,7 +58,7 @@ su -v
 su -c 'id'
 ```
 
-`-mm/-M` and `-p/-m` are parsed by the shim but are not implemented by this protocol version; the broker rejects these flags with `EOPNOTSUPP (95)` rather than silently pretending to apply them. Do not rely on these options until a versioned contract implements and verifies their exact semantics.
+`-mm/-M` and `-p/-m` are parsed by the shim but are not implemented by this protocol version; the broker source is intended to reject unsupported namespace flags with `EOPNOTSUPP (95)`. This response has not been verified against a live broker. Do not rely on these options until a versioned contract implements and verifies their exact semantics.
 
 ## Build and stage
 
@@ -106,3 +106,14 @@ The directory `/data/local/tmp/disu` is root-owned mode 0711; its `bin` director
 | CI artifact integrity | Workflow configured | Must be verified for the commit that includes this source |
 
 No production authorization has been granted. Do not enable or install this broker until the runtime gate passes and the Manager's package UID is verified and explicitly registered.
+
+
+## Runtime differential update — 2026-12-18
+
+The original `~/dirtyinit` binary is stale for DEXEC and segfaults (139) after its transition banner. Use the existing `~/dirtyinit-stable-v2` executable: its toolbox `/system/bin/id` launch passed with exit 0, and an explicit child `exit 23` was propagated as 23.
+
+The broker launch failure was isolated beyond linker flags. Default clang dynamic, explicit PIE dynamic, and a static no-interpreter AArch64 probe were each killed with signal 9 (137), while system-labelled `/system/bin/toybox true` passed. This rules out PIE or Bionic dynamic-linker startup as the sole cause; the precise kernel enforcement source remains unproven. The current logcat query showed no matching AVC, and `dmesg` itself is blocked by the caller's seccomp filter.
+
+After cleanup, `dirtyinit-sud.pid`, `su.sock`, `policy.json`, and `audit.log` are absent. No broker process remains. The shim help/version checks pass, but broker-dependent operations are still blocked by socket `ENOENT (2)`. No protocol stream, policy RPC, Manager live RPC, module lifecycle, or Gate 2 result is claimed as passed.
+
+Full command output, ELF matrix, file labels, hashes, and exact residual status: [runtime-matrix-20261218.md](runtime-matrix-20261218.md). The CI workflow `.github/workflows/disu-native.yml` now builds API-35 AArch64 ELF artifacts and the Manager APK with commit-bound checksums; CI completion is pending.
