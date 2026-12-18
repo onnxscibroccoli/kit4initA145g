@@ -86,7 +86,7 @@ static int handle_client(int fd, FILE *audit) {
     uint16_t type = disu_get_le16(hdr + 6);
     uint32_t length = disu_get_le32(hdr + 8);
     if (magic != DISU_MAGIC || version != DISU_VERSION ||
-        length > DISU_MAX_PAYLOAD) {
+        length > DISU_MAX_PAYLOAD || type < DISU_EXEC_REQ || type > DISU_CTL_RESP) {
         audit_peer(audit, &cred, "frame_rejected", magic, version, type,
                    length, "EPROTO");
         return -1;
@@ -110,7 +110,7 @@ static int handle_client(int fd, FILE *audit) {
     disu_put_le16(response + 4, DISU_VERSION);
     disu_put_le16(response + 6, DISU_EXEC_ACK);
     disu_put_le32(response + 8, 4);
-    uint32_t status = (type == DISU_EXEC_REQ) ? (uint32_t)EOPNOTSUPP : 0u;
+    uint32_t status = (uint32_t)EOPNOTSUPP;
     disu_put_le32(response + DISU_HEADER_SIZE, status);
     int wr = write_full(fd, response, sizeof(response));
     free(payload);
@@ -138,8 +138,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    umask(0077);
     FILE *audit = fopen(audit_path, "a");
     if (!audit) { perror("open audit log"); return 1; }
+    if (chmod(audit_path, 0600) < 0) { perror("chmod audit"); fclose(audit); return 1; }
     setvbuf(audit, NULL, _IOLBF, 0);
 
     struct sigaction sa;
