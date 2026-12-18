@@ -1,0 +1,119 @@
+name: DISU native AArch64 and Manager build
+on:
+  push:
+    branches: [feat/dirtyinit-sud-shim]
+    paths:
+      - "disu/**"
+      - "companion/**"
+      - ".github/workflows/disu-native.yml"
+  pull_request:
+    paths:
+      - "disu/**"
+      - "companion/**"
+      - ".github/workflows/disu-native.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Verify protocol constants and endian helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/disu-proto-smoke.c <<'EOF'
+          #include <assert.h>
+          #include <stdint.h>
+          #include "disu/disu_proto.h"
+          _Static_assert(D|SU_MAGIC == 0x44495355u, "wire magic");
+          EOF
+          # Keep the compile-time assertions explicit and independently check
+          # every assigned opcode, including control and module transport.
+          sed -i 's/D|SU_MAGIC/DISU_MAGIC/' /tmp/disu-proto-smoke.c
+          cat >> /tmp/disu-proto-smoke.c <<'EOF'
+          _Static_assert(DISU_EXEC_REQ == 0x01, "EXEC_REQ");
+          _Static_assert(DISU_EXEC_ACK == 0x02, "EXEC_ACK");
+          _Static_assert(DISU_STDIN_DATA == 0x03, "STDIN");
+          _Static_assert(DISU_STDOUT_DATA == 0x04, "STDOUT");
+          _Static_assert(DISU_STDERR_DATA == 0x05, "STDERR");
+          _Static_assert(DISU_WIN_RESIZE == 0x06, "WIN_RESIZE");
+          _Static_assert(DISU_SIGNAL_FWD == 0x07, "SIGNAL");
+          _Static_assert(DISU_EXIT_STATUS == 0x08, "EXIT_STATUS");
+          _Static_assert(DISU_CTL_REQ == 0x09, "CTL_REQ");
+          _Static_assert(DISU_CTL_RESP == 0x0a, "CTL_RESP");
+          _Static_assert(DISU_MODULE_DATA == 0x0b, "MODULE_DATA");
+          _Static_assert(DISU_MODULE_RESP == 0x0c, "MODULE_RESP");
+          int main(void) {
+            uint8_t b[4];
+            disu_put_le32(b, 0x78563412u);
+            assert(disu_get_le32(b) == 0x78563412u);
+            disu_put_le16(b, 0x3412u);
+            assert(disu_get_le16(b) == 0x3412u);
+            return 0;
+          }
+          EOF
+          cc -std=c11 -Wall -Wextra -Werror -I. /tmp/disu-proto-smoke.c -o /tmp/disu-proto-smoke
+          /tmp/disu-proto-smoke
+      - name: Build Android AArch64 native binaries with NDK API 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TOOLCHAIN/aarch64-linux-android35-clang"
+          READELF="$TOOLCHAIN/llvm-readelf"
+          test -x "$CC"
+          mkdir -p dist/bin dist/elf
+          for target in dirtyinit-sud disu_shim disu-ctl; do
+            "$CC" -O2 -Wall -Wextra -Werror -std=c11 -fPIE -pie \
+              -fstack-protector-strong -Wl,-z,relro,-z,now \
+              -o "dist/bin/$target" "disu/$target.c"
+            "$READELF" -h -l -d "dist/bin/$target" > "dist/elf/$target.readelf.txt"
+          done
+          "$READELF" --version | head -1
+      - name: Build and lint Manager APK
+        working-directory: companion
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Generate commit-bound checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          APK="companion/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" dist/disu-manager-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/BUILD_COMMIT
+          (cd dist && find bin elf -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd dist && sha256sum disu-manager-debug.apk BUILD_COMMIT >> SHA256SUMS)
+          echo "BUILD_COMMIT=$(cat dist/BUILD_COMMIT)"
+          cat dist/SHA256SUMS
+      - name: Upload commit-bound artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: disu-aarch64-manager-${{ github.sha }}
+          path: |
+            dist/bin/
+            dist/elf/
+            dist/disu-manager-debug.apk
+            dist/BUILD_COMMIT
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
