@@ -28,3 +28,8 @@ The current daemon returns EOPNOTSUPP for every recognized opcode. Do not instal
 ## Current gate status (2026-12-17)
 
 Phase 2 Gate 2 is blocked by the existing init relay transport: DEXEC can launch commands and propagate exit status, but child stdin/stdout/stderr, PTY, signals, environment, and cwd are not transported. The tested I/O assertion exited 1. The exact source-level cause and device evidence are recorded in [the Phase 2 gate report](../notes/disu-phase2-gate-report-20261217.md). Phases 3–6 are not enabled until a coordinated, versioned init-side relay and client implementation passes Gate 2. The existing debug companion APK CI build is green, but it is not a live broker.
+
+
+## Recovery run (2026-12-18)
+
+The live `@dfi_init` abstract relay is reachable, but the injected receiver/payload source is absent from the available checkout. Repeated Gate 2 checks still show no child stdin/stdout/stderr transport and no SIGINT forwarding; `/data/local/tmp/disu/su.sock` is absent (`ENOENT`). The Termux daemon remains unprivileged and echo-only, so Phases 2–6 are not enabled. See [the recovery-run diagnostics](../notes/disu-recovery-run-20261218.md) for device evidence, hashes, errno interpretation, and the required source dependency. No protected runtime files or shell bootstrap were changed.
