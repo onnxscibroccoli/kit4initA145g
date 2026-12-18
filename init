@@ -1,7 +1,27 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
+ENABLE_HOSTS=0
+ENABLE_DNS=0
+HOSTS_CONFIRM=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --enable-hosts) ENABLE_HOSTS=1; shift ;;
+    --confirm-hosts)
+      [ "$#" -ge 2 ] || { echo "ERROR: --confirm-hosts requires a token" >&2; exit 64; }
+      HOSTS_CONFIRM="$2"; shift 2 ;;
+    --dns) ENABLE_DNS=1; shift ;;
+    *) echo "Usage: $0 [--dns] [--enable-hosts --confirm-hosts I_ACCEPT_HOSTS_CHANGE]" >&2; exit 64 ;;
+  esac
+done
+if [ "$ENABLE_HOSTS" -eq 1 ] && [ "$HOSTS_CONFIRM" != "I_ACCEPT_HOSTS_CHANGE" ]; then
+  echo "ERROR: hosts activation requires --confirm-hosts I_ACCEPT_HOSTS_CHANGE" >&2
+  exit 64
+fi
+
 DIRTYINIT="${HOME}/dirtyinit"
+export BROCCOLI_DEXEC_BIN="${HOME}/dirtyinit-stable-v2"
+export PATH="${HOME}/bin:${PATH}"
 if [ ! -x "$DIRTYINIT" ]; then
   echo "ERROR: DirtyInit CLI not found or not executable: $DIRTYINIT" >&2
   exit 1
@@ -10,8 +30,9 @@ fi
 echo "A14 Overlay bootstrap — SM-A146U / A146USQUKEZJ3"
 echo "Prerequisite: run SamsungRootKit, then trigger DirtyInit so the init relay is live."
 
-# The first missing overlay setup automatically mounts the existing scratch
-# ext4 image at /dev/.overlay. It does not create, format, resize, or replace it.
+# The first missing overlay setup attaches the existing scratch ext4 image.
+# It never formats, replaces, or shrinks the image; smaller valid images may
+# be extended to the configured size without discarding existing data.
 status="$("$DIRTYINIT" overlay status 2>&1 || true)"
 for target in /vendor /system_ext /product; do
   if printf '%s\n' "$status" | grep -Fq "mount:  $target"; then
@@ -26,19 +47,23 @@ done
 echo "==> overlay status"
 "$DIRTYINIT" overlay status
 
-# Re-establish the recovered file-level hosts bind only when absent.
-# The backing file is inside the existing scratch image; never overwrite it.
-mounts="$("$DIRTYINIT" mount 2>&1 || true)"
-if printf '%s\n' "$mounts" | grep -Fq ' /system/etc/hosts '; then
-  echo "Hosts bind already active; leaving it unchanged."
-else
-  echo "==> ensuring persistent hosts backing file"
-  "$DIRTYINIT" mkdir -p /dev/.overlay/system_bind/etc
-  if ! "$DIRTYINIT" cat /dev/.overlay/system_bind/etc/hosts >/dev/null 2>&1; then
-    "$DIRTYINIT" cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
+# Hosts are approval-gated. The scratch image may contain a staged candidate,
+# but the default bootstrap never activates it or changes /system/etc/hosts.
+if [ "$ENABLE_HOSTS" -eq 1 ]; then
+  mounts="$("$DIRTYINIT" mount 2>&1 || true)"
+  if printf '%s\n' "$mounts" | grep -Fq ' /system/etc/hosts '; then
+    echo "Hosts bind already active; leaving it unchanged."
+  else
+    echo "==> ensuring hosts backing file"
+    "$DIRTYINIT" mkdir -p /dev/.overlay/system_bind/etc
+    if ! "$DIRTYINIT" cat /dev/.overlay/system_bind/etc/hosts >/dev/null 2>&1; then
+      "$DIRTYINIT" cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
+    fi
+    echo "==> activating explicitly approved file-level hosts bind"
+    "$DIRTYINIT" mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
   fi
-  echo "==> bind-mounting hosts file"
-  "$DIRTYINIT" mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
+else
+  echo "Hosts unchanged: no explicit approval flag supplied."
 fi
 
 echo "==> final mount verification"
@@ -46,3 +71,8 @@ echo "==> final mount verification"
 echo "==> hosts content"
 "$DIRTYINIT" cat /system/etc/hosts
 echo "BOOTSTRAP COMPLETE"
+
+# Optional DNS start; hosts activation remains a separate approval gate.
+if [ "$ENABLE_DNS" -eq 1 ]; then
+  "$HOME/broccoli-dns/start.sh"
+fi

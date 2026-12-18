@@ -1,0 +1,292 @@
+--- a/native/dirtyinit.c
++++ b/native/dirtyinit.c
+@@ -13372,18 +13372,27 @@
+  * Returns 0 on success (scratch mounted at SCRATCH_MNT), -1 on failure. */
+ static int overlay_setup_scratch(int sock) {
+     const unsigned long MS_NOATIME_L = 0x400;
++    uint64_t scratch_size_bytes = 0;
+ 
+-    /* ── Clean up orphaned loop devices from previous crash ── */
+-    overlay_detach_orphan_loops(sock);
+-
+-    /* ── Already mounted? ── */
++    /* Check the mount before touching loop devices.  A previous version
++     * detached every loop backed by this filename before checking whether
++     * /dev/.overlay was still mounted, which could detach a live filesystem. */
+     int mounted = overlay_scratch_is_mounted(sock);
++    if (mounted < 0) {
++        OVERR("scratch: cannot inspect mount table; refusing loop cleanup");
++        return -1;
++    }
+     if (mounted == 1) {
+         OVLOG("scratch: already mounted at %s", SCRATCH_MNT);
+         printf("overlay: scratch partition already mounted at %s\n", SCRATCH_MNT);
+         return 0;
+     }
+ 
++    /* Only after proving the scratch mount is absent may stale attachments
++     * be considered. overlay_detach_orphan_loops separately skips any loop
++     * device that remains mounted at another target. */
++    overlay_detach_orphan_loops(sock);
++
+     /* ── Ensure image file exists ──
+      * SCRATCH_IMG = /data/media/0/overlay_scratch.img (= /sdcard/overlay_scratch.img).
+      * The Java APK extracts the seed image to /sdcard/overlay_scratch.img via
+@@ -13400,26 +13409,48 @@
+     }
+     OVLOG("scratch: image found at %s", SCRATCH_IMG);
+ 
+-    /* ── Expand image to target size ── */
++    /* Preserve the image as an operator-owned recovery asset. Never shrink an
++     * existing image to the compiled default: that can truncate live data.
++     * Extending a smaller valid image is non-destructive; failure preserves it. */
+     {
+-        int64_t fd = relay_openat(sock, SCRATCH_IMG, MY_O_RDWR, 0);
+-        if (fd < 0) {
+-            OVERR("scratch: cannot open %s for resize: %s",
+-                  SCRATCH_IMG, errno_str((int)(-fd)));
++        uint32_t mode = unpack_u32(statbuf + 16);
++        scratch_size_bytes = unpack_u64(statbuf + 48);
++        uint64_t target_sz = (uint64_t)SCRATCH_SIZE_MB * 1024 * 1024;
++        if ((mode & 0170000) != 0100000) {
++            OVERR("scratch: %s is not a regular file; refusing", SCRATCH_IMG);
+             return -1;
+         }
+-        int64_t target_sz = (int64_t)SCRATCH_SIZE_MB * 1024 * 1024;
+-        int64_t tr = relay_ftruncate(sock, fd, target_sz);
+-        OVLOG("scratch: ftruncate to %lldMB ret=%lld",
+-              (long long)(SCRATCH_SIZE_MB), (long long)tr);
+-        if (tr < 0) {
+-            OVERR("scratch: ftruncate to %dMB failed: %s — /data may be full",
+-                  SCRATCH_SIZE_MB, errno_str((int)(-tr)));
+-            relay_close(sock, fd);
+-            relay_unlinkat(sock, SCRATCH_IMG, 0);
++        if (scratch_size_bytes < 16ULL * 1024 * 1024 ||
++            (scratch_size_bytes % 4096ULL) != 0) {
++            OVERR("scratch: invalid image size %llu; preserving image",
++                  (unsigned long long)scratch_size_bytes);
+             return -1;
+         }
+-        relay_close(sock, fd);
++        if (scratch_size_bytes < target_sz) {
++            int64_t fd = relay_openat(sock, SCRATCH_IMG, MY_O_RDWR, 0);
++            if (fd < 0) {
++                OVERR("scratch: cannot open %s for extension: %s",
++                      SCRATCH_IMG, errno_str((int)(-fd)));
++                return -1;
++            }
++            int64_t tr = relay_ftruncate(sock, fd, (int64_t)target_sz);
++            relay_close(sock, fd);
++            if (tr < 0) {
++                OVERR("scratch: extension to %dMB failed: %s; image preserved",
++                      SCRATCH_SIZE_MB, errno_str((int)(-tr)));
++                return -1;
++            }
++            scratch_size_bytes = target_sz;
++            OVLOG("scratch: extended image to %llu bytes",
++                  (unsigned long long)scratch_size_bytes);
++        } else if (scratch_size_bytes > target_sz) {
++            OVLOG("scratch: retaining larger image (%llu bytes; default=%llu)",
++                  (unsigned long long)scratch_size_bytes,
++                  (unsigned long long)target_sz);
++        } else {
++            OVLOG("scratch: image size verified (%llu bytes)",
++                  (unsigned long long)scratch_size_bytes);
++        }
+     }
+ 
+     /* ── Validate ext4 superblock before mounting ──
+@@ -13441,10 +13472,9 @@
+             uint16_t magic = (uint16_t)magic_buf[0] | ((uint16_t)magic_buf[1] << 8);
+             OVLOG("scratch: ext4 magic = 0x%04x (expect 0xEF53)", magic);
+             if (magic != 0xEF53) {
+-                OVERR("scratch: %s has invalid ext4 superblock (magic=0x%04x), deleting",
++                OVERR("scratch: %s has invalid ext4 superblock (magic=0x%04x); preserving",
+                       SCRATCH_IMG, magic);
+-                printf("overlay: scratch image is corrupt, deleting and retrying\n");
+-                relay_unlinkat(sock, SCRATCH_IMG, 0);
++                fprintf(stderr, "overlay: invalid ext4 image; preserved for recovery\n");
+                 return -1;
+             }
+         }
+@@ -13475,18 +13505,51 @@
+     snprintf(loop_path, sizeof(loop_path), "/dev/block/loop%lld", (long long)loop_nr);
+     int64_t loopfd = relay_openat(sock, loop_path, MY_O_RDWR, 0);
+     if (loopfd < 0) {
+-        /* Device node doesn't exist — create it via mknod.
+-         * S_IFBLK=0060000, mode 0660, dev=makedev(7, loop_nr) */
+-        uint32_t dev = ((7 & 0xfff) << 8) | ((uint32_t)loop_nr & 0xff)
+-                     | (((uint32_t)loop_nr & 0xfff00) << 12);
+-        OVLOG("scratch: creating device node %s (major=7 minor=%lld dev=0x%x)",
+-              loop_path, (long long)loop_nr, dev);
+-        send_syscall(sock, SYS_mknodat,
+-                     (uint64_t)(int64_t)(-100)/*AT_FDCWD*/, 0, 0060000 | 0660,
+-                     (uint64_t)dev, 0, 0,
+-                     FLAG_X1_DATA,
+-                     (uint8_t *)loop_path, strlen(loop_path) + 1,
+-                     NULL, 0);
++        /* Linux loop devices use minor = index << 3 (part_shift=3), not
++         * minor = index.  The old formula created /dev/block/loop101 as
++         * major 7, minor 101; the kernel expects major 7, minor 808, so
++         * open returned ENXIO after LOOP_CTL_GET_FREE succeeded. */
++        if (loop_nr < 0 || (uint64_t)loop_nr > (UINT32_MAX >> 3)) {
++            OVERR("scratch: invalid loop index %lld", (long long)loop_nr);
++            return -1;
++        }
++        uint32_t minor_nr = (uint32_t)loop_nr << 3;
++        uint32_t dev = ((7U & 0xfffU) << 8)
++                     | (minor_nr & 0xffU)
++                     | ((minor_nr & 0xfff00U) << 12);
++
++        /* If a stale node exists with the wrong rdev, replace only that
++         * node. LOOP_CTL_GET_FREE proves this loop index is not attached. */
++        uint8_t node_stat[256];
++        int64_t ns = relay_fstatat(sock, loop_path, node_stat, sizeof(node_stat));
++        if (ns >= 0) {
++            uint32_t node_mode = unpack_u32(node_stat + 16);
++            uint64_t node_rdev = unpack_u64(node_stat + 32);
++            if ((node_mode & 0170000) == 0060000 && node_rdev != (uint64_t)dev) {
++                OVLOG("scratch: replacing stale %s (rdev=0x%llx expected=0x%x)",
++                      loop_path, (unsigned long long)node_rdev, dev);
++                int64_t ur = relay_unlinkat(sock, loop_path, 0);
++                if (ur < 0) {
++                    OVERR("scratch: cannot remove stale loop node %s: %s",
++                          loop_path, errno_str((int)(-ur)));
++                    return -1;
++                }
++            }
++        }
++
++        OVLOG("scratch: creating/verifying device node %s (major=7 minor=%u dev=0x%x)",
++              loop_path, minor_nr, dev);
++        int64_t mn = send_syscall(sock, SYS_mknodat,
++                                  (uint64_t)(int64_t)(-100)/*AT_FDCWD*/, 0,
++                                  0060000 | 0660, (uint64_t)dev, 0, 0,
++                                  FLAG_X1_DATA,
++                                  (uint8_t *)loop_path, strlen(loop_path) + 1,
++                                  NULL, 0);
++        if (mn < 0 && mn != -17 /* EEXIST */) {
++            OVERR("scratch: mknod %s failed: %s", loop_path,
++                  errno_str((int)(-mn)));
++            return -1;
++        }
+         loopfd = relay_openat(sock, loop_path, MY_O_RDWR, 0);
+     }
+     if (loopfd < 0) {
+@@ -13585,7 +13648,7 @@
+     {
+         int64_t mntfd = relay_openat(sock, SCRATCH_MNT, MY_O_RDONLY, 0);
+         if (mntfd >= 0) {
+-            uint64_t new_blocks = (uint64_t)SCRATCH_SIZE_MB * 1024 * 1024 / 4096;
++            uint64_t new_blocks = scratch_size_bytes / 4096ULL;
+             /* EXT4_IOC_RESIZE_FS takes a pointer to __u64 in x2.
+              * We pack the value in the data buffer and use FLAG_X2_DATA. */
+             uint8_t resize_buf[8];
+@@ -13616,8 +13679,10 @@
+  * Called at the start of overlay_setup_scratch to clean up orphaned loop
+  * devices from a previous crash or unclean teardown. */
+ static void overlay_detach_orphan_loops(int sock) {
+-    /* Scan loop0..loop63 — S23 has 48 pre-created + dynamically allocated beyond */
+-    for (int i = 0; i < 64; i++) {
++    /* Scan the dynamic loop range used on modern Android (the A14 already
++     * has active APEX/ASEC loops through loop100).  Only matching scratch
++     * backing files are candidates, and mounted devices are always skipped. */
++    for (int i = 0; i < 256; i++) {
+         char bf_path[128];
+         snprintf(bf_path, sizeof(bf_path),
+                  "/sys/block/loop%d/loop/backing_file", i);
+@@ -13633,9 +13698,41 @@
+             bf_data[bf_sz - 1] = '\0';
+ 
+         if (strstr((char *)bf_data, "overlay_scratch.img") != NULL) {
+-            OVLOG("orphan: loop%d backs '%s' — detaching", i, (char *)bf_data);
+-            char lp[64];
++            char lp[64], lp_alt[64];
+             snprintf(lp, sizeof(lp), "/dev/block/loop%d", i);
++            snprintf(lp_alt, sizeof(lp_alt), "/dev/loop%d", i);
++            uint8_t *mounts = NULL;
++            ssize_t mounts_sz = relay_read_file(sock, "/proc/mounts", &mounts, 0);
++            if (mounts_sz <= 0 || !mounts) {
++                OVERR("orphan: cannot inspect mount table; preserving loop%d", i);
++                free(mounts);
++                free(bf_data);
++                continue;
++            }
++            int mounted_elsewhere = 0;
++            if (mounts_sz > 0 && mounts) {
++                mounts[mounts_sz] = '\0';
++                char *line = (char *)mounts;
++                while (*line) {
++                    char *nl = strchr(line, '\n');
++                    if (nl) *nl = '\0';
++                    if ((strncmp(line, lp, strlen(lp)) == 0 && line[strlen(lp)] == ' ') ||
++                        (strncmp(line, lp_alt, strlen(lp_alt)) == 0 && line[strlen(lp_alt)] == ' ')) {
++                        mounted_elsewhere = 1;
++                        break;
++                    }
++                    if (!nl) break;
++                    line = nl + 1;
++                }
++            }
++            free(mounts);
++            if (mounted_elsewhere) {
++                OVLOG("orphan: loop%d still mounted; preserving attachment", i);
++                free(bf_data);
++                continue;
++            }
++            OVLOG("orphan: loop%d backs '%s' and is not mounted — detaching",
++                  i, (char *)bf_data);
+             int64_t lfd = relay_openat(sock, lp, MY_O_RDWR, 0);
+             if (lfd < 0) {
+                 snprintf(lp, sizeof(lp), "/dev/loop%d", i);
+@@ -15206,6 +15303,42 @@
+     }
+ }
+ 
++/* cmd_fsfreeze — relay-native freeze/thaw for consistent image snapshots. */
++static int cmd_fsfreeze(int sock, int argc, char *argv[]) {
++    const uint32_t FIFREEZE_IOCTL = 0xC0045877U;
++    const uint32_t FITHAW_IOCTL = 0xC0045878U;
++    if (argc != 3) {
++        fprintf(stderr, "Usage: fsfreeze --freeze|--unfreeze <mountpoint>\n");
++        return 2;
++    }
++    uint32_t request;
++    if (strcmp(argv[1], "--freeze") == 0 || strcmp(argv[1], "-f") == 0)
++        request = FIFREEZE_IOCTL;
++    else if (strcmp(argv[1], "--unfreeze") == 0 || strcmp(argv[1], "-u") == 0)
++        request = FITHAW_IOCTL;
++    else {
++        fprintf(stderr, "fsfreeze: expected --freeze or --unfreeze\n");
++        return 2;
++    }
++    int64_t fd = relay_openat(sock, argv[2], MY_O_RDONLY | MY_O_DIRECTORY, 0);
++    if (fd < 0) {
++        fprintf(stderr, "fsfreeze: cannot open %s: %s\n",
++                argv[2], errno_str((int)(-fd)));
++        return 1;
++    }
++    int64_t r = send_syscall(sock, SYS_ioctl, (uint64_t)fd, request, 0, 0, 0, 0,
++                             0, NULL, 0, NULL, 0);
++    relay_close(sock, fd);
++    if (r < 0) {
++        fprintf(stderr, "fsfreeze: %s %s failed: %s\n",
++                argv[1], argv[2], errno_str((int)(-r)));
++        return 1;
++    }
++    printf("fsfreeze: %s %s OK\n",
++           request == FIFREEZE_IOCTL ? "frozen" : "thawed", argv[2]);
++    return 0;
++}
++
+ /* cmd_overlay — top-level overlay command dispatcher.
+  *
+  * Subcommands:
+@@ -16291,6 +16424,7 @@
+     {"dd",          cmd_dd,         "dd if=<in> of=<out> [bs=N] [count=N]"},
+     {"rmdir",       cmd_rmdir,      "rmdir <dir...>"},
+     {"sync",        cmd_sync,       "sync"},
++    {"fsfreeze",    cmd_fsfreeze,   "fsfreeze --freeze|--unfreeze <mountpoint>"},
+ 
+     /* Text processing */
+     {"head",        cmd_head,       "head [-n N] <file>"},

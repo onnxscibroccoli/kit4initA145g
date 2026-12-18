@@ -16,10 +16,10 @@ See **[agent.md](agent.md)** for the hosts-file updater specification, candidate
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- Safe file-level bind-mount workaround for `/system/etc/hosts` (recovered and verified active)
+- Safe file-level bind-mount workaround for `/system/etc/hosts` (approval-gated; candidate staged, stock hosts remain active)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
-- 2026-12-16 reconciliation log, including verified active mounts, recovered hosts bind, and pending SD mirror
+- 2026-12-18 scratch-image recovery, loop-device fix, and verified periodic external-SD backups
 
 ## Confirmed Working (from XDA)
 
@@ -65,9 +65,15 @@ These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit
   - SHA-256: `3d246de9bc608a5aba14af2a32dff5615feb54a291dda4a9121f87c753518f3b`
 - Stability improved by running SamsungRootKit first (avoids ~1-minute reboot behavior).
 
-## Current Reconciliation — 2026-12-16
+## Current Reconciliation — 2026-12-18 (historical comparison to 2026-12-16)
 
-Latest device evidence confirms `/dev/.overlay` is ext4 RW and OverlayFS is mounted RW on `/vendor`, `/system_ext`, and `/product`, using their dedicated upper/work directories. Full `/system` OverlayFS remains blocked by the root mount propagation limitation. The hosts-file workaround has been restored with a file-level bind from `/dev/.overlay/system_bind/etc/hosts` to `/system/etc/hosts`; `/proc/mounts` confirmed the target mount and `cat` returned the stock localhost entries. The older directory-level bind recipe was corrected because it would hide the rest of `/system/etc`. External SD upper/work mirroring remains pending; the SD is exFAT/noexec, so use an ext4 image and do not raw-copy a mounted live filesystem.
+The 2026-12-16 reconciliation log records a historically active `/system/etc/hosts` file bind. Current 2026-12-18 state is different: `/dev/.overlay` is ext4 RW and OverlayFS is active on `/vendor`, `/system_ext`, and `/product`, but no hosts bind is active and `/system/etc/hosts` remains stock (SHA-256 `425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4`). The staged candidate remains inside the scratch image and requires explicit approval before activation. The scratch image was recovered and repaired on a copy; periodic frozen snapshots are now written to the external SD. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
+
+## Scratch image recovery and periodic backup — 2026-12-18
+
+The original 256 MiB scratch image survived reboot and matched its recorded SHA-256. Its ext4 journal/summary metadata was repaired on a separate copy; the original remains preserved. DirtyInit's loop-node calculation was corrected for Linux's loop minor-number shift (`minor = index << 3`), and the rebuilt CLI successfully mounted the recovered image. `/dev/.overlay`, `/vendor`, `/system_ext`, and `/product` are currently verified RW.
+
+The Termux runsv service snapshots the image every 30 minutes to `/storage/3639-6563/overlay-backups`. It freezes `/dev/.overlay` through the init relay during each copy, verifies the snapshot SHA-256 and ext4 consistency, then thaws the filesystem. It keeps 24 timestamped snapshots. The Termux:Boot hook requests an initial backup after reboot. A full reboot-start test remains pending. See [the detailed recovery and restore procedure](notes/overlay-image-recovery-backup-20261218.md), [the DirtyInit source patch](patches/dirtyinit-overlay-image-safety-20261218.patch), [the backup script](scripts/overlay-image-backup), and [the fail-closed restore helper](scripts/overlay-image-restore).
 
 ## Goals
 

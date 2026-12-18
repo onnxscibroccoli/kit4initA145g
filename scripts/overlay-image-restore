@@ -1,0 +1,101 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+
+DIRTYINIT="$HOME/dirtyinit"
+SRC=/sdcard/overlay_scratch.img
+DEST=/storage/3639-6563/overlay-backups
+LOG="$HOME/logs/overlay-image-restore.log"
+SNAP=""
+CONFIRM=""
+mkdir -p "$HOME/logs"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --snapshot)
+      [ "$#" -ge 2 ] || { echo "ERROR: --snapshot requires a path" >&2; exit 64; }
+      SNAP="$2"; shift 2 ;;
+    --confirm)
+      [ "$#" -ge 2 ] || { echo "ERROR: --confirm requires a token" >&2; exit 64; }
+      CONFIRM="$2"; shift 2 ;;
+    *) echo "Usage: overlay-image-restore [--snapshot PATH] --confirm I_ACCEPT_OVERLAY_RESTORE" >&2; exit 64 ;;
+  esac
+done
+if [ "$CONFIRM" != "I_ACCEPT_OVERLAY_RESTORE" ]; then
+  echo "ERROR: restore requires --confirm I_ACCEPT_OVERLAY_RESTORE" >&2
+  exit 64
+fi
+
+log() { printf '%s %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG"; }
+
+if [ -z "$SNAP" ]; then
+  SNAP="$(ls -1t "$DEST"/overlay_scratch.img.20* 2>/dev/null | grep -v '\.sha256$' | head -1 || true)"
+fi
+case "$SNAP" in
+  /*) ;;
+  *) SNAP="$DEST/$SNAP" ;;
+esac
+
+[ -f "$SNAP" ] || { log "ERROR: snapshot not found: $SNAP"; exit 1; }
+[ -x "$DIRTYINIT" ] || { log "ERROR: DirtyInit CLI unavailable"; exit 1; }
+
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || { log "ERROR: cannot inspect init mount table"; exit 1; }
+if printf '%s\n' "$MOUNTS" | grep -Fq ' /dev/.overlay '; then
+  log "ERROR: /dev/.overlay is mounted; refusing restore"
+  exit 1
+fi
+for bf in /sys/block/loop*/loop/backing_file; do
+  [ -r "$bf" ] || continue
+  if grep -q 'overlay_scratch.img' "$bf"; then
+    log "ERROR: scratch image still attached through $bf; refusing restore"
+    exit 1
+  fi
+done
+
+if [ -f "$SNAP.sha256" ]; then
+  (cd "$(dirname "$SNAP")" && sha256sum -c "$(basename "$SNAP").sha256") || {
+    log "ERROR: snapshot manifest verification failed"
+    exit 1
+  }
+else
+  log "ERROR: snapshot manifest missing: $SNAP.sha256"
+  exit 1
+fi
+
+if ! e2fsck -fn "$SNAP" >> "$LOG" 2>&1; then
+  log "ERROR: snapshot ext4 validation failed"
+  exit 1
+fi
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+TMP=/sdcard/overlay_scratch.img.restore.tmp
+PRE="/sdcard/overlay_scratch.img.pre-restore-$STAMP"
+[ ! -e "$TMP" ] || { log "ERROR: temporary target already exists: $TMP"; exit 1; }
+[ ! -e "$PRE" ] || { log "ERROR: preservation target already exists: $PRE"; exit 1; }
+
+cp -p "$SNAP" "$TMP"
+sync
+SNAP_HASH="$(sha256sum "$SNAP" | awk '{print $1}')"
+TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
+[ "$SNAP_HASH" = "$TMP_HASH" ] || {
+  rm -f "$TMP"
+  log "ERROR: copied image checksum mismatch"
+  exit 1
+}
+e2fsck -fn "$TMP" >> "$LOG" 2>&1 || {
+  rm -f "$TMP"
+  log "ERROR: copied image ext4 validation failed"
+  exit 1
+}
+
+if [ -f "$SRC" ]; then
+  cp -p "$SRC" "$PRE"
+  sync
+  log "preserved prior source image as $PRE"
+fi
+mv "$TMP" "$SRC"
+sync
+FINAL_HASH="$(sha256sum "$SRC" | awk '{print $1}')"
+[ "$FINAL_HASH" = "$SNAP_HASH" ] || {
+  log "ERROR: final image hash mismatch expected=$SNAP_HASH actual=$FINAL_HASH"
+  exit 1
+}
+log "RESTORE VERIFIED source=$SRC snapshot=$SNAP sha256=$FINAL_HASH"

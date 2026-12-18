@@ -149,9 +149,11 @@ chmod 700 ~/init
 ~/init
 ```
 
-The script checks the current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` invokes DirtyInit's existing scratch-image setup path, which finds the existing `/data/media/0/overlay_scratch.img`, attaches it to a free loop device, and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`, and restores the file-level hosts bind if absent. It never formats, resizes, or replaces the image.
+The script checks current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` attaches the existing `/data/media/0/overlay_scratch.img` through a free loop device and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`. The bootstrap does not format, replace, or shrink the image; a smaller valid image may be extended to the configured size.
 
-The script was executed twice in the current session. The second run skipped all three active overlays and the existing hosts bind without attempting to stack mounts. A post-reboot run has not yet been tested; the reboot path is supported by the inspected DirtyInit scratch setup implementation but still requires a real reboot validation.
+Hosts activation is disabled by default. The staged candidate inside the scratch image is not installed unless the operator explicitly runs `~/init --enable-hosts --confirm-hosts I_ACCEPT_HOSTS_CHANGE` after approving the exact candidate. The default bootstrap leaves `/system/etc/hosts` untouched.
+
+A periodic backup service is installed under Termux runsv and a Termux:Boot hook. It snapshots the image every 30 minutes to `/storage/3639-6563/overlay-backups`, freezing `/dev/.overlay` through the init relay while copying, then checking SHA-256 and ext4 consistency. The service keeps the newest 24 timestamped snapshots. If a restore is required, first ensure `/dev/.overlay` is unmounted and no loop device references the image, then run `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE`. The helper verifies the snapshot and preserves the current image before replacement. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md). A full reboot/automatic-start validation remains pending.
 
 The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit`, SamsungRootKit has been run, and the DirtyInit exploit has been triggered so the init relay is live. It does not launch either app or exploit automatically.
 
@@ -167,7 +169,7 @@ overlay teardown /vendor
 
 (etc.)
 
-## Reconciliation Log — 2026-12-16
+## Historical Reconciliation Log — 2026-12-16 (not current state)
 
 Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 
@@ -190,5 +192,14 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 - OverlayFS available (`nodev overlay`)
 - SELinux permissive in init shell
 - Scratch already mounted at `/dev/.overlay`
+
+## Current Reconciliation — 2026-12-18
+
+- Scratch image recovered; original hash preserved as `640e08f9ebed8657677e956f0e77711fa898b36900be72d0a48e69094c73547a`.
+- Clean repaired copy installed after offline validation; original retained separately.
+- DirtyInit loop-node fix: loop101 is major 7, minor 808; old minor 101 caused `ENXIO`.
+- Verified `/dev/.overlay` ext4 RW and OverlayFS RW on `/vendor`, `/system_ext`, and `/product`.
+- Periodic frozen image backups run every 30 minutes to `/storage/3639-6563/overlay-backups`; see the recovery note for hashes and restore procedure.
+- `/system/etc/hosts` remains stock; no bind mount is active. The staged candidate is not approved or installed.
 
 **Disclaimer**: Research / educational use only. Temporary root. Use at your own risk.
