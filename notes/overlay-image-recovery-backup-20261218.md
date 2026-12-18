@@ -105,7 +105,8 @@ Installed on-device:
 - $HOME/.termux/boot/20-overlay-image-backup
 
 The runsv service takes a snapshot every 30 minutes. The Termux:Boot hook
-requests the service and also attempts an initial snapshot after boot. While
+starts runsvdir if needed, requests the service, and also attempts an initial
+snapshot after boot. While
 /dev/.overlay is mounted, the script runs sync, freezes the ext4 filesystem
 through the init relay, copies the image to the external SD, verifies SHA-256
 and ext4 consistency, then thaws the filesystem. A 120-second watchdog
@@ -118,12 +119,14 @@ The first successful frozen snapshot was logged at 14:55:16; the second,
 after all three overlays were active, was logged at 14:55:51. Additional
 snapshots at 14:57:43 and 14:59:50 passed both SHA-256 and e2fsck validation.
 The latest snapshot is
-/storage/3639-6563/overlay-backups/overlay_scratch.img.20261218-145942
+/storage/3639-6563/overlay-backups/overlay_scratch.img.20261218-150317
 with SHA-256
- efb61d2d9f1cb139bc39ded9a7e9325ec1c74a099ee7f6a7e40c405329fb006a.
+ec4d623ad0c7d2d7f56fffcb0be5e8dad0938ab3c658e3c99ea8800e3fd061c4.
 The service was observed running under runsv. Termux:Boot package
 com.termux.boot is installed. A full reboot/automatic-start validation has
-not yet been run.
+not yet been run. The boot hook was invoked in the current session: it detected
+the existing runsvdir (no duplicate supervisor), left the service active, and
+completed another frozen, checksum-verified, e2fsck-clean snapshot at 15:03:25.
 
 A fail-closed restore helper is installed at $HOME/bin/overlay-image-restore
 and tracked as scripts/overlay-image-restore. It requires the explicit token
