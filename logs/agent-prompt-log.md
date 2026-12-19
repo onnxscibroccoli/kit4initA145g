@@ -217,3 +217,22 @@
 - Runs for `35837f5c`: `50450037682` native AArch64 + Manager; `50450037683` Android companion; `50450037704` Manager checksum. At last poll, all were in progress. Native run had passed protocol constants, native AArch64 compilation, UID parser regression, and DEX/JNI build, and was in Manager APK build/lint. Checksums and artifact upload were not yet complete.
 - README and progress ledger were updated. Gate 3 remains IN_PROGRESS because the DEX broker still returns EOPNOTSUPP for the four requested execution capabilities. Gate 4 remains PENDING.
 - No target device access: RDC still reports the Galaxy A14 offline. No production broker restart or modification, policy grant, namespace mount, or PATH exposure was performed.
+
+## Green CI and fresh artifact verification — 2026-12-19T05:43Z
+
+- Code commit tested: `35837f5c0608128dbb044106709012ed8ef57d08`.
+- GitHub Actions:
+  - `50450037682` — DISU native AArch64 and Manager build: SUCCESS.
+  - `50450037683` — DISU Android companion: SUCCESS.
+  - `50450037704` — Build DISU Manager and checksum exact commit: SUCCESS.
+- Native artifact:
+  - Artifact ID `17293749933`, artifact digest `sha256:afeb35f30affd341021c53186e694bd08f29f83867dc289e83f9c6661028f4d5`.
+  - Downloaded archive: `/mnt/data/disu-aarch64-manager-35837f5c0608128dbb044106709012ed8ef57d08.zip`.
+  - `BUILD_COMMIT=35837f5c0608128dbb044106709012ed8ef57d08`.
+  - `sha256sum -c SHA256SUMS`: all 11 entries OK.
+  - Key checksums: `disu_shim` `352459b561f0c2ec51b8016a99379860b899f78c2d748a734f9be8c77c17a5ed`; `libdisu_pty.so` `a55ce9f98a78b266aa114afad5cdcba5ab7f27b2650959f0a94bce18e6f98f62`; `disu-broker-pty.jar` `7c8f0894e1a7470fbbcc5787a0f0ef2d2207bdf827cf01e42034851cf8229d6c`; `disu-manager-debug.apk` `bcb7bdc07ff058b6d68aeb375649861e8ce130405e432e3606954451cba1949a`.
+- Manager artifact:
+  - Artifact ID `17294840021`, digest `sha256:70df965ad84dd089ad54f8ff9eb756aba25400ea49a51a8a62473a55bc85fcb5`.
+  - `BUILD_COMMIT` matches `35837f5c0608128dbb044106709012ed8ef57d08`; both checksum entries verified.
+- Current branch HEAD advanced after artifact-bound source commit through documentation/evidence commits. The binaries are explicitly bound to `35837f5c`, not to the latest documentation-only HEAD.
+- Gate 3 remains IN_PROGRESS and Gate 4 PENDING. CI does not establish runtime semantics: broker source still returns EOPNOTSUPP for login shell, preserve environment, mount namespace, and non-root target UID. The Galaxy A14 remains offline in RDC; no production broker interaction or Gate 4 namespace test occurred.
