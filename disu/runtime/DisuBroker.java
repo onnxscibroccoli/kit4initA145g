@@ -1,0 +1,1308 @@
+package org.onnxscibroccoli.disu;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.FileDescriptor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class DisuBroker {
+    private static final String BASE = "/data/local/tmp/disu";
+    private static final String SOCKET = BASE + "/su.sock";
+    private static final String POLICY = BASE + "/policy.json";
+    private static final String AUDIT = BASE + "/audit.log";
+    private static final String PIDFILE = BASE + "/dirtyinit-sud.pid";
+    private static final String DAEMON_LOG = BASE + "/daemon.log";
+    private static final int MAGIC = 0x44495355;
+    private static final int VERSION = 1;
+    private static final int HEADER = 12;
+    private static final int MAX_PAYLOAD = 65536;
+    private static final int MAX_GRANTS = 256;
+    private static final int MAX_ARGS = 128;
+    private static final int MAX_ARG_BYTES = 32768;
+
+    private static final int EXEC_REQ = 0x01;
+    private static final int EXEC_ACK = 0x02;
+    private static final int STDIN_DATA = 0x03;
+    private static final int STDOUT_DATA = 0x04;
+    private static final int STDERR_DATA = 0x05;
+    private static final int WIN_RESIZE = 0x06;
+    private static final int SIGNAL_FWD = 0x07;
+    private static final int EXIT_STATUS = 0x08;
+    private static final int CTL_REQ = 0x09;
+    private static final int CTL_RESP = 0x0a;
+    private static final int MODULE_DATA = 0x0b;
+    private static final int MODULE_RESP = 0x0c;
+    private static final int EXEC_PTY = 1;
+
+    private static final int EACCES = 13;
+    private static final int EINVAL = 22;
+    private static final int EIO = 5;
+    private static final int ENOENT = 2;
+    private static final int ENOSPC = 28;
+    private static final int EOPNOTSUPP = 95;
+    private static final Object POLICY_LOCK = new Object();
+    private static volatile Object serverSocket;
+    private static volatile Object boundSocket;
+    private static volatile boolean stopping;
+
+    private static final class Peer {
+        final int uid;
+        final int gid;
+        final int pid;
+        Peer(int uid, int gid, int pid) {
+            this.uid = uid; this.gid = gid; this.pid = pid;
+        }
+    }
+
+    private static final class Grant {
+        final int uid;
+        final long expiresAt;
+        Grant(int uid, long expiresAt) {
+            this.uid = uid; this.expiresAt = expiresAt;
+        }
+    }
+
+    private static final class Policy {
+        int adminUid;
+        int managerUid;
+        boolean allowAllCli;
+        final List<Grant> grants = new ArrayList<Grant>();
+    }
+
+    private static final class Frame {
+        final int type;
+        final byte[] payload;
+        Frame(int type, byte[] payload) {
+            this.type = type; this.payload = payload;
+        }
+    }
+
+    private static final class ExecRequest {
+        int flags;
+        long targetUid;
+        int rows;
+        int cols;
+        String[] argv;
+    }
+
+    public static void main(String[] args) {
+        try {
+            boolean foreground = false;
+            int adminUid = 0;
+            for (int i = 0; i < args.length; i++) {
+                if ("--foreground".equals(args[i])) {
+                    foreground = true;
+                } else if ("--admin-uid".equals(args[i]) && i + 1 < args.length) {
+                    adminUid = Integer.parseInt(args[++i]);
+                    if (adminUid < 0) throw new IllegalArgumentException("negative admin UID");
+                } else if ("--help".equals(args[i])) {
+                    System.out.println("DISU DEX broker --admin-uid UID [--foreground]");
+                    return;
+                } else {
+                    throw new IllegalArgumentException("unknown argument: " + args[i]);
+                }
+            }
+            if (foreground) {
+                serve(adminUid);
+            } else {
+                daemonize(adminUid);
+            }
+        } catch (Throwable t) {
+            System.err.println("DISU_FATAL " + t);
+            t.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+
+    private static void daemonize(int adminUid) throws Exception {
+        ensureDirectory();
+        File pidFile = new File(PIDFILE);
+        File socketFile = new File(SOCKET);
+        if (pidFile.exists()) {
+            long oldPid = readPid();
+            if (oldPid > 1 && processExists((int) oldPid)) {
+                System.out.println("DISU_ALREADY_RUNNING pid=" + oldPid);
+                return;
+            }
+            if (socketFile.exists()) {
+                if (!isSocketFile(socketFile)) {
+                    throw new IOException("refusing to remove non-socket endpoint: " + SOCKET);
+                }
+                unlink(SOCKET);
+            }
+            if (!pidFile.delete()) throw new IOException("cannot remove stale pidfile");
+        } else if (socketFile.exists()) {
+            if (!isSocketFile(socketFile)) {
+                throw new IOException("refusing to remove non-socket endpoint: " + SOCKET);
+            }
+            unlink(SOCKET);
+        }
+
+        String classPath = System.getProperty("java.class.path");
+        if (classPath == null || classPath.length() == 0) {
+            throw new IOException("ART java.class.path is empty");
+        }
+        File log = new File(DAEMON_LOG);
+        if (!log.exists()) {
+            FileOutputStream createLog = new FileOutputStream(log, true);
+            createLog.getFD().sync();
+            createLog.close();
+            chown(DAEMON_LOG, 0, 0);
+            chmod(DAEMON_LOG, 0600);
+        }
+        ProcessBuilder pb = new ProcessBuilder(
+            "/system/bin/setsid",
+            "/system/bin/app_process",
+            "/system/bin",
+            DisuBroker.class.getName(),
+            "--foreground",
+            "--admin-uid",
+            Integer.toString(adminUid)
+        );
+        Map<String, String> env = pb.environment();
+        env.put("CLASSPATH", classPath);
+        pb.redirectInput(new File("/dev/null"));
+        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+        pb.redirectError(ProcessBuilder.Redirect.appendTo(log));
+        Process child = pb.start();
+
+        for (int i = 0; i < 50; i++) {
+            if (pidFile.isFile() && socketFile.exists()) {
+                long pid = readPid();
+                if (pid > 1) {
+                    System.out.println("DISU_DAEMON_STARTED pid=" + pid);
+                    return;
+                }
+            }
+            if (!child.isAlive()) {
+                throw new IOException("setsid/app_process launcher exited " +
+                    child.exitValue() + "; inspect " + DAEMON_LOG);
+            }
+            Thread.sleep(100L);
+        }
+        throw new IOException("broker did not publish pid/socket within 5 seconds; inspect " + DAEMON_LOG);
+    }
+
+    private static void serve(int initialAdminUid) throws Exception {
+        callStatic("android.system.Os", "umask",
+            new Class<?>[] { int.class }, Integer.valueOf(0077));
+        ensureDirectory();
+        Policy policy = loadPolicy(initialAdminUid);
+        ensureAuditFile();
+
+        File socketFile = new File(SOCKET);
+        if (socketFile.exists()) {
+            if (!isSocketFile(socketFile)) {
+                throw new IOException("refusing to unlink non-socket " + SOCKET);
+            }
+            unlink(SOCKET);
+        }
+
+        Class<?> localSocketClass = Class.forName("android.net.LocalSocket");
+        Class<?> addressClass = Class.forName("android.net.LocalSocketAddress");
+        Class<?> namespaceClass = Class.forName("android.net.LocalSocketAddress$Namespace");
+        Object filesystemNamespace = namespaceClass.getField("FILESYSTEM").get(null);
+        Object address = addressClass
+            .getConstructor(String.class, namespaceClass)
+            .newInstance(SOCKET, filesystemNamespace);
+
+        Object binder = localSocketClass.getConstructor().newInstance();
+        callInstance(binder, "bind", new Class<?>[] { addressClass }, address);
+        FileDescriptor fd = (FileDescriptor) callInstance(
+            binder, "getFileDescriptor", new Class<?>[0]);
+        callStatic("android.system.Os", "listen",
+            new Class<?>[] { FileDescriptor.class, int.class }, fd, Integer.valueOf(32));
+
+        Class<?> serverClass = Class.forName("android.net.LocalServerSocket");
+        Object listener = serverClass.getConstructor(FileDescriptor.class).newInstance(fd);
+        serverSocket = listener;
+        boundSocket = binder;
+
+        chown(SOCKET, 0, 0);
+        chmod(SOCKET, 0666);
+        writePid((int) callStatic("android.system.Os", "getpid", new Class<?>[0]));
+        auditEvent(new Peer(0, 0, (int) callStatic(
+            "android.system.Os", "getpid", new Class<?>[0])),
+            "daemon_start", "app_process toolbox broker", 0);
+
+        System.out.println("DISU_LISTENING socket=" + SOCKET +
+            " admin_uid=" + policy.adminUid + " max_payload=" + MAX_PAYLOAD);
+        while (!stopping) {
+            Object client;
+            try {
+                client = callInstance(listener, "accept", new Class<?>[0]);
+            } catch (Exception e) {
+                if (stopping) break;
+                throw e;
+            }
+            Thread handler = new Thread(new Runnable() {
+                @Override public void run() {
+                    handleClient(client);
+                }
+            }, "disu-client");
+            handler.setDaemon(true);
+            handler.start();
+        }
+    }
+
+    private static void handleClient(Object client) {
+        Peer peer = null;
+        try {
+            Object credential = callInstance(client, "getPeerCredentials", new Class<?>[0]);
+            int uid = ((Integer) callInstance(credential, "getUid", new Class<?>[0])).intValue();
+            int gid = ((Integer) callInstance(credential, "getGid", new Class<?>[0])).intValue();
+            int pid = ((Integer) callInstance(credential, "getPid", new Class<?>[0])).intValue();
+            peer = new Peer(uid, gid, pid);
+
+            InputStream input = (InputStream) callInstance(client, "getInputStream", new Class<?>[0]);
+            OutputStream output = (OutputStream) callInstance(client, "getOutputStream", new Class<?>[0]);
+            Frame frame = readFrame(input);
+            if (frame == null) return;
+
+            if (frame.type == CTL_REQ) {
+                handleControl(peer, frame.payload, output);
+            } else if (frame.type == EXEC_REQ) {
+                handleExec(peer, frame.payload, client, input, output);
+            } else if (frame.type == MODULE_DATA) {
+                auditEvent(peer, "module_rpc_unimplemented", "module opcode", EOPNOTSUPP);
+                sendFrame(output, new Object(), MODULE_RESP,
+                    ctlJson(false, EOPNOTSUPP, "module lifecycle backend is not implemented")
+                        .getBytes(StandardCharsets.UTF_8));
+            } else {
+                auditEvent(peer, "protocol_rejected", "unexpected initial opcode " + frame.type, EINVAL);
+                sendErrorFrame(output, frame.type == MODULE_DATA ? MODULE_RESP : EXEC_ACK, EINVAL);
+            }
+        } catch (Throwable t) {
+            if (peer != null) auditEvent(peer, "client_error", t.toString(), errno(t, EIO));
+            else System.err.println("DISU_PEER_CREDENTIALS_FAILED " + t);
+        } finally {
+            try { callInstance(client, "close", new Class<?>[0]); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void handleControl(Peer peer, byte[] payload, OutputStream output) throws Exception {
+        String request = new String(payload, StandardCharsets.UTF_8);
+        String op = jsonString(request, "op");
+        if (op == null) {
+            sendCtl(output, false, EINVAL, "missing op");
+            return;
+        }
+
+        int err = 0;
+        String result = "ok";
+        synchronized (POLICY_LOCK) {
+            Policy p = loadPolicy(peer.uid);
+            boolean admin = peer.uid == 0 || peer.uid == p.adminUid;
+            boolean manager = p.managerUid > 0 && peer.uid == p.managerUid;
+            boolean controller = admin || manager;
+
+            if ("status".equals(op)) {
+                if (!controller) err = EACCES;
+                else result = "socket=" + SOCKET + ";admin_uid=" + p.adminUid +
+                    ";manager_uid=" + p.managerUid + ";allow_all_cli=" + p.allowAllCli +
+                    ";grants=" + p.grants.size() + ";transport=app_process";
+            } else if ("grant".equals(op) || "deny".equals(op)) {
+                if (!admin && !manager) {
+                    err = EACCES;
+                } else {
+                    long target = jsonLong(request, "uid", -1L);
+                    if (target < 0 || target > Integer.MAX_VALUE) {
+                        err = EINVAL;
+                    } else if ("grant".equals(op)) {
+                        long ttl = jsonLong(request, "ttl", -1L);
+                        if (ttl < 1 || ttl > 31536000L) {
+                            err = EINVAL;
+                        } else {
+                            int uid = (int) target;
+                            int at = findGrant(p, uid);
+                            if (at < 0 && p.grants.size() >= MAX_GRANTS) {
+                                err = ENOSPC;
+                            } else {
+                                Grant g = new Grant(uid, nowSeconds() + ttl);
+                                if (at >= 0) p.grants.set(at, g); else p.grants.add(g);
+                                savePolicy(p);
+                                result = "granted uid=" + uid + " ttl=" + ttl;
+                            }
+                        }
+                    } else {
+                        int uid = (int) target;
+                        int at = findGrant(p, uid);
+                        if (at >= 0) p.grants.remove(at);
+                        savePolicy(p);
+                        result = "denied uid=" + uid;
+                    }
+                }
+            } else if ("manager_uid".equals(op)) {
+                if (!admin) {
+                    err = EACCES;
+                } else {
+                    long target = jsonLong(request, "uid", -1L);
+                    if (target <= 0 || target > Integer.MAX_VALUE) err = EINVAL;
+                    else {
+                        p.managerUid = (int) target;
+                        savePolicy(p);
+                        result = "manager uid registered=" + target;
+                    }
+                }
+            } else if ("allow_all_cli".equals(op)) {
+                if (!admin) err = EACCES;
+                else if (!"I_ACCEPT_ROOT_RISK".equals(jsonString(request, "confirm"))) err = EINVAL;
+                else {
+                    p.allowAllCli = true;
+                    savePolicy(p);
+                    result = "allow-all-cli enabled for admin_uid=" + p.adminUid;
+                }
+            } else if ("deny_all_cli".equals(op)) {
+                if (!admin) err = EACCES;
+                else {
+                    p.allowAllCli = false;
+                    savePolicy(p);
+                    result = "allow-all-cli disabled";
+                }
+            } else if ("list".equals(op)) {
+                if (!controller) err = EACCES;
+                else {
+                    StringBuilder b = new StringBuilder();
+                    for (Grant g : p.grants) {
+                        if (b.length() > 0) b.append('\n');
+                        b.append("uid=").append(g.uid)
+                            .append(" expires_at=").append(g.expiresAt)
+                            .append(" active=").append(g.expiresAt > nowSeconds());
+                    }
+                    result = b.length() == 0 ? "no grants" : b.toString();
+                }
+            } else if ("log".equals(op)) {
+                if (!controller) err = EACCES;
+                else {
+                    long tail = jsonLong(request, "tail", 50L);
+                    if (tail < 1 || tail > 200) err = EINVAL;
+                    else result = readAuditTail((int) tail);
+                }
+            } else if ("modules_disable_all".equals(op)) {
+                if (!admin) err = EACCES;
+                else err = EOPNOTSUPP;
+                result = "module lifecycle backend is not implemented";
+            } else {
+                err = EOPNOTSUPP;
+                result = "unsupported control operation: " + op;
+            }
+        }
+
+        if (err != 0) auditEvent(peer, "control_denied", op, err);
+        else if (!"status".equals(op) && !"list".equals(op) && !"log".equals(op))
+            auditEvent(peer, "control", op, 0);
+        sendCtl(output, err == 0, err, err == 0 ? result : strerror(err));
+    }
+
+    private static void handleExec(Peer peer, byte[] payload, Object client,
+                                   InputStream input, OutputStream output) throws Exception {
+        ExecRequest request;
+        try {
+            request = parseExec(payload);
+        } catch (Throwable t) {
+            sendErrorFrame(output, EXEC_ACK, errno(t, EINVAL));
+            auditEvent(peer, "exec_invalid", "payload", errno(t, EINVAL));
+            return;
+        }
+
+        Policy policy = loadPolicy(peer.uid);
+        boolean allowed = hasGrant(policy, peer.uid) ||
+            (policy.allowAllCli && peer.uid == policy.adminUid);
+        if (!allowed) {
+            sendErrorFrame(output, EXEC_ACK, EACCES);
+            auditEvent(peer, "exec_denied", "policy_default_deny", EACCES);
+            return;
+        }
+
+        if ((request.flags & ~0x0f) != 0) {
+            sendErrorFrame(output, EXEC_ACK, EINVAL);
+            auditEvent(peer, "exec_invalid", "unknown flags", EINVAL);
+            return;
+        }
+        if ((request.flags & 0x02) != 0) {
+            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
+            auditEvent(peer, "exec_unsupported", "login shell argv0 semantics", EOPNOTSUPP);
+            return;
+        }
+        if ((request.flags & 0x04) != 0) {
+            if (peer.uid != policy.adminUid && peer.uid != 0) {
+                sendErrorFrame(output, EXEC_ACK, EACCES);
+                auditEvent(peer, "exec_unsupported", "preserve env not authorized", EACCES);
+                return;
+            }
+            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
+            auditEvent(peer, "exec_unsupported", "caller environment is not transported", EOPNOTSUPP);
+            return;
+        }
+        if ((request.flags & 0x08) != 0) {
+            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
+            auditEvent(peer, "exec_unsupported", "mount namespace flag", EOPNOTSUPP);
+            return;
+        }
+        if (request.targetUid != 0xffffffffL && request.targetUid != 0L) {
+            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
+            auditEvent(peer, "exec_unsupported", "non-root target UID", EOPNOTSUPP);
+            return;
+        }
+
+        if ((request.flags & EXEC_PTY) != 0) {
+            handlePtyExec(peer, request, client, input, output);
+            return;
+        }
+
+        Process process;
+        try {
+            List<String> command = new ArrayList<String>();
+            command.add("/system/bin/setsid");
+            command.addAll(Arrays.asList(request.argv));
+            ProcessBuilder pb = new ProcessBuilder(command);
+            Map<String, String> env = pb.environment();
+            String inheritedTerm = System.getenv("TERM");
+            String inheritedLang = System.getenv("LANG");
+            env.clear();
+            env.put("PATH", "/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin");
+            env.put("HOME", "/");
+            env.put("SHELL", "/system/bin/sh");
+            if (inheritedTerm != null) env.put("TERM", inheritedTerm);
+            if (inheritedLang != null) env.put("LANG", inheritedLang);
+            process = pb.start();
+        } catch (Throwable t) {
+            int e = errno(t, ENOENT);
+            sendErrorFrame(output, EXEC_ACK, e);
+            auditEvent(peer, "exec_spawn_failed", request.argv[0], e);
+            return;
+        }
+
+        long pid = processPid(process);
+        boolean processGroup = false;
+        if (pid > 1 && pid <= Integer.MAX_VALUE) {
+            for (int i = 0; i < 20 && process.isAlive(); i++) {
+                try {
+                    int pgid = ((Integer) callStatic("android.system.Os", "getpgid",
+                        new Class<?>[] { int.class }, Integer.valueOf((int) pid))).intValue();
+                    if (pgid == (int) pid) {
+                        processGroup = true;
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                    break;
+                }
+                Thread.sleep(5L);
+            }
+            if (!processGroup && process.isAlive()) {
+                auditEvent(peer, "exec_setsid_unverified", "setsid wrapper did not establish process group", EIO);
+            }
+        }
+
+        final boolean grouped = processGroup;
+        final long childPid = pid;
+        final Process childProcess = process;
+        Object writeLock = new Object();
+        AtomicBoolean disconnected = new AtomicBoolean(false);
+        AtomicBoolean cleanupStarted = new AtomicBoolean(false);
+        AtomicInteger lastSignal = new AtomicInteger(0);
+
+        sendFrame(output, writeLock, EXEC_ACK, le32(0));
+        auditEvent(peer, "exec_start", request.argv[0] + " pid=" + pid, 0);
+
+        Thread stdout = streamOutput(process.getInputStream(), output, writeLock,
+            STDOUT_DATA, disconnected, cleanupStarted, childProcess, childPid, grouped);
+        Thread stderr = streamOutput(process.getErrorStream(), output, writeLock,
+            STDERR_DATA, disconnected, cleanupStarted, childProcess, childPid, grouped);
+        Thread stdin = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    DataInputStream frames = new DataInputStream(input);
+                    OutputStream childInput = process.getOutputStream();
+                    boolean childInputClosed = false;
+                    while (true) {
+                        Frame f = readFrame(frames);
+                        if (f == null) throw new EOFException("client disconnected");
+                        if (f.type == STDIN_DATA) {
+                            if (f.payload.length == 0) {
+                                if (!childInputClosed) {
+                                    childInput.close();
+                                    childInputClosed = true;
+                                }
+                            } else if (!childInputClosed) {
+                                childInput.write(f.payload);
+                                childInput.flush();
+                            }
+                        } else if (f.type == SIGNAL_FWD && f.payload.length == 4) {
+                            int sig = getLe32(f.payload, 0);
+                            if (sig == 1 || sig == 2 || sig == 3 || sig == 15) {
+                                lastSignal.set(sig);
+                                sendSignal(childProcess, childPid, grouped, sig);
+                            }
+                        } else if (f.type == WIN_RESIZE) {
+                            // No PTY was requested; ignore stale resize notifications.
+                        } else {
+                            throw new IOException("unexpected stream opcode " + f.type);
+                        }
+                    }
+                } catch (Throwable t) {
+                    if (childProcess.isAlive()) {
+                        disconnected.set(true);
+                        if (cleanupStarted.compareAndSet(false, true)) {
+                            auditEvent(peer, "exec_disconnect_cleanup",
+                                "SIGTERM grace=3000ms then SIGKILL", 0);
+                            terminateProcess(childProcess, childPid, grouped);
+                        }
+                    }
+                }
+            }
+        }, "disu-stdin");
+        stdin.setDaemon(true);
+        stdin.start();
+
+        int exitCode = 125;
+        try {
+            exitCode = process.waitFor();
+            stdout.join(3000L);
+            stderr.join(3000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            if (cleanupStarted.compareAndSet(false, true))
+                terminateProcess(childProcess, childPid, grouped);
+        }
+
+        int signal = 0;
+        int sentSignal = lastSignal.get();
+        if (sentSignal != 0 && exitCode == 128 + sentSignal) signal = sentSignal;
+        if (!disconnected.get()) {
+            try {
+                byte[] status = new byte[8];
+                putLe32(status, 0, exitCode);
+                putLe32(status, 4, signal);
+                sendFrame(output, writeLock, EXIT_STATUS, status);
+            } catch (IOException e) {
+                disconnected.set(true);
+            }
+        }
+        auditEvent(peer, "exec_exit", request.argv[0] + " exit=" + exitCode +
+            " inferred_signal=" + signal, 0);
+        try { callInstance(client, "close", new Class<?>[0]); } catch (Throwable ignored) {}
+    }
+
+
+    private static boolean allowedPtySignal(int sig) {
+        return sig == 1 || sig == 2 || sig == 3 || sig == 9 ||
+               sig == 15 || sig == 18 || sig == 19;
+    }
+
+    private static void writePtyAll(int master, byte[] data, int off, int len)
+            throws IOException {
+        int done = 0;
+        while (done < len) {
+            int n = DisuPty.write(master, data, off + done, len - done);
+            if (n < 0) throw new IOException("PTY write errno=" + (-n));
+            if (n == 0) throw new IOException("PTY write returned zero");
+            done += n;
+        }
+    }
+
+    private static void terminatePtyChild(int pgid, CountDownLatch childDone) {
+        try { DisuPty.sendSignalPgid(pgid, 15); } catch (Throwable ignored) {}
+        boolean exited = false;
+        try { exited = childDone.await(3000L, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (!exited) {
+            try { DisuPty.sendSignalPgid(pgid, 9); } catch (Throwable ignored) {}
+            try { childDone.await(); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static void handlePtyExec(Peer peer, ExecRequest request, Object client,
+                                      InputStream input, OutputStream output) throws Exception {
+        if (request.rows < 1 || request.rows > 500 ||
+            request.cols < 1 || request.cols > 500) {
+            sendErrorFrame(output, EXEC_ACK, EINVAL);
+            auditEvent(peer, "pty_invalid", "rows/cols outside 1..500", EINVAL);
+            return;
+        }
+        if (request.targetUid != 0xffffffffL && request.targetUid != 0L) {
+            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
+            auditEvent(peer, "pty_unsupported", "non-root target UID", EOPNOTSUPP);
+            return;
+        }
+
+        String term = System.getenv("TERM");
+        String lang = System.getenv("LANG");
+        String[] childEnv = new String[] {
+            "PATH=/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin",
+            "HOME=/",
+            "TERM=" + (term == null || term.isEmpty() ? "xterm-256color" : term),
+            "LANG=" + (lang == null || lang.isEmpty() ? "C.UTF-8" : lang),
+            "TMPDIR=/data/local/tmp"
+        };
+        int[] spawned = DisuPty.spawnPty(request.argv, childEnv, "/", request.rows, request.cols);
+        if (spawned == null || spawned.length != 2 || spawned[0] < 0 || spawned[1] <= 1) {
+            sendErrorFrame(output, EXEC_ACK, EIO);
+            auditEvent(peer, "pty_spawn_failed", "native PTY returned invalid descriptor/PID", EIO);
+            return;
+        }
+
+        final int master = spawned[0];
+        final int childPid = spawned[1];
+        final Object writeLock = new Object();
+        try {
+            sendFrame(output, writeLock, EXEC_ACK, le32(0));
+        } catch (IOException e) {
+            try { DisuPty.sendSignalPgid(childPid, 9); } catch (Throwable ignored) {}
+            try { DisuPty.waitChild(childPid); } catch (Throwable ignored) {}
+            try { DisuPty.closeFd(master); } catch (Throwable ignored) {}
+            throw e;
+        }
+        auditEvent(peer, "pty_start", request.argv[0] + " pid=" + childPid, 0);
+        final AtomicBoolean disconnected = new AtomicBoolean(false);
+        final AtomicInteger rawStatus = new AtomicInteger(Integer.MIN_VALUE);
+        final CountDownLatch childDone = new CountDownLatch(1);
+
+        Thread waiter = new Thread(new Runnable() {
+            @Override public void run() {
+                int status = DisuPty.waitChild(childPid);
+                rawStatus.set(status);
+                childDone.countDown();
+            }
+        }, "disu-pty-wait");
+        waiter.setDaemon(true);
+        waiter.start();
+
+        Thread ptyOutput = new Thread(new Runnable() {
+            @Override public void run() {
+                byte[] buffer = new byte[8192];
+                try {
+                    while (!disconnected.get()) {
+                        int n = DisuPty.read(master, buffer);
+                        if (n == 0 || n == -EIO) break;
+                        if (n < 0) throw new IOException("PTY read errno=" + (-n));
+                        byte[] chunk = Arrays.copyOf(buffer, n);
+                        sendFrame(output, writeLock, STDOUT_DATA, chunk);
+                    }
+                } catch (Throwable t) {
+                    if (childDone.getCount() != 0L) {
+                        disconnected.set(true);
+                        terminatePtyChild(childPid, childDone);
+                    }
+                }
+            }
+        }, "disu-pty-output");
+        ptyOutput.setDaemon(true);
+        ptyOutput.start();
+
+        Thread ptyInput = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    while (!disconnected.get() && childDone.getCount() != 0L) {
+                        Frame frame = readFrame(input);
+                        if (frame == null) throw new EOFException("PTY client disconnected");
+                        if (frame.type == STDIN_DATA) {
+                            if (frame.payload.length == 0) {
+                                writePtyAll(master, new byte[] { 4 }, 0, 1);
+                            } else {
+                                writePtyAll(master, frame.payload, 0, frame.payload.length);
+                            }
+                        } else if (frame.type == WIN_RESIZE) {
+                            if (frame.payload.length != 8) throw new IOException("invalid WIN_RESIZE length");
+                            int rows = getLe16(frame.payload, 0);
+                            int cols = getLe16(frame.payload, 2);
+                            if (rows < 1 || rows > 500 || cols < 1 || cols > 500)
+                                throw new IOException("WIN_RESIZE outside 1..500");
+                            int rc = DisuPty.setWindowSize(master, rows, cols);
+                            if (rc != 0) throw new IOException("TIOCSWINSZ errno=" + (-rc));
+                        } else if (frame.type == SIGNAL_FWD) {
+                            if (frame.payload.length != 4) throw new IOException("invalid SIGNAL_FWD length");
+                            int sig = getLe32(frame.payload, 0);
+                            if (!allowedPtySignal(sig))
+                                throw new IOException("SIGNAL_FWD signal not allowlisted");
+                            int rc = DisuPty.sendSignalPgid(childPid, sig);
+                            if (rc != 0 && rc != -3)
+                                throw new IOException("signal forwarding errno=" + (-rc));
+                        } else {
+                            throw new IOException("unexpected PTY stream opcode " + frame.type);
+                        }
+                    }
+                } catch (Throwable t) {
+                    if (childDone.getCount() != 0L && disconnected.compareAndSet(false, true)) {
+                        auditEvent(peer, "pty_disconnect_cleanup",
+                            "SIGTERM grace=3000ms then SIGKILL", 0);
+                        terminatePtyChild(childPid, childDone);
+                    }
+                }
+            }
+        }, "disu-pty-input");
+        ptyInput.setDaemon(true);
+        ptyInput.start();
+
+        childDone.await();
+        int status = rawStatus.get();
+        try { ptyOutput.join(3000L); } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        try { DisuPty.closeFd(master); } catch (Throwable ignored) {}
+
+        int exitCode = 125;
+        int signal = 0;
+        if (status >= 0) {
+            int sig = status & 0x7f;
+            if (sig == 0) exitCode = (status >>> 8) & 0xff;
+            else if (sig != 0x7f) {
+                signal = sig;
+                exitCode = 128 + sig;
+            }
+        }
+        if (!disconnected.get()) {
+            byte[] result = new byte[8];
+            putLe32(result, 0, exitCode);
+            putLe32(result, 4, signal);
+            sendFrame(output, writeLock, EXIT_STATUS, result);
+        }
+        auditEvent(peer, "pty_exit", request.argv[0] + " pid=" + childPid +
+            " exit=" + exitCode + " signal=" + signal, status < 0 ? -status : 0);
+    }
+
+    private static Thread streamOutput(InputStream childStream, OutputStream socketOutput,
+            Object writeLock, int type, AtomicBoolean disconnected,
+            AtomicBoolean cleanupStarted, Process process, long pid, boolean processGroup) {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                byte[] buffer = new byte[8192];
+                try {
+                    int n;
+                    while ((n = childStream.read(buffer)) >= 0) {
+                        if (n == 0) continue;
+                        byte[] chunk = Arrays.copyOf(buffer, n);
+                        sendFrame(socketOutput, writeLock, type, chunk);
+                    }
+                } catch (Throwable e) {
+                    if (process.isAlive()) {
+                        disconnected.set(true);
+                        if (cleanupStarted.compareAndSet(false, true))
+                            terminateProcess(process, pid, processGroup);
+                    }
+                } finally {
+                    try { childStream.close(); } catch (IOException ignored) {}
+                }
+            }
+        }, type == STDOUT_DATA ? "disu-stdout" : "disu-stderr");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private static void sendSignal(Process process, long pid, boolean group, int signal) {
+        try {
+            int target = (int) pid;
+            if (pid > 1 && group) target = -target;
+            callStatic("android.system.Os", "kill",
+                new Class<?>[] { int.class, int.class },
+                Integer.valueOf(target), Integer.valueOf(signal));
+        } catch (Throwable t) {
+            if (signal == 15) process.destroy();
+            else if (signal == 2) process.destroy();
+        }
+    }
+
+    private static void terminateProcess(Process process, long pid, boolean group) {
+        if (!process.isAlive()) return;
+        sendSignal(process, pid, group, 15);
+        long deadline = System.currentTimeMillis() + 3000L;
+        while (process.isAlive() && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(50L); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt(); break;
+            }
+        }
+        if (process.isAlive()) {
+            sendSignal(process, pid, group, 9);
+            process.destroyForcibly();
+        }
+        try { process.waitFor(); } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static ExecRequest parseExec(byte[] payload) throws IOException {
+        if (payload == null || payload.length < 20) throw new IOException("short EXEC_REQ");
+        ExecRequest r = new ExecRequest();
+        r.flags = getLe32(payload, 0);
+        r.targetUid = getLe32Unsigned(payload, 4);
+        int argc = getLe32(payload, 8);
+        r.rows = getLe16(payload, 12);
+        r.cols = getLe16(payload, 14);
+        if (argc < 1 || argc > MAX_ARGS) throw new IOException("invalid argc");
+        String[] argv = new String[argc];
+        int off = 20;
+        int total = 0;
+        for (int i = 0; i < argc; i++) {
+            if (off + 4 > payload.length) throw new IOException("truncated argv length");
+            int n = getLe32(payload, off);
+            off += 4;
+            if (n < 1 || n > MAX_ARG_BYTES || off + n > payload.length)
+                throw new IOException("invalid argv byte length");
+            total += n;
+            if (total > MAX_ARG_BYTES) throw new IOException("argv too large");
+            for (int j = off; j < off + n; j++) {
+                if (payload[j] == 0) throw new IOException("NUL in argv");
+            }
+            argv[i] = new String(payload, off, n, StandardCharsets.UTF_8);
+            off += n;
+        }
+        if (off != payload.length) throw new IOException("trailing EXEC_REQ bytes");
+        r.argv = argv;
+        return r;
+    }
+
+    private static void sendCtl(OutputStream output, boolean ok, int err, String result)
+            throws IOException {
+        byte[] data = ctlJson(ok, err, result).getBytes(StandardCharsets.UTF_8);
+        sendFrame(output, new Object(), CTL_RESP, data);
+    }
+
+    private static void sendErrorFrame(OutputStream output, int type, int err)
+            throws IOException {
+        sendFrame(output, new Object(), type, le32(err));
+    }
+
+    private static String ctlJson(boolean ok, int err, String result) {
+        return "{\"ok\":" + (ok ? "true" : "false") +
+            ",\"errno\":" + err + ",\"result\":\"" + jsonEscape(result) + "\"}";
+    }
+
+    private static void sendFrame(OutputStream output, Object lock, int type, byte[] payload)
+            throws IOException {
+        if (payload == null) payload = new byte[0];
+        if (payload.length > MAX_PAYLOAD) throw new IOException("frame exceeds " + MAX_PAYLOAD);
+        byte[] h = new byte[HEADER];
+        putLe32(h, 0, MAGIC);
+        putLe16(h, 4, VERSION);
+        putLe16(h, 6, type);
+        putLe32(h, 8, payload.length);
+        synchronized (lock) {
+            output.write(h);
+            if (payload.length > 0) output.write(payload);
+            output.flush();
+        }
+    }
+
+    private static Frame readFrame(InputStream input) throws IOException {
+        DataInputStream in = input instanceof DataInputStream
+            ? (DataInputStream) input : new DataInputStream(input);
+        int first = in.read();
+        if (first < 0) return null;
+        byte[] h = new byte[HEADER];
+        h[0] = (byte) first;
+        in.readFully(h, 1, HEADER - 1);
+        if (getLe32(h, 0) != MAGIC || getLe16(h, 4) != VERSION)
+            throw new IOException("invalid DISU frame header");
+        int type = getLe16(h, 6);
+        int length = getLe32(h, 8);
+        if (length < 0 || length > MAX_PAYLOAD)
+            throw new IOException("invalid DISU payload length " + length);
+        byte[] payload = new byte[length];
+        if (length > 0) in.readFully(payload);
+        return new Frame(type, payload);
+    }
+
+    private static Policy loadPolicy(int initialAdminUid) throws Exception {
+        synchronized (POLICY_LOCK) {
+            File file = new File(POLICY);
+            if (!file.exists()) {
+                Policy p = new Policy();
+                p.adminUid = initialAdminUid;
+                p.managerUid = 0;
+                p.allowAllCli = false;
+                savePolicyLocked(p);
+                return p;
+            }
+            Object stat = callStatic("android.system.Os", "lstat",
+                new Class<?>[] { String.class }, POLICY);
+            int owner = intField(stat, "st_uid");
+            int mode = intField(stat, "st_mode");
+            if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
+                throw new IOException("unsafe policy file owner/type/mode");
+
+            String json = readSmallFile(file, 32768);
+            Policy p = new Policy();
+            long admin = jsonLong(json, "admin_uid", -1L);
+            long manager = jsonLong(json, "manager_uid", 0L);
+            if (admin < 0 || admin > Integer.MAX_VALUE ||
+                manager < 0 || manager > Integer.MAX_VALUE)
+                throw new IOException("invalid policy UIDs");
+            p.adminUid = (int) admin;
+            p.managerUid = (int) manager;
+            p.allowAllCli = jsonBoolean(json, "allow_all_cli", false);
+
+            Matcher m = Pattern.compile(
+                "\\{\\s*\"uid\"\\s*:\\s*(\\d+)\\s*,\\s*\"expires_at\"\\s*:\\s*(\\d+)\\s*\\}"
+            ).matcher(json);
+            while (m.find()) {
+                if (p.grants.size() >= MAX_GRANTS) throw new IOException("too many policy grants");
+                long uid = Long.parseLong(m.group(1));
+                long expires = Long.parseLong(m.group(2));
+                if (uid < 0 || uid > Integer.MAX_VALUE || expires < 0)
+                    throw new IOException("invalid policy grant");
+                p.grants.add(new Grant((int) uid, expires));
+            }
+            if (!json.contains("\"grants\"")) throw new IOException("policy missing grants array");
+            return p;
+        }
+    }
+
+    private static void savePolicy(Policy p) throws Exception {
+        synchronized (POLICY_LOCK) {
+            savePolicyLocked(p);
+        }
+    }
+
+    private static void savePolicyLocked(Policy p) throws Exception {
+        StringBuilder b = new StringBuilder();
+        b.append("{\"version\":1,\"admin_uid\":").append(p.adminUid)
+            .append(",\"manager_uid\":").append(p.managerUid)
+            .append(",\"allow_all_cli\":").append(p.allowAllCli)
+            .append(",\"grants\":[");
+        for (int i = 0; i < p.grants.size(); i++) {
+            Grant g = p.grants.get(i);
+            if (i > 0) b.append(',');
+            b.append("{\"uid\":").append(g.uid)
+                .append(",\"expires_at\":").append(g.expiresAt).append('}');
+        }
+        b.append("]}\n");
+        String tmp = POLICY + ".tmp." + System.nanoTime();
+        FileOutputStream out = new FileOutputStream(tmp, false);
+        try {
+            out.write(b.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
+        } finally {
+            out.close();
+        }
+        chown(tmp, 0, 0);
+        chmod(tmp, 0600);
+        callStatic("android.system.Os", "rename",
+            new Class<?>[] { String.class, String.class }, tmp, POLICY);
+        chown(POLICY, 0, 0);
+        chmod(POLICY, 0600);
+    }
+
+    private static void ensureDirectory() throws Exception {
+        File d = new File(BASE);
+        if (!d.exists() && !d.mkdirs() && !d.isDirectory())
+            throw new IOException("cannot create " + BASE);
+        if (!d.isDirectory()) throw new IOException(BASE + " is not a directory");
+        chown(BASE, 0, 0);
+        chmod(BASE, 0711);
+    }
+
+    private static void ensureAuditFile() throws Exception {
+        File f = new File(AUDIT);
+        if (f.exists()) {
+            Object st = callStatic("android.system.Os", "lstat",
+                new Class<?>[] { String.class }, AUDIT);
+            int owner = intField(st, "st_uid");
+            int mode = intField(st, "st_mode");
+            if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
+                throw new IOException("unsafe audit file owner/type/mode");
+        } else {
+            FileOutputStream out = new FileOutputStream(f, true);
+            out.getFD().sync();
+            out.close();
+            chown(AUDIT, 0, 0);
+            chmod(AUDIT, 0600);
+        }
+    }
+
+    private static void auditEvent(Peer peer, String event, String detail, int error) {
+        try {
+            ensureAuditFile();
+            String line = "{\"ts\":" + nowSeconds() +
+                ",\"event\":\"" + jsonEscape(event) +
+                "\",\"uid\":" + peer.uid +
+                ",\"gid\":" + peer.gid +
+                ",\"pid\":" + peer.pid +
+                ",\"detail\":\"" + jsonEscape(detail) +
+                "\",\"errno\":" + error + "}\n";
+            synchronized (AUDIT) {
+                FileOutputStream out = new FileOutputStream(AUDIT, true);
+                try {
+                    out.write(line.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    out.getFD().sync();
+                } finally {
+                    out.close();
+                }
+            }
+        } catch (Throwable t) {
+            System.err.println("DISU_AUDIT_FAILURE " + t);
+        }
+    }
+
+    private static String readAuditTail(int count) throws IOException {
+        File file = new File(AUDIT);
+        if (!file.isFile()) return "audit unavailable";
+        Deque<String> tail = new ArrayDeque<String>(count);
+        BufferedReader r = new BufferedReader(new InputStreamReader(
+            new FileInputStream(file), StandardCharsets.UTF_8));
+        try {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (tail.size() == count) tail.removeFirst();
+                tail.addLast(line);
+            }
+        } finally {
+            r.close();
+        }
+        StringBuilder b = new StringBuilder();
+        for (String line : tail) {
+            if (b.length() > 0) b.append('\n');
+            b.append(line);
+        }
+        return b.toString();
+    }
+
+    private static boolean hasGrant(Policy p, int uid) {
+        long now = nowSeconds();
+        for (Grant g : p.grants) {
+            if (g.uid == uid && (g.expiresAt == 0 || g.expiresAt > now)) return true;
+        }
+        return false;
+    }
+
+    private static int findGrant(Policy p, int uid) {
+        for (int i = 0; i < p.grants.size(); i++)
+            if (p.grants.get(i).uid == uid) return i;
+        return -1;
+    }
+
+    private static void writePid(int pid) throws Exception {
+        String tmp = PIDFILE + ".tmp";
+        FileOutputStream out = new FileOutputStream(tmp, false);
+        try {
+            out.write((Integer.toString(pid) + "\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            out.getFD().sync();
+        } finally {
+            out.close();
+        }
+        chown(tmp, 0, 0);
+        chmod(tmp, 0600);
+        callStatic("android.system.Os", "rename",
+            new Class<?>[] { String.class, String.class }, tmp, PIDFILE);
+    }
+
+    private static long readPid() throws IOException {
+        String text = readSmallFile(new File(PIDFILE), 64).trim();
+        try { return Long.parseLong(text); }
+        catch (NumberFormatException e) { throw new IOException("invalid pidfile", e); }
+    }
+
+    private static boolean processExists(int pid) {
+        try {
+            callStatic("android.system.Os", "kill",
+                new Class<?>[] { int.class, int.class }, Integer.valueOf(pid), Integer.valueOf(0));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean isSocketFile(File f) {
+        try {
+            Object st = callStatic("android.system.Os", "lstat",
+                new Class<?>[] { String.class }, f.getAbsolutePath());
+            int mode = intField(st, "st_mode");
+            return (mode & 0170000) == 0140000;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void unlink(String path) throws Exception {
+        callStatic("android.system.Os", "unlink",
+            new Class<?>[] { String.class }, path);
+    }
+
+    private static void chmod(String path, int mode) throws Exception {
+        callStatic("android.system.Os", "chmod",
+            new Class<?>[] { String.class, int.class }, path, Integer.valueOf(mode));
+    }
+
+    private static void chown(String path, int uid, int gid) throws Exception {
+        callStatic("android.system.Os", "chown",
+            new Class<?>[] { String.class, int.class, int.class },
+            path, Integer.valueOf(uid), Integer.valueOf(gid));
+    }
+
+    private static Object callStatic(String className, String method,
+            Class<?>[] types, Object... args) throws Exception {
+        Class<?> c = Class.forName(className);
+        return invoke(c.getMethod(method, types), null, args);
+    }
+
+    private static Object callInstance(Object receiver, String method,
+            Class<?>[] types, Object... args) throws Exception {
+        return invoke(receiver.getClass().getMethod(method, types), receiver, args);
+    }
+
+    private static Object invoke(Method method, Object receiver, Object... args)
+            throws Exception {
+        try {
+            return method.invoke(receiver, args);
+        } catch (InvocationTargetException e) {
+            Throwable t = e.getTargetException();
+            if (t instanceof Exception) throw (Exception) t;
+            throw new RuntimeException(t);
+        }
+    }
+
+    private static int intField(Object value, String name) throws Exception {
+        Field f = value.getClass().getField(name);
+        return f.getInt(value);
+    }
+
+    private static long processPid(Process process) {
+        try {
+            Object v = Process.class.getMethod("pid").invoke(process);
+            return ((Long) v).longValue();
+        } catch (Throwable t) {
+            return -1L;
+        }
+    }
+
+    private static int errno(Throwable t, int fallback) {
+        Throwable x = t;
+        while (x instanceof InvocationTargetException && ((InvocationTargetException) x).getTargetException() != null)
+            x = ((InvocationTargetException) x).getTargetException();
+        try {
+            return x.getClass().getField("errno").getInt(x);
+        } catch (Throwable ignored) {}
+        if (x instanceof SecurityException) return EACCES;
+        if (x instanceof FileNotFoundException) return ENOENT;
+        if (x instanceof IllegalArgumentException) return EINVAL;
+        return fallback;
+    }
+
+    private static String readSmallFile(File f, int max) throws IOException {
+        FileInputStream in = new FileInputStream(f);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) >= 0) {
+                if (out.size() + n > max) throw new IOException("file exceeds size limit");
+                out.write(b, 0, n);
+            }
+        } finally {
+            in.close();
+        }
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static String jsonString(String json, String key) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) +
+            "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
+        if (!m.find()) return null;
+        return m.group(1).replace("\\\"", "\"").replace("\\\\", "\\")
+            .replace("\\n", "\n").replace("\\r", "\r");
+    }
+
+    private static long jsonLong(String json, String key, long fallback) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) +
+            "\"\\s*:\\s*(-?[0-9]+)").matcher(json);
+        if (!m.find()) return fallback;
+        try { return Long.parseLong(m.group(1)); }
+        catch (NumberFormatException e) { return fallback; }
+    }
+
+    private static boolean jsonBoolean(String json, String key, boolean fallback) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) +
+            "\"\\s*:\\s*(true|false)").matcher(json);
+        if (!m.find()) return fallback;
+        return "true".equals(m.group(1));
+    }
+
+    private static String jsonEscape(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c == '\n') b.append("\\n");
+            else if (c == '\r') b.append("\\r");
+            else if (c == '\t') b.append("\\t");
+            else if (c >= 0x20) b.append(c);
+        }
+        return b.toString();
+    }
+
+    private static String strerror(int err) {
+        switch (err) {
+            case EACCES: return "Permission denied";
+            case EINVAL: return "Invalid argument";
+            case ENOENT: return "No such file or directory";
+            case ENOSPC: return "No space left on device";
+            case EOPNOTSUPP: return "Operation not supported";
+            default: return "I/O error";
+        }
+    }
+
+    private static long nowSeconds() {
+        return System.currentTimeMillis() / 1000L;
+    }
+
+    private static int getLe16(byte[] b, int off) {
+        return (b[off] & 0xff) | ((b[off + 1] & 0xff) << 8);
+    }
+
+    private static int getLe32(byte[] b, int off) {
+        return (b[off] & 0xff) | ((b[off + 1] & 0xff) << 8) |
+            ((b[off + 2] & 0xff) << 16) | ((b[off + 3] & 0xff) << 24);
+    }
+
+    private static long getLe32Unsigned(byte[] b, int off) {
+        return getLe32(b, off) & 0xffffffffL;
+    }
+
+    private static void putLe16(byte[] b, int off, int v) {
+        b[off] = (byte) v; b[off + 1] = (byte) (v >>> 8);
+    }
+
+    private static void putLe32(byte[] b, int off, int v) {
+        b[off] = (byte) v;
+        b[off + 1] = (byte) (v >>> 8);
+        b[off + 2] = (byte) (v >>> 16);
+        b[off + 3] = (byte) (v >>> 24);
+    }
+
+    private static byte[] le32(int v) {
+        byte[] b = new byte[4];
+        putLe32(b, 0, v);
+        return b;
+    }
+}

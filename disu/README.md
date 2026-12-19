@@ -1,119 +1,155 @@
 # DISU — DirtyInit Superuser Interface
 
-DISU is an experimental local superuser broker for the DirtyInit environment. It is not production-ready and must not be placed on a global PATH or used as a general-purpose `su` implementation until the runtime gates below pass.
+DISU is an experimental local superuser broker for the DirtyInit environment. The tested runtime path is a Java/Dalvik broker launched by Android's /system/bin/app_process entrypoint. C clients speak the shared framed protocol. The native broker ELF remains a build artifact only: the target device kills standalone custom ELFs launched through DEXEC with SIGKILL (137).
+
+Do not add a global PATH or init hook until detached daemon lifecycle, reboot recovery, Manager identity registration, and the remaining acceptance gates are verified.
 
 ## Components
 
-- `dirtyinit-sud.c`: AF_UNIX broker, peer credentials, policy checks, audit records, command sessions.
-- `disu_shim.c`: client-side `su` argument parser and framed stream client.
-- `disu-ctl.c`: local policy/status/audit CLI.
-- `disu_proto.h`: version 1 little-endian framing contract.
-- `Makefile`: Termux/Android NDK-compatible native build and staging targets.
+- runtime/DisuBroker.java: DEX broker using Android LocalSocket/LocalServerSocket, kernel SO_PEERCRED, default-deny UID policy, JSONL audit, and pipe-based child execution.
+- dirtyinit-sud.c: reference native broker; not the device runtime.
+- disu_shim.c: su argument parser and framed stream client.
+- disu-ctl.c: policy/status/audit CLI.
+- disu_proto.h: protocol v1.
+- companion/: Android Manager client. Current app source has status/policy/audit views and read-only ZIP inspection; privileged module lifecycle remains disabled.
 
 ## Wire contract
 
-Every frame has a 12-byte header:
+Every frame has a 12-byte header: magic 0x44495355 (u32 LE), version 1 (u16 LE), opcode (u16 LE), payload length (u32 LE). Maximum payload is 65,536 bytes, aligned across native clients, DEX broker, and Manager client. This replaces the earlier 1 MiB draft.
 
-| Offset | Size | Meaning |
-|---:|---:|---|
-| 0 | 4 | magic `0x44495355` (little-endian) |
-| 4 | 2 | protocol version (1) |
-| 6 | 2 | message opcode |
-| 8 | 4 | payload length (little-endian; max 1 MiB) |
+Opcodes 0x01–0x08 provide EXEC request/ack, stdin, stdout, stderr, PTY resize, signal forwarding, and exit status. Control opcodes 0x09/0x0A exchange UTF-8 JSON. Implemented control operations: status, grant, deny, manager_uid, allow_all_cli, deny_all_cli, list, and log. Module opcodes 0x0B/0x0C are reserved; the broker returns EOPNOTSUPP (95) because privileged module installation/lifecycle is not implemented.
 
-Opcodes `0x03–0x08` are broker stream/control frames:
+Every accepted AF_UNIX connection is identified using kernel SO_PEERCRED. Socket mode is not authorization. EXEC argv entries are length-prefixed UTF-8 strings and are never concatenated into a shell command.
 
-- `0x03`: stdin data; a zero-length frame means EOF.
-- `0x04`: stdout data.
-- `0x05`: stderr data.
-- `0x06`: PTY window size (rows, columns, x-pixel, y-pixel; four u16 values).
-- `0x07`: forwarded signal (u32 signal number).
-- `0x08`: exit status (u32 exit code, u32 terminating signal).
+## Runtime capability boundary
 
-Control opcodes `0x09/0x0A` exchange UTF-8 JSON. Initial control operations are `status`, `grant`, `deny`, `allow_all_cli`, `manager_uid`, `list`, and `log`. The module opcodes `0x0B/0x0C` are reserved only; a privileged module RPC/installer is not implemented.
+The DEX broker binds a filesystem LocalSocket, listens through LocalServerSocket, and reads getPeerCredentials() for UID/GID/PID on each accepted connection. Pipe execution uses ProcessBuilder with /system/bin/setsid. The child receives a minimal environment and argv is preserved. Separate workers transport stdin, stdout, and stderr. Signal forwarding targets the child process group; disconnect cleanup attempts SIGTERM, waits three seconds, then sends SIGKILL.
 
-The companion MainActivity now contains client-side 0x09/0x0A RPC for status, UID grant/revoke, grant listing, and audit tail. It verifies the bundled empty-default `repos.json` digest and inspects a selected ZIP without extracting it: compressed size is limited to 32 MiB, expanded content to 128 MiB, entry count to 4096, paths are checked for traversal, `module.prop` is limited to 64 KiB, and the archive SHA-256 is displayed. The manager's module lifecycle controls remain disabled: no privileged ZIP import/install, enable/disable/remove, or module RPC backend is implemented.
+Explicit limits:
 
-The EXEC request is a binary payload containing flags, target UID, argc, initial terminal geometry, then length-prefixed argv strings. No caller-supplied UID field is trusted: the broker obtains the peer UID/PID/GID from `SO_PEERCRED` on every accepted connection.
+- PTY allocation is not implemented. The shim defaults to pipe transport; DISU_FORCE_PTY=1 requests PTY and receives EOPNOTSUPP (95).
+- Login-shell semantics, caller environment preservation (-p/-m), mount namespace mode (-mm/-M), and non-root target UIDs fail closed with EOPNOTSUPP (95).
+- Module RPC and privileged ZIP install/enable/disable/remove are not implemented.
+- A signal field is inferred only when the process exits with conventional code 128 + signal. Java Process does not expose raw waitpid status; do not treat that field as an independently verified kernel wait status.
 
-## Policy and audit design
+## Policy and audit
 
-- Initial policy denies command execution.
-- A grant is UID-scoped and expires by wall-clock TTL.
-- `allow_all_cli --confirm I_ACCEPT_ROOT_RISK` is explicit opt-in, disabled by default, and limited to the configured admin UID. It must never mean all Android application UIDs.
-- The policy file is written to a temporary sibling, fsynced, and renamed atomically.
-- Audit records are append-only JSONL and intended to be root-owned, mode 0600.
-- Socket mode is 0666 to permit local clients to connect; this is not authorization. `SO_PEERCRED` plus the default-deny policy are mandatory.
+- Default policy denies command execution.
+- UID grants are time-limited, 1–31,536,000 seconds.
+- allow_all_cli is false by default and requires admin UID plus explicit I_ACCEPT_ROOT_RISK confirmation.
+- policy.json is written to a temporary sibling, fsynced, and atomically renamed.
+- audit.log is append-only JSONL, root-owned mode 0600.
+- Socket is root-owned mode 0666 beneath a root-owned mode 0711 directory. SO_PEERCRED and policy authorize operations.
 
-CLI examples (only once the broker has passed the runtime gate):
+CLI examples after a broker has been deliberately started:
 
-```sh
+~~~sh
 disu-ctl status
-disu-ctl grant --uid 10347 --ttl 300
-disu-ctl deny --uid 10347
+disu-ctl grant --uid "$(id -u)" --ttl 300
+su -c 'id'
+disu-ctl deny --uid "$(id -u)"
 disu-ctl list
 disu-ctl log --tail 50
 disu-ctl allow-all-cli --confirm I_ACCEPT_ROOT_RISK
-su -v
-su -c 'id'
-```
+~~~
 
-`-mm/-M` and `-p/-m` are parsed by the shim but are not implemented by this protocol version; the broker source is intended to reject unsupported namespace flags with `EOPNOTSUPP (95)`. This response has not been verified against a live broker. Do not rely on these options until a versioned contract implements and verifies their exact semantics.
+## Build and test
 
-## Build and stage
+Build the DEX broker with Termux javac and Android d8:
 
-On the A14 Termux environment:
+~~~sh
+cd "$HOME/kit4initA145g"
+B="$HOME/.disu-broker-build"
+rm -rf "$B"
+mkdir -p "$B/classes" "$B/dex"
+javac -source 8 -target 8 -Xlint:-options -Xlint:all -Werror \
+  -d "$B/classes" disu/runtime/DisuBroker.java
+CLASSES="$(find "$B/classes" -type f -name '*.class' | sort)"
+d8 --min-api 26 --output "$B/dex" $CLASSES
+(cd "$B/dex" && jar cf "$B/disu-broker.jar" classes.dex)
+sha256sum "$B/disu-broker.jar"
+~~~
 
-```sh
-cd "$HOME/kit4initA145g/disu"
-make clean
-make CC=clang
-```
+Build native clients outside tracked paths:
 
-The current staged files are under `/data/local/tmp/disu/bin` (`dirtyinit-sud`, `su`, `disu-ctl`). No shell/PATH hook was changed. Do not add the directory to PATH until the broker is confirmed running and all tests pass.
+~~~sh
+mkdir -p "$HOME/.disu-client-build"
+clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
+  disu/disu_shim.c -o "$HOME/.disu-client-build/su"
+clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
+  disu/disu-ctl.c -o "$HOME/.disu-client-build/disu-ctl"
+clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
+  disu/dirtyinit-sud.c -o "$HOME/.disu-client-build/dirtyinit-sud"
+~~~
 
-## Current execution status — 2026-12-17
+On this device, invoke the DEX entrypoint through the existing ~/dirtyinit-stable-v2 system-binary DEXEC path. Do not invoke custom native ELFs through DEXEC; the documented SIGKILL boundary waiver remains in force. No global PATH hook, init hook, DNS/TLS change, hosts change, OverlayFS change, or backing-partition change is part of this work.
 
-The native broker, shim, and control CLI compile on the SM-A146U with:
+## Runtime verification — 2026-12-18
 
-```sh
-clang -O2 -Wall -Wextra -Werror -std=c11
-```
+Target: Samsung Galaxy A14 5G SM-A146U, Android 15 / SDK 35, kernel 6.6.127; SELinux reports Permissive.
 
-Device observations:
-- `dexec -d toolbox /system/bin/id` launches as UID 0, `u:r:toolbox:s0`, and exits 0.
-- Executing the custom `dirtyinit-sud` ELF through DEXEC in both foreground and `--daemon` modes ends with **SIGKILL (reported exit 137)**.
-- A DEXEC system shell that attempts to launch the staged custom `su` or broker ELF also ends with SIGKILL (137).
-- `getenforce` reports `Permissive`. The staged binary file label is `u:object_r:shell_data_file:s0`. The captured AVC log did not identify a matching denial for `dirtyinit-sud`; no syscall errno is established for the SIGKILL.
-- `/data/local/tmp/disu/su.sock` and the broker PID file are absent. No daemon process remains.
-- `su -v` and `su --help` exit 0 in Termux. Broker-dependent requests fail at connect with **ENOENT (2)**; `su -c` returns 125 because no broker endpoint exists.
-- The DEXEC wrapper's earlier stdin/stdout/stderr tests remain failed. The standalone broker implementation has not yet passed those tests because the kernel/relay execution path kills its ELF before it binds the socket.
+Phase 1:
+- DEXEC /system/bin/id: UID 0, GID 0, context u:r:toolbox:s0.
+- /data is F2FS; /dev is tmpfs; /system/etc/hosts remains stock on the read-only system image.
+- SELinux exec-context readback in the DEXEC child is empty after launch/clear.
+- No protected mount, hosts, DNS/TLS, OverlayFS, backing partition, or relay binary was modified.
 
-The directory `/data/local/tmp/disu` is root-owned mode 0711; its `bin` directory and staged executables are root-owned, mode 0755. No socket, pidfile, root daemon, module, PATH hook, or init change is active.
+Phase 2 foreground DEX broker:
+- Broker announces DISU_LISTENING on /data/local/tmp/disu/su.sock, UID 0 in u:r:toolbox:s0.
+- A standalone filesystem-socket probe verified SO_PEERCRED reports the actual Termux client UID/GID/PID. The live broker reads credentials for each accepted connection.
+- status and list work. Ungranted execution is rejected with EACCES (13); an expired grant does not authorize execution.
+- A test grant allowed UID-0 execution; id returned UID 0 and u:r:toolbox:s0. Explicit revoke returned policy to zero grants and allow_all_cli=false.
+- stdout/stderr stay separate; exact child exit code 23 is propagated; spaced argv elements remain distinct; stdin round-trip succeeds.
+- Signal forwarding and disconnect cleanup passed on the preceding DEX build: SIGINT reached the child; abrupt client termination caused SIGTERM cleanup, and the child plus sleep descendant were no longer present.
+- Rebuilt C clients compile cleanly with the 65,536-byte cap. Oversized argv is rejected client-side.
+- -p and -mm are explicitly rejected with EOPNOTSUPP (95).
 
-## Verification gate
+The current listener is a foreground app_process instance attached to its DEXEC invocation. A detached daemon bootstrap, reboot restoration, and clean shutdown lifecycle are not complete. Do not treat this foreground test as a boot-persistent service.
 
-| Gate | Status | Evidence |
+## Remaining gates
+
+| Gate | Result | Evidence / limitation |
 |---|---|---|
-| Phase 1 framing/credential skeleton | Prior implementation only | Existing Phase 1 test notes |
-| Phase 2 compile | PASS | A14 clang build with `-Wall -Wextra -Werror` |
-| Phase 2 broker launch / socket | BLOCKED | Custom ELF killed by signal 9; socket absent |
-| Phase 2 stdin/stdout/stderr, PTY, signals, disconnect | NOT VERIFIED | Requires running broker |
-| Phase 3 `su` parsing | PARTIAL | `-v` and `--help` pass; no broker execution |
-| Phase 4 staging | PARTIAL | Files staged in dedicated directory; no PATH or shell bootstrap |
-| Phase 5 policy/ctl | SOURCE + BUILD ONLY | No live RPC; no deny/grant behavior verified |
-| Phase 6 Manager | PARTIAL SOURCE | 0x09/0x0A client UI + ZIP inspection/hash; no APK install/runtime test and module lifecycle disabled |
-| CI artifact integrity | Workflow configured | Must be verified for the commit that includes this source |
+| Phase 1 mount/mask/context | PASS | One-pass readback; protected mounts/hosts untouched |
+| Phase 2 app_process DEX load/socket | PASS | UID-0 toolbox broker bound filesystem socket |
+| Phase 2 SO_PEERCRED/default-deny | PASS | Kernel peer identity; EACCES 13 on ungranted exec |
+| Phase 2 pipes/stdin/stdout/stderr/exit | PASS | Exit 23, separate streams, spaced argv |
+| Phase 2 signal/disconnect teardown | PASS on prior DEX build | Re-run against final CI artifact |
+| Phase 2 PTY | NOT IMPLEMENTED | EOPNOTSUPP 95 |
+| Phase 2 detached daemon/reboot survival | NOT VERIFIED | Current process is foreground under DEXEC |
+| Phases 3–4 shim and staging | PARTIAL | Pipe client works; no global PATH/startup hook |
+| Phase 5 policy/audit/ctl | PARTIAL PASS | Status/grant/deny/list/default-deny tested; full review remains |
+| Phase 6 Manager APK/live registration | NOT VERIFIED | No device install or package UID registration |
+| Module import/lifecycle | NOT IMPLEMENTED | 0x0B/0x0C reserved |
+| CI artifact integrity | PENDING | Must run for the continuation commit |
 
-No production authorization has been granted. Do not enable or install this broker until the runtime gate passes and the Manager's package UID is verified and explicitly registered.
+CI run 50232582154 is bound to the pinned pre-continuation commit and is not evidence for these uncommitted changes. A new commit and CI run are required before release claims.
 
+## Gate 2B PTY integration — 2026-12-19
 
-## Runtime differential update — 2026-12-18
+The isolated JNI loader was validated through dirtyinit-stable-v2 DEXEC with explicit
+Android ART/I18N/TZDATA roots and broker-derived boot classpaths. The durable smoke
+record includes MAIN_ENTER, JNI_LOAD_OK, PTY allocation, bidirectional I/O,
+TIOCSWINSZ (24x80 to 42x123), wait/reap, and deterministic child-setup error-pipe
+reporting. The JNI reader maps PTY-master EIO to EOF; PTY signals are restricted to
+1, 2, 3, 9, 15, 18, and 19.
 
-The original `~/dirtyinit` binary is stale for DEXEC and segfaults (139) after its transition banner. Use the existing `~/dirtyinit-stable-v2` executable: its toolbox `/system/bin/id` launch passed with exit 0, and an explicit child `exit 23` was propagated as 23.
+The app_process broker now dispatches EXEC_REQ PTY requests to DisuPty, sends
+EXEC_ACK before stream frames, accepts bounded WIN_RESIZE frames (1..500 rows and
+columns), forwards only the signal allowlist to the child process group, maps PTY
+EIO to EOF, and performs SIGTERM/3-second/SIGKILL disconnect cleanup before
+waitChild reaping. The CLI defaults a missing PTY size to 24x80 and temporarily
+uses raw terminal mode, restoring the caller's termios on exit.
 
-The broker launch failure was isolated beyond linker flags. Default clang dynamic, explicit PIE dynamic, and a static no-interpreter AArch64 probe were each killed with signal 9 (137), while system-labelled `/system/bin/toybox true` passed. This rules out PIE or Bionic dynamic-linker startup as the sole cause; the precise kernel enforcement source remains unproven. The current logcat query showed no matching AVC, and `dmesg` itself is blocked by the caller's seccomp filter.
+Integrated device check: an actual pseudo-terminal launched the updated shim with
+id; exit 23; the broker returned root identity output and exact exit status 23.
+A separate pipe check returned ok, exit 0. Final policy readback was
+allow_all_cli=false, grants=0. The production broker was cut over once from
+PID 4977; a follow-up restart of the first replacement deployed the EXEC_ACK
+ordering correction. Current broker PID and context are recorded in
+logs/progress-ledger.json.
 
-After cleanup, `dirtyinit-sud.pid`, `su.sock`, `policy.json`, and `audit.log` are absent. No broker process remains. The shim help/version checks pass, but broker-dependent operations are still blocked by socket `ENOENT (2)`. No protocol stream, policy RPC, Manager live RPC, module lifecycle, or Gate 2 result is claimed as passed.
-
-Full command output, ELF matrix, file labels, hashes, and exact residual status: [runtime-matrix-20261218.md](runtime-matrix-20261218.md). The CI workflow `.github/workflows/disu-native.yml` now builds API-35 AArch64 ELF artifacts and the Manager APK with commit-bound checksums; CI completion is pending.
+Gate 3 remains in progress. CLI help/version and fail-loud unsupported-option
+behavior are implemented; complete login-shell, caller-environment preservation,
+mount-namespace, and target-UID semantics remain to be implemented and verified.
+Do not treat accepted parser flags as proof that those broker semantics are live.

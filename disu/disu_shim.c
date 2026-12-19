@@ -104,7 +104,9 @@ int main(int argc,char **argv) {
     }
     cmdv[n]=NULL;
     if(flags&DISU_EXEC_PTY){} /* Explicitly set below from TTY state. */
-    int use_pty=isatty(STDIN_FILENO)&&isatty(STDOUT_FILENO);
+    const char *force_pty = getenv("DISU_FORCE_PTY");
+    int use_pty = force_pty && !strcmp(force_pty, "1") &&
+                  isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
     if(use_pty)flags|=DISU_EXEC_PTY;
 
     size_t total=20;
@@ -114,7 +116,12 @@ int main(int argc,char **argv) {
     disu_put_le32(payload,flags);disu_put_le32(payload+4,target_uid);
     disu_put_le32(payload+8,(uint32_t)n);
     struct winsize ws={0};
-    if(use_pty&&ioctl(STDIN_FILENO,TIOCGWINSZ,&ws)==0){
+    if(use_pty){
+        if(ioctl(STDIN_FILENO,TIOCGWINSZ,&ws)<0){memset(&ws,0,sizeof(ws));}
+        if(ws.ws_row==0)ws.ws_row=24;
+        if(ws.ws_col==0)ws.ws_col=80;
+        if(ws.ws_row>500)ws.ws_row=500;
+        if(ws.ws_col>500)ws.ws_col=500;
         disu_put_le16(payload+12,ws.ws_row);disu_put_le16(payload+14,ws.ws_col);
         disu_put_le16(payload+16,ws.ws_xpixel);disu_put_le16(payload+18,ws.ws_ypixel);
     }
@@ -132,6 +139,13 @@ int main(int argc,char **argv) {
     int ack=(int)disu_get_le32(b);free(b);
     if(ack){fprintf(stderr,"su: authorization/spawn denied: %s (errno=%d)\n",strerror(ack),ack);close(fd);return ack==EACCES?126:125;}
 
+    struct termios saved_termios;
+    int raw_enabled=0;
+    if(use_pty && tcgetattr(STDIN_FILENO,&saved_termios)==0){
+        struct termios raw=saved_termios;
+        cfmakeraw(&raw);
+        if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&raw)==0)raw_enabled=1;
+    }
     signal(SIGPIPE,SIG_IGN);
     struct sigaction sa;memset(&sa,0,sizeof(sa));sa.sa_handler=on_signal;sigemptyset(&sa.sa_mask);
     sigaction(SIGINT,&sa,NULL);sigaction(SIGTERM,&sa,NULL);sigaction(SIGHUP,&sa,NULL);
@@ -167,5 +181,8 @@ int main(int argc,char **argv) {
             else if(nr==0){(void)send_frame(fd,DISU_STDIN_DATA,NULL,0);stdin_open=0;}
         }
     }
-    free(b);close(fd);return exit_code;
+    free(b);
+    if(raw_enabled)(void)tcsetattr(STDIN_FILENO,TCSANOW,&saved_termios);
+    close(fd);
+    return exit_code;
 }
