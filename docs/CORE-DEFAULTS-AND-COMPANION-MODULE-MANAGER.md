@@ -4,7 +4,7 @@ Status: normative product and runtime specification. This document supersedes ol
 
 ## 1. Required default state
 
-The product's normal operating state is:
+The approved hosts filter and Broccoli DNS are mandatory default-on services. The product's normal operating state is:
 
 1. The approved ad/tracker/malware-filtering hosts file is active at `/system/etc/hosts` through the existing file-level bind mount from `/dev/.overlay/system_bind/etc/hosts`.
 2. Broccoli DNS is enabled and running: dnsmasq on `127.0.0.1:5353` and `[::1]:5353`, dnsproxy on `127.0.0.1:5354`, encrypted DNS-over-TLS upstream, and the existing idempotent IPv4 UDP/TCP REDIRECT rules.
