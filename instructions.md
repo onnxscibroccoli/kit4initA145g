@@ -151,17 +151,15 @@ chmod 700 ~/init
 
 The script checks current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` attaches the existing `/data/media/0/overlay_scratch.img` through a free loop device and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`. The bootstrap does not format, replace, or shrink the image; a smaller valid image may be extended to the configured size.
 
-The approved staged hosts candidate is default-on. `~/init` verifies SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954` before file-level binding it to `/system/etc/hosts`. The only opt-out is `~/init --disable-hosts`; it unmounts an active hosts bind and verifies the stock hosts SHA-256. The legacy `--enable-hosts` and `--confirm-hosts` flags are rejected. A missing candidate or hash mismatch fails closed.
+The approved staged hosts candidate is mandatory default-on. `~/init` verifies SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954` before file-level binding it to `/system/etc/hosts`. There is no normal opt-out or stock-hosts fallback. A missing candidate or hash mismatch fails closed while preserving any already-active filtering mount.
 
 A periodic Termux runsv backup service maintains one verified last-known-good image at `/storage/3639-6563/overlay-backups/overlay_scratch.img.LKG` plus its `.sha256` manifest. It freezes `/dev/.overlay` through the already-running manual relay, copies, compares SHA-256, runs offline `e2fsck -fn` on the copy, thaws, and atomically replaces the LKG. The older timestamped recovery image is retained. The Termux:Boot hook only starts the unprivileged supervisor and requests a backup; it does not create root or start DirtyInit. For restore, `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` refuses while mounted. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
 
 The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit`, SamsungRootKit has been run, and the DirtyInit exploit has been triggered so the init relay is live. It does not launch either app or exploit automatically.
 
-## Cleanup
+## Cleanup (historical only — do not use in normal operation)
 
-```bash
-umount /system/etc
-```
+Do not unmount `/system/etc/hosts` or `/system/etc` as a cleanup step. The approved hosts bind and Broccoli DNS are required default-on services. Any emergency maintenance exception must be separately authorized, audited, and followed by restoration and verification of the required defaults.
 
 ```bash
 overlay teardown /vendor
@@ -210,3 +208,8 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 Run `~/init` from Termux only after the manual DirtyInit relay is live. It verifies the relay identity, checks/recoveries the unmounted scratch image from the manifest-verified SD LKG when needed, verifies the three OverlayFS targets, activates the approved hosts file by default, starts the complete existing DNS stack, tests blocked and upstream DNS answers, and writes a frozen, verified single-LKG backup. Use `~/init --disable-hosts` to remove the active hosts bind and restore/verify the stock hosts file. Do not run `e2fsck` against the mounted source image.
 
 Recovery regression tests: `scripts/test-overlay-image-recover`. The helper uses isolated temporary ext4 fixtures and covers missing/corrupt recovery, mounted-image refusal, and invalid-manifest failure.
+
+
+## Normative default-on policy — 2026-12-19
+
+This section supersedes historical reconciliation entries that describe stock hosts as current or permitted normal state. The approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) must be bound at `/system/etc/hosts` on every successful normal bootstrap, and Broccoli DNS must start and pass its listener/query checks. Do not remove the bind, fall back to stock hosts, disable the DNS orchestrator, or introduce a `--disable-hosts` switch. If the approved candidate or resolver is unavailable, report failure/degraded status and preserve the existing filtering state; never silently downgrade. See [the normative policy and companion roadmap](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).
