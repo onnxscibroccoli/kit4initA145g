@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
-  "updated_at": "2026-12-19T03:28:11Z",
+  "updated_at": "2026-12-19T03:47:00Z",
   "active_gate": "2B",
   "gates": {
     "3": {
@@ -48,14 +48,18 @@
         "Implemented initial isolated JNI PTY prototype in preserved local untracked runtime files: disu/runtime/DisuPty.java, DisuPtySmoke.java, and disu_pty_jni.c. Native library compiled cleanly with clang 21.1.8 for aarch64 Android API 35 using -Wall -Wextra -Werror; D8 produced classes.dex.",
         "ELF validation: libdisu_pty.so is ELF64 AArch64 ET_DYN; all seven JNI exports are present. SHA-256 46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080. Staged under /data/local/tmp/disu/lib/; staged SHA matches build output.",
         "Smoke DEX SHA-256 1f464d826455c952dfd5b6f98293779966e031531932ad8fdefa7544186f81b0 staged under /data/local/tmp/disu/pty-smoke/. The separate app_process launch attempts returned exit 0 but produced no Java main output or evidence of JNI method execution; PTY runtime smoke is therefore NOT PASSED.",
-        "Direct invocation through the legacy dirtyinit relay failed before app_process launch with 'dexec: setexeccon write failed: Invalid argument' (exit 1); no relay binary or frozen infrastructure was modified."
+        "Direct invocation through the legacy dirtyinit relay failed before app_process launch with 'dexec: setexeccon write failed: Invalid argument' (exit 1); no relay binary or frozen infrastructure was modified.",
+        "Isolated smoke entrypoint instrumented with durable fsync-backed marker and System.err markers around main entry and DisuPty class initialization; instrumented DEX rebuilt successfully. DEX SHA-256 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9; staged smoke JAR SHA-256 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4.",
+        "Read-only /proc inspection reconciled PID 4977 exact app_process command line and CLASSPATH=/data/data/com.termux/files/home/.disu-broker-build/disu-broker.jar; PID remained PPID 1, UID/GID 0, u:r:toolbox:s0. No restart or signal was sent.",
+        "Instrumented DEX strings contain MAIN_ENTER, JNI_LOAD_OK, and PTY_SMOKE_PASS. Launch using app_process /system/bin plus explicit smoke JAR CLASSPATH returned RC 0 but created no marker and emitted no stderr; JNI loading and PTY runtime remain unverified.",
+        "Final disu-ctl status invocation through relay terminated as Killed and was not retried; no policy change was made. This attempt is not counted as a successful status smoke."
       ],
-      "remaining": "Resolve isolated app_process DEX classpath/entrypoint invocation so DisuPtySmoke demonstrably executes and loads the staged JNI library; capture stdout/stderr and process context. Then verify PTY allocation/read/write/window-size/child wait in isolation. Before broker integration, review native fork-from-multithreaded-ART safety and post-fork async-signal-safe operations; add deterministic child setup error reporting. Only then integrate PTY data pump, WIN_RESIZE and child process-group lifecycle into DisuBroker.java. SIGINT and abrupt EOF pipe tests have passed and default-deny is restored.",
+      "remaining": "Resolve why app_process exits 0 without entering the instrumented smoke main even with broker-shaped command line and staged DEX/JAR. Prove durable MAIN_ENTER and JNI_LOAD_OK before PTY allocation. Review child post-fork safety and add deterministic error reporting before integration. Do not restart PID 4977 or close Gate 2B until isolated PTY validation passes.",
       "blockers": [
         {
           "area": "PTY isolated app_process smoke",
           "status": "BLOCKED",
-          "evidence": "app_process invocation with -cp DEX jar exited 0 but emitted no smoke output; no proof main class or JNI library executed. Direct dirtyinit relay attempt failed setexeccon Invalid argument (exit 1)."
+          "evidence": "Instrumented smoke DEX/JAR is staged and contains durable markers, but app_process returns RC 0 without creating result.txt or emitting stderr; class main entry and JNI load remain unproven. Broker's exact command line and production CLASSPATH were read from /proc/4977."
         },
         {
           "area": "JNI post-fork safety",
@@ -66,5 +70,5 @@
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
-  "regressions": "NONE observed; allow_all_cli=false; grants=0; production broker PID 4977 remains live; frozen infrastructure untouched. Local uncommitted user changes preserved."
+  "regressions": "No production broker restart or kill; no frozen infrastructure modified. Final disu-ctl status relay attempt was terminated as Killed and not retried; final policy readback is not claimed. Prior ledger baseline records allow_all_cli=false and grants=0."
 }
