@@ -205,7 +205,7 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 
 ## Current default-on behavior — 2026-12-18
 
-Run `~/init` from Termux only after the manual DirtyInit relay is live. It verifies the relay identity, checks/recoveries the unmounted scratch image from the manifest-verified SD LKG when needed, verifies the three OverlayFS targets, activates the approved hosts file by default, starts the complete existing DNS stack, tests blocked and upstream DNS answers, and writes a frozen, verified single-LKG backup. Use `~/init --disable-hosts` to remove the active hosts bind and restore/verify the stock hosts file. Do not run `e2fsck` against the mounted source image.
+Run `~/init` from Termux only after the manual DirtyInit relay is live. It verifies the relay identity, checks/recoveries the unmounted scratch image from the manifest-verified SD LKG when needed, verifies the three OverlayFS targets, activates the approved hosts file as a mandatory default, starts the complete existing DNS stack, and tests blocked and upstream DNS answers. It then attempts a frozen, verified single-LKG backup. If freezing `/dev/.overlay` fails, the bootstrap reports the backup as deferred, retains the previous LKG, and still completes the already-verified filtering startup; it never copies a live mounted image. There is no `--disable-hosts` option. Do not run `e2fsck` against the mounted source image.
 
 Recovery regression tests: `scripts/test-overlay-image-recover`. The helper uses isolated temporary ext4 fixtures and covers missing/corrupt recovery, mounted-image refusal, and invalid-manifest failure.
 
