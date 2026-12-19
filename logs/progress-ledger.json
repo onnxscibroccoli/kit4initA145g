@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T04:46:00Z",
+  "updated_at": "2026-12-19T05:03:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -13,9 +13,20 @@
         "PTY terminal size defaults to 24x80 when TIOCGWINSZ reports zero.",
         "PTY client enters raw termios mode and restores saved termios on exit.",
         "SIGWINCH is captured via sigaction and encoded as WIN_RESIZE 0x06; broker validates dimensions 1..500.",
-        "Child environment uses a bounded PATH/HOME/TERM/LANG/TMPDIR allowlist for PTY execution."
+        "Child environment uses a bounded PATH/HOME/TERM/LANG/TMPDIR allowlist for PTY execution.",
+        "2026-12-19T05:03Z — Rebuilt the current local disu_shim.c as an isolated Termux binary with clang -O2 -Wall -Wextra -Werror -std=c11; build exit 0. A temporary UID 10347 grant (TTL 60 seconds) was created for the authorized caller and revoked after the tests.",
+        "2026-12-19T05:03Z — Executed -l, -p, -m, -mm, -M, and -u 65534 against the live broker. Every request reached broker policy/dispatch and returned EXEC_ACK errno=95 (EOPNOTSUPP), shim exit 125, exact stderr `su: authorization/spawn denied: Operation not supported on transport endpoint (errno=95)`; stdout was empty. This confirms these are broker implementation gaps, not merely CLI parser/build failures.",
+        "2026-12-19T05:03Z — Read-only source inspection of DisuBroker.java confirms explicit fail-closed branches: login argv[0] semantics EOPNOTSUPP; preserve-env is authorized only for admin/root but then EOPNOTSUPP because environment is not transported; mount namespace EOPNOTSUPP; non-root target UID EOPNOTSUPP in both pipe and PTY paths. parseExec rejects trailing bytes, so caller environment cannot be appended without a compatible protocol-v1 payload extension.",
+        "2026-12-19T05:03Z — Temporary UID 10347 grant was revoked successfully. Post-revoke `disu-ctl status` exit 0 reports `allow_all_cli=false;grants=0`; `disu-ctl list` exit 0 reports `no grants`; ungranted `su -c id` returned exit 126 with exact stderr `su: authorization/spawn denied: Permission denied (errno=13)`. Privileged relay readback confirms broker PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.",
+        "2026-12-19T05:03Z — No broker restart, policy relaxation, protocol-header edit, or frozen-infrastructure change was performed. Device checkout remains at 33c28078628080c9114e9d0a9570ee2bb6289b83 with pre-existing user modifications preserved; remote branch HEAD at start was ebe7cbafc5413ff39e57fdc401dea6055536b4b5."
       ],
-      "remaining": "Complete and verify login-shell (-l), authorized caller environment preservation (-p/-m), mount namespace (-mm), and target UID (-u) semantics. Preserve protocol v1; do not claim parser acceptance as broker support."
+      "remaining": "Implement broker-side login argv[0] semantics for both PTY and pipe transports; add a bounded, broker-filtered caller-environment payload while preserving protocol-v1 opcodes and compatibility; implement mount-namespace isolation in the pre-exec child path; implement non-root UID/GID transition for both PTY and pipe transports. Current broker explicitly returns EOPNOTSUPP (95) for all four feature groups. Do not mark Gate 3 PASSED until each behavior is implemented and tested with temporary grants, then revoked.",
+      "blockers": [
+        "Login-shell flag is parsed by the shim but rejected by DisuBroker.java with EOPNOTSUPP (95); Java ProcessBuilder does not expose an argv[0] override for the pipe path.",
+        "Preserve-environment flags are parsed but the current 20-byte-plus-argv EXEC_REQ carries no environment entries and parseExec rejects trailing bytes; broker returns EOPNOTSUPP (95) even for authorized admin/root peers.",
+        "Mount-namespace flag is rejected with EOPNOTSUPP (95); current JNI PTY child API has no unshare(CLONE_NEWNS) option and pipe path uses ProcessBuilder.",
+        "Non-root target UID is rejected with EOPNOTSUPP (95) for both pipe and PTY paths; native PTY child setup has no setgroups/setgid/setuid contract."
+      ]
     },
     "4": {
       "status": "PENDING",
