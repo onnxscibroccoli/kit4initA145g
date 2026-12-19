@@ -6,7 +6,7 @@
 #define DISU_MAGIC 0x44495355u
 #define DISU_VERSION 1u
 #define DISU_HEADER_SIZE 12u
-#define DISU_MAX_PAYLOAD (1024u * 1024u)
+#define DISU_MAX_PAYLOAD 65536u
 
 enum disu_msg_type {
     DISU_EXEC_REQ = 0x01,

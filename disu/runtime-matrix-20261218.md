@@ -132,3 +132,38 @@ The temporary `probe-default`, `probe-pie`, `probe-static`, and `probe.jar` file
 The custom-ELF tests eliminate linker-flag changes as a responsible fix. The next alternative to test is a system-entrypoint runtime (for example `/system/bin/app_process`) loading DEX code from a staged JAR/APK, with Android's `LocalSocket`/native `Os` APIs used to bind the filesystem socket and enforce peer credentials. This is only a design candidate: the brief app_process smoke test did not produce proof that the Java main class ran, so it is not claimed as a working broker. A proper implementation must prove class loading, UID/context, socket bind, `SO_PEERCRED`, persistent lifecycle, and end-to-end frames before any phase is marked passed.
 
 No blind retry loop, SELinux policy weakening, PATH integration, or production authorization was performed.
+
+---
+
+## 2026-12-19 continuation verification — isolated non-production broker
+
+The on-device checkout was fast-forwarded to remote branch HEAD c0e7df6ac2ca5fd6836d55526801c08928c361e4. Prior local edits and backup files were preserved in Git stash "DISU local continuation snapshot 2026-12-19 before remote reconciliation"; only the protocol payload cap, Manager frame cap, and focused test additions were reapplied.
+
+### Build evidence
+
+- DisuBroker.java, DisuPty.java, DisuPtySmoke.java, and DisuPtyStress.java compile with Java 8 source/target and -Xlint:all -Werror.
+- D8 build succeeds for API 35.
+- JNI library builds for AArch64 with -Wall -Wextra -Werror; readelf confirms ET_DYN and all seven JNI exports.
+- JNI source build required an explicit -include stddef.h on the Termux toolchain. The native CI workflow now applies the same explicit include.
+- C su, disu-ctl, and native broker clients compile with -Wall -Wextra -Werror.
+- Current local validation artifacts: DEX JAR SHA-256 43c0a90fd7ce46e7bc9f752f149445b78556f80b266074440b6ad0e077af2733; JNI .so SHA-256 ef7cce7aae904492c02db0a455655a25d6f8add8c56a1f01836e7bae8f899d02.
+
+### Isolated JNI/PTY qualification
+
+- Fresh DEX/JNI artifacts were staged only to the existing isolated smoke paths; production broker process was not restarted or modified by this test.
+- DisuPtySmoke passed against the fresh artifacts: JNI load, PTY allocation, initial 24x80 size, bidirectional stream, resize to 42x123, child wait/reap, and deterministic execve errno=2 error pipe.
+- DisuPtyStress passed with 4 concurrent ART worker threads x 10 PTY children (40 children), while a separate thread exercised concurrent ART allocation/GC pressure.
+- A separately compiled test broker used /data/local/tmp/disu-test and a distinct socket. It was launched and verified without touching the production socket or production PID.
+- Test broker pipe regression passed: root identity, separated stdout/stderr, exact exit 23, stdin round-trip, -p and -mm fail closed with EOPNOTSUPP (95), grant revoke, and default-deny restoration.
+- Integrated broker PTY regression passed through the real C shim in a pseudo-terminal: initial 24x80, interactive input/output, resize to 42x123, and exact exit status 0.
+- Integrated PTY SIGINT test passed: shell trap observed SIGINT and client exited 130.
+- Abrupt PTY client death triggered broker SIGTERM cleanup with a 3000ms grace and recorded child exit 143/signal 15. The test grant was revoked; test broker policy returned grants=0, allow_all_cli=false.
+
+### Scope and residual gates
+
+- All live PTY integration tests above ran against the isolated test broker at /data/local/tmp/disu-test/su.sock, not the production broker.
+- Production broker and frozen infrastructure were not changed during this continuation. Do not infer production PTY availability from the isolated broker test.
+- Companion APK remains not installed/configured on-device. Manager build, install, live SO_PEERCRED identity registration, and app RPC checks remain pending.
+- Module import/enable/disable/remove backend remains unimplemented; do not claim module loading support.
+- Gate 3 compatibility semantics (login-shell argv0, caller environment allowlist, mount namespace isolation, non-root UID/group transition) remain pending and fail closed.
+- CI must be rerun after this commit; older artifact checksums are not bound to the new source revision.

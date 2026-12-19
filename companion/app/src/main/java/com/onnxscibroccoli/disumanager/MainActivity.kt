@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     private lateinit var targetUid: EditText
 
     private val socketPath = "/data/local/tmp/disu/su.sock"
-    private val maxFrameBytes = 1024 * 1024
+    private val maxFrameBytes = 65536
     private val maxModuleZipBytes = 32 * 1024 * 1024
     private val maxExpandedModuleBytes = 128L * 1024 * 1024
     private val reposSha256 =

@@ -100,7 +100,8 @@ jobs:
             -d dist/classes \
             disu/runtime/DisuBroker.java \
             disu/runtime/DisuPty.java \
-            disu/runtime/DisuPtySmoke.java
+            disu/runtime/DisuPtySmoke.java \
+            disu/runtime/DisuPtyStress.java
           mapfile -t CLASSES < <(find dist/classes -type f -name '*.class' | sort)
           if [ ${#CLASSES[@]} -eq 0 ]; then echo "no DEX classes" >&2; exit 1; fi
           D8="$ANDROID_HOME/build-tools/35.0.0/d8"
@@ -111,7 +112,7 @@ jobs:
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CC="$TOOLCHAIN/aarch64-linux-android35-clang"
           READELF="$TOOLCHAIN/llvm-readelf"
-          "$CC" -shared -fPIC -O2 -Wall -Wextra -Werror \
+          "$CC" -include stddef.h -shared -fPIC -O2 -Wall -Wextra -Werror \
             -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
             -o dist/bin/libdisu_pty.so disu/runtime/disu_pty_jni.c
           "$READELF" -h -l -d dist/bin/libdisu_pty.so > dist/elf/libdisu_pty.readelf.txt
