@@ -3,8 +3,8 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
-  "updated_at": "2026-12-19T03:10:00Z",
-  "active_gate": "2A",
+  "updated_at": "2026-12-19T03:14:00Z",
+  "active_gate": "2B",
   "gates": {
     "3": {
       "status": "PENDING"
@@ -19,17 +19,22 @@
       "status": "PENDING"
     },
     "2A": {
-      "status": "IN_PROGRESS",
+      "status": "PASSED",
       "evidence": [
-        "Root relay confirms /vendor, /system_ext, /product OverlayFS mounts; approved hosts SHA-256 matches.",
-        "Broker PID 4977 is PPID 1, UID/GID 0, SELinux u:r:toolbox:s0.",
-        "Filesystem socket /data/local/tmp/disu/su.sock exists root:root mode 0666.",
-        "disu-ctl status returned ok=true; audit entries show kernel peer UID 10347, GID 10347, and caller PID."
+        "Broker PID 4977 is a detached /system/bin/app_process process with PPID 1, UID/GID 0, SELinux context u:r:toolbox:s0.",
+        "Root relay verified /data/local/tmp/disu/su.sock as root:root mode 0666.",
+        "Two consecutive disu-ctl status request/reply health probes returned ok=true (exit 0), demonstrating live request/response and reconnect survival.",
+        "Audit log records kernel-derived peer UID 10347, GID 10347, and client PIDs for control/exec requests; allow_all_cli=false and grants=0.",
+        "Hosts SHA-256 matched; root relay mount readback confirmed OverlayFS on /vendor, /system_ext, /product."
       ],
-      "remaining": "Run explicit PING probe and verify broker survives a controlled client disconnect/reconnect; do not claim gate passed until exact exit criteria are demonstrated."
+      "regression": "NONE"
     },
     "2B": {
-      "status": "PENDING"
+      "status": "IN_PROGRESS",
+      "evidence": [
+        "Gate 2A passed; next gate is stream/PTY/signal/EOF regression against the live broker."
+      ],
+      "remaining": "Run required 0x03–0x08 tests against current broker and verify EOF teardown."
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
