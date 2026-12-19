@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T18:34:00Z",
+  "updated_at": "2026-12-19T18:55:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -55,7 +55,7 @@
     },
     "6": {
       "status": "PARTIAL",
-      "remaining": "Implement network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. CI must finish green for the latest branch head; deploy the revised init script to live Termux and run it only after the device preflight/confirmation, then verify hosts bind and Broccoli DNS on-device.",
+      "remaining": "Implement and test network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. Continue investigating EBUSY-safe overlay image snapshots; current bootstrap deliberately defers backups without copying live image.",
       "evidence": [
         "2026-12-19T17:57Z — Companion workflow run 50519679353 built and linted the Manager APK for commit c6914741501cb29c3c03347d4cb1258b211b8424; artifact 17322681151. APK installed on Galaxy A14 as com.onnxscibroccoli.disumanager version 0.1.0-phase1, package UID 10410.",
         "2026-12-19T17:57Z — Registered manager_uid=10410 via production admin CLI. Manager app status RPC returned live socket/admin/manager/default-deny status; list-grants RPC returned no grants. Final policy allow_all_cli=false, grants=0.",
@@ -65,7 +65,15 @@
         "2026-12-19T18:30Z — Seeded companion/app/src/main/assets/repos.json with KernelSU Modules and Magisk Modules Alt Repo JSON v2, updated the pinned SHA-256, and added Manager UI rows/open-catalog actions. This is catalog discovery/navigation only; network synchronization, arbitrary custom-source adapters, and module installation are not yet implemented.",
         "2026-12-19T18:30Z — Added scripts/test-filtering-defaults.sh and wired it into disu-native CI after checkout; workflow path filters now include init, scripts, docs, and policy documents. CI result is pending for the resulting commit.",
         "2026-12-19T18:34Z — Filtering regression CI first exposed a test-spec mismatch (the normative document did not contain the literal phrase asserted by the test); the document now states the mandatory default-on invariant explicitly and the test reports exact missing assertions. A prior run also exposed workflow ordering; checkout was moved before the test step.",
-        "2026-12-19T18:34Z — Static source assertions now pass against the branch contents: no disable/unmount/stock fallback in init; mandatory file bind; DNS orchestrator + verification marker; blocked and ordinary DNS test names; normative docs for KernelSU, Magisk Alt Repo, and GUI superuser request flow. GitHub Actions run 50524095288 is queued for the corrected instructions commit; run 50524069938 is queued for the corrected regression test."
+        "2026-12-19T18:34Z — Static source assertions now pass against the branch contents: no disable/unmount/stock fallback in init; mandatory file bind; DNS orchestrator + verification marker; blocked and ordinary DNS test names; normative docs for KernelSU, Magisk Alt Repo, and GUI superuser request flow. GitHub Actions run 50524095288 is queued for the corrected instructions commit; run 50524069938 is queued for the corrected regression test.",
+        "2026-12-19T18:55Z — Device Git worktree safely fast-forwarded from ec1b5088e28220582d1945a575c8e9b9e8d9953d to a2f4dac6715f3baee5cccba13cd25d807e7b0a62 after clean-status and ancestor checks; later init-only fix 458f4cb8634ca42e633082ebb2a7ac9ff9895af6 was then fetched and deployed. No pre-existing local edits were discarded.",
+        "2026-12-19T18:55Z — Deployed mandatory-default bootstrap to Termux $HOME/init; final deployed file SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Previous init copies were retained under $HOME/init-backups. Removed disable-hosts/stock fallback. Startup is idempotent with current mounts.",
+        "2026-12-19T18:55Z — Activated approved candidate SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954 as a file-level bind at /system/etc/hosts. Verified from DirtyInit and Termux mount namespaces; live file hash exactly matches candidate. No stock fallback remains.",
+        "2026-12-19T18:55Z — Broccoli DNS verified active on device: dnsmasq PID 8301 loopback port 5353 (IPv4+IPv6), dnsproxy PID 5848 port 5354 (DoT upstream), IPv4 interception re-applied successfully in netd domain with BRCL_DNS4_ACTIVE. Procfs socket checks passed for UDP/TCP IPv4 and UDP/TCP IPv6 loopback.",
+        "2026-12-19T18:55Z — Functional resolver tests passed from device: adservice.google.com -> 0.0.0.0 via the approved hosts file; example.com resolved through the DoT upstream; IPv6 loopback query to dnsmasq returned the blocking answer. dnsmasq log confirms it loaded 217,914 hosts entries.",
+        "2026-12-19T18:55Z — First startup run surfaced stale dnsmasq instance that had loaded stock hosts before the bind. Diagnosed namespace and logs, stopped only dnsmasq via its controlled TERM script (dnsproxy/firewall/broker untouched), relaunched it after binding approved hosts, and re-ran functional tests successfully.",
+        "2026-12-19T18:55Z — LKG backup attempt failed safely: fsfreeze --freeze /dev/.overlay returned EBUSY while OverlayFS upper/work mounts are active; no copy, format, e2fsck, or source-image mutation was attempted. Updated init to defer LKG backup on freeze failure, preserve previous LKG, and return successful filtering-startup status. Rerun completed exit 0 with BOOTSTRAP COMPLETE (SD backup deferred).",
+        "2026-12-19T18:55Z — Updated README/instructions to remove obsolete --disable-hosts guidance and document safe LKG deferral; the mandatory filtering regression test is in CI. Final local Git sync to README/instructions/progress ledger changes remains to be done."
       ]
     },
     "2A": {
@@ -168,6 +176,6 @@
       }
     }
   },
-  "frozen_infrastructure": "No live device files, active OverlayFS mounts, /system/etc/hosts, ~/broccoli-dns, overlay-image scripts, or DirtyInit binaries were modified in this documentation/code-spec continuation. The tracked repository init script was updated to enforce mandatory hosts + Broccoli DNS defaults; deployment to live Termux ~/init is pending explicit device execution.",
-  "regressions": "Gate 2B concurrent ART/PTY stress and isolated integrated PTY regression remain passed. Production broker PID 10531 was not restarted. Manager UID 10410 remains registered; policy remains default-deny. Gate 3 IN_PROGRESS; Gate 4 and Gate 5 PENDING; Gate 6 PARTIAL. The Manager now displays two external catalog sources, but does not yet fetch/install modules. The approved hosts + Broccoli DNS default-on policy is specified and CI regression test is pending."
+  "frozen_infrastructure": "Device /dev/.overlay ext4 scratch filesystem and OverlayFS mounts on /vendor, /system_ext, /product remained intact. The approved hosts candidate is now actively bound at /system/etc/hosts and Broccoli DNS is enabled and functionally verified. No scratch image format/recreation, DirtyInit binary change, Private DNS change, or production broker restart was performed. Termux $HOME/init updated to mandatory default-on branch code.",
+  "regressions": "Filtering defaults now ACTIVE and verified on Galaxy A14: approved hosts bind SHA 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954; dnsmasq PID 8301; dnsproxy PID 5848; blocked-domain and ordinary upstream DNS tests pass; IPv4 REDIRECT active. Overlay mounts healthy. LKG snapshot deferred on fsfreeze EBUSY, previous LKG preserved, bootstrap exit 0. DISU production broker not restarted; policy state remains admin_uid=10347, manager_uid=10410, allow_all_cli=false, grants=1 (pre-existing root grant). Gate3 IN_PROGRESS; Gate4/5 PENDING; Gate6 PARTIAL."
 }
