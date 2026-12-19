@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T18:30:00Z",
+  "updated_at": "2026-12-19T18:34:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -55,7 +55,7 @@
     },
     "6": {
       "status": "PARTIAL",
-      "remaining": "Implement network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests.",
+      "remaining": "Implement network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. CI must finish green for the latest branch head; deploy the revised init script to live Termux and run it only after the device preflight/confirmation, then verify hosts bind and Broccoli DNS on-device.",
       "evidence": [
         "2026-12-19T17:57Z — Companion workflow run 50519679353 built and linted the Manager APK for commit c6914741501cb29c3c03347d4cb1258b211b8424; artifact 17322681151. APK installed on Galaxy A14 as com.onnxscibroccoli.disumanager version 0.1.0-phase1, package UID 10410.",
         "2026-12-19T17:57Z — Registered manager_uid=10410 via production admin CLI. Manager app status RPC returned live socket/admin/manager/default-deny status; list-grants RPC returned no grants. Final policy allow_all_cli=false, grants=0.",
@@ -63,7 +63,9 @@
         "2026-12-19T18:30Z — Added normative docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md specifying mandatory ad-blocking hosts + Broccoli DNS defaults, regression-prevention requirements, external Magisk/KernelSU catalogs, safe acquisition, module lifecycle gates, and GUI-mediated SO_PEERCRED superuser approvals.",
         "2026-12-19T18:30Z — Removed the normal --disable-hosts path from repository init: startup now always verifies the approved candidate SHA-256, ensures the file-level bind is active, verifies the live hash, and always starts/verifies Broccoli DNS. This is a repository script change; it has not yet been applied to the live Termux ~/init.",
         "2026-12-19T18:30Z — Seeded companion/app/src/main/assets/repos.json with KernelSU Modules and Magisk Modules Alt Repo JSON v2, updated the pinned SHA-256, and added Manager UI rows/open-catalog actions. This is catalog discovery/navigation only; network synchronization, arbitrary custom-source adapters, and module installation are not yet implemented.",
-        "2026-12-19T18:30Z — Added scripts/test-filtering-defaults.sh and wired it into disu-native CI after checkout; workflow path filters now include init, scripts, docs, and policy documents. CI result is pending for the resulting commit."
+        "2026-12-19T18:30Z — Added scripts/test-filtering-defaults.sh and wired it into disu-native CI after checkout; workflow path filters now include init, scripts, docs, and policy documents. CI result is pending for the resulting commit.",
+        "2026-12-19T18:34Z — Filtering regression CI first exposed a test-spec mismatch (the normative document did not contain the literal phrase asserted by the test); the document now states the mandatory default-on invariant explicitly and the test reports exact missing assertions. A prior run also exposed workflow ordering; checkout was moved before the test step.",
+        "2026-12-19T18:34Z — Static source assertions now pass against the branch contents: no disable/unmount/stock fallback in init; mandatory file bind; DNS orchestrator + verification marker; blocked and ordinary DNS test names; normative docs for KernelSU, Magisk Alt Repo, and GUI superuser request flow. GitHub Actions run 50524095288 is queued for the corrected instructions commit; run 50524069938 is queued for the corrected regression test."
       ]
     },
     "2A": {
