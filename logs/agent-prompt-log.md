@@ -19,3 +19,17 @@
 - Gate decision: Gate 2A is NOT marked PASSED. The resident broker, UID/context, socket, and peer-credential-bearing requests are observed, but the explicit required PING smoke test has not yet been demonstrated in this run. Continue Gate 2A with an explicit PING/health probe and reconnect-survival check; do not advance to Gate 2B before this evidence exists.
 - Regressions: NONE observed. Existing uncommitted `MainActivity.kt`, `disu/README.md`, `disu/disu_proto.h`, `disu/disu_shim.c`, `disu/runtime-matrix-20261218.md`, and `disu/runtime/` were left untouched.
 - Next action: inspect the implemented control RPC contract and add/run a protocol-correct PING health probe without modifying frozen infrastructure; then verify broker PID/socket remain live after client disconnect.
+
+## Gate 2A closure — 2026-12-19T03:14:00Z
+
+- Starting git HEAD: `7cd10bc455ab42b4cbdacc9aa3bd9b4b67247bdd`
+- Ending git HEAD before this append commit: `fcfbc27e69a278993557809e14a5ed417e3e14b3`
+- Active Gate: Gate 2A -> PASSED; Gate 2B -> IN_PROGRESS.
+- Additional verification:
+  - Root relay mount view showed active rw OverlayFS mounts for all three frozen targets.
+  - `/proc/4977/status`: PPID 1; all UID/GID fields 0. `/proc/4977/attr/current`: `u:r:toolbox:s0`.
+  - Two consecutive `disu-ctl status` calls each returned `{"ok":true,"errno":0,...}`, exit codes 0 and 0. PID file remained 4977 and socket remained present after both requests.
+  - Audit records from earlier control and execution requests contain kernel-derived UID 10347, GID 10347 and client PIDs. Policy readback remains `allow_all_cli=false`, `grants=0`.
+- Gate decision: Gate 2A PASSED on detached process survival, UID/context, socket availability, and repeated request/reply health checks with peer-credential evidence. No explicit wire opcode named PING exists in the current control client; `status` is the implemented liveness RPC used for the equivalent health check.
+- Regressions: NONE observed. No source files or frozen infrastructure modified.
+- Next action: Gate 2B stream/PTY/signal/EOF tests against the live broker; retain default-deny and avoid unsupported feature claims.
