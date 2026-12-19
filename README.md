@@ -12,11 +12,11 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script provides a Termux entrypoint to reactivate the existing OverlayFS after reboot.
 
-See **[agent.md](agent.md)** for the hosts-file updater specification, candidate source list, safety policy, and staged approval workflow. No blocklist has been installed by that specification.
+See **[agent.md](agent.md)** for the approved hosts-file source set and updater workflow. The approved ad-blocking hosts file and Broccoli DNS are mandatory default-on services; stock hosts is not the normal state.
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- Approved file-level bind-mount for `/system/etc/hosts` (default-on in manual `~/init`; `--disable-hosts` opt-out)
+- Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
 - 2026-12-18 scratch-image recovery, loop-device fix, and verified periodic external-SD backups
@@ -259,3 +259,8 @@ This section supersedes earlier pre-activation status notes above.
 - DISU work remains isolated and untouched by this overlay/hosts/DNS change.
 
 Run `bash -n ~/init` and `~/init` from Termux after the manual relay is live. A successful run prints `BROCCOLI_DNS_START_VERIFIED`, DNS query-test results, and a verified LKG snapshot status.
+
+
+## Mandatory filtering and companion manager policy
+
+The normative policy is [docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md). It requires the approved ad-blocking hosts file and Broccoli DNS to remain enabled by default, forbids silent stock-hosts fallback, and defines regression gates. It also specifies external Magisk/KernelSU repository support, safe module acquisition, and GUI-mediated DISU superuser requests. Older historical snapshots are not current operating policy.
