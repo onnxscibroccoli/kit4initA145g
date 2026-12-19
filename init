@@ -5,6 +5,7 @@ DIRTYINIT="$HOME/dirtyinit"
 DNS_START="${BROCCOLI_DNS_START:-$HOME/broccoli-dns/start.sh}"
 HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
 HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
+STOCK_HOSTS_SHA=425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4
 OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
 BACKUP_DIR="${BROCCOLI_BACKUP_DIR:-/storage/3639-6563/overlay-backups}"
 LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
@@ -81,7 +82,17 @@ fi
 
 # Hosts are default-on. The only opt-out is --disable-hosts.
 if [ "$DISABLE_HOSTS" -eq 1 ]; then
-  status_class skipped "hosts activation explicitly disabled"
+  MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts opt-out"
+  if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+    "$DIRTYINIT" umount /system/etc/hosts || fail "cannot unmount approved hosts bind"
+    MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot verify hosts opt-out mount state"
+    if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+      fail "hosts bind remains active after --disable-hosts"
+    fi
+  fi
+  LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
+  [ "$LIVE_HOSTS_HASH" = "$STOCK_HOSTS_SHA" ] || fail "stock hosts hash mismatch after opt-out (got $LIVE_HOSTS_HASH)"
+  status_class skipped "hosts blocking disabled; stock hosts restored"
 else
   CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
   [ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"

@@ -169,7 +169,7 @@ Before editing, `~/init` was copied to `~/init.back.20261218`.
 Both files initially matched SHA-256
 `135924c8e3782f339a7834526b44678b2a34d54baa81e209ffff89b34ff239e2`.
 The new init is default-on for the approved hosts file and the complete DNS
-stack. The only hosts opt-out is `--disable-hosts`. It requires the manual
+stack. The only hosts opt-out is `--disable-hosts`; it unmounts an active hosts bind and verifies the stock hosts hash. It requires the manual
 relay identity `uid=0(root)`, `context=u:r:init:s0`; no privileged boot
 hook or automatic exploit path was introduced.
 
@@ -208,7 +208,7 @@ and verifies the installed manifest and filesystem. The prior dated recovery
 image remains intact. A manual backup run returned exit 0 with checkpoint
 SHA-256 `65dc671d6e2d4525cda058e332dc5e7e48f2063a2e53018c1efc587590236d1f`.
 The final successful default-on init refreshed the LKG; its verified SHA-256
-is `d3843905dc86aee5001cf25d2867d52b3ac0ddea81b682ecac32932ccf23be11`.
+was `d3843905dc86aee5001cf25d2867d52b3ac0ddea81b682ecac32932ccf23be11` before the hosts opt-out/re-enable regression test. The final post-test LKG SHA-256 is `2702955bc79ca282daefec2b60ac9d3f25ab81f71d018b708abb86a22c1035b0`.
 
 ### Explicit remaining boundary
 

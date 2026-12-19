@@ -250,7 +250,7 @@ This section supersedes earlier pre-activation status notes above.
 - Starting branch/HEAD: `feat/dirtyinit-sud-shim` at `507f01314ff8639cea36887e3b4c5f3cf1e4b622`.
 - Privilege remains manual: the operator starts SamsungRootKit/DirtyInit; `~/init` never launches an exploit, claims Termux:Boot privilege, or installs a privileged boot hook.
 - `~/init.back.20261218` preserves the prior init (SHA-256 `135924c8e3782f339a7834526b44678b2a34d54baa81e209ffff89b34ff239e2`).
-- `~/init` is idempotent and default-on for the approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) and the complete existing DNS stack. `--disable-hosts` is the only hosts opt-out.
+- `~/init` is idempotent and default-on for the approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) and the complete existing DNS stack. `--disable-hosts` is the only hosts opt-out; it removes an active hosts bind and verifies the stock hosts file.
 - OverlayFS remains limited to `/vendor`, `/system_ext`, and `/product`; no full `/system` overlay is attempted.
 - The DNS stack uses dnsmasq on `127.0.0.1:5353` and `[::1]:5353`, dnsproxy on `127.0.0.1:5354`, DNS-over-TLS to `tls://dns.google:853`, and the existing idempotent IPv4 UDP/TCP REDIRECT chain. No plaintext fallback or external IPv6 interception is claimed.
 - Recovery helper `scripts/overlay-image-recover` checks mount state before filesystem checks, refuses attached-but-unmounted loop images, preserves corrupt images, and restores only from a manifest-verified, offline-`e2fsck -fn`-clean LKG.
