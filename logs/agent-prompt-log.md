@@ -263,3 +263,18 @@
   - Independently recomputed every SHA256SUMS entry from the ZIP payload; all 11 entries passed. This is the artifact for successful native run `50450161885`.
   - Current remote HEAD is `554c7257f793906cea079c0989da81daf68362a4`; no workflow run is bound to that documentation-only HEAD. Do not describe the 7db90 artifact as current-HEAD output.
 - Gate decision: Gate 3 remains IN_PROGRESS; Gate 4 remains PENDING. Device is reachable again, so isolated broker implementation and acceptance can resume. Production PID 10531 remains untouched. First create a non-production broker/socket and exercise the four semantics there; only after passing tests may a controlled cutover be considered.
+
+## 2026-12-19 continuation — ART stress, isolated PTY broker, and Manager install
+
+- Reconciled the device checkout from 33c2807 to remote branch HEAD c0e7df6 using fast-forward. Before reconciliation, all local modified/untracked files were preserved in Git stash "DISU local continuation snapshot 2026-12-19 before remote reconciliation". Reapplied only the 65,536-byte protocol/Manager cap and focused test/documentation additions; stale local shim changes that reverted checked stdout/stderr writes were not reapplied.
+- Added DisuPtyStress.java and CI compilation. On-device javac/D8/JNI builds passed; the JNI library was built with -include stddef.h, -Wall, -Wextra, -Werror and all seven exports were confirmed.
+- Fresh isolated smoke passed: JNI_LOAD_OK, PTY_ALLOC_PASS, PTY_READ_WRITE_PASS, TIOCSWINSZ 24x80 -> 42x123, wait/reap, and execve errno=2 error-pipe path.
+- Concurrent ART stress passed: 4 workers x 10 PTY children (40 total), with concurrent ART allocation churn.
+- A distinct test broker under /data/local/tmp/disu-test passed pipe and integrated PTY tests, including stdout/stderr, stdin, exit 23, unsupported flags EOPNOTSUPP 95, interactive PTY, resize, SIGINT (130), and abrupt disconnect cleanup (SIGTERM grace 3000ms, child exit 143/signal 15). Temporary grant revoked. Test broker PID 30077 was stopped after checking its CLASSPATH identity; isolated directory removed.
+- Production broker read-only status: PID 10531 per existing ledger, allow_all_cli=false, zero grants before app registration. It was not restarted or signaled. Default-deny su -c id returned EACCES 13 / exit 126.
+- Commit c6914741501cb29c3c03347d4cb1258b211b8424 pushed to feat/dirtyinit-sud-shim. Native CI run 50519679396 succeeded. Artifact 17322611836 is bound to c691474; BUILD_COMMIT matched and all 11 SHA256SUMS entries passed.
+- Companion workflow run 50519679353 produced artifact 17322681151, bound to the same commit. APK SHA-256: 5161c61f5530f39c645bf2f5f40564e8c338d5d2b3fa49a23e02c0142e1a0c94.
+- Installed com.onnxscibroccoli.disumanager version 0.1.0-phase1. Package UID 10410. Registered manager UID 10410 through the production admin CLI. App status RPC returned the live broker endpoint and manager UID; list-grants returned no grants.
+- A test UI tap unexpectedly issued two grants for UID 1; both were detected in the audit tail and UID 1 was immediately revoked. Final production status: manager_uid=10410, allow_all_cli=false, grants=0. A subsequent ungranted su -c id remained denied with EACCES 13. No execution was issued while UID 1 was temporarily granted.
+- Gate 2B remains PASSED, with new concurrent ART stress evidence. Gate 3 remains IN_PROGRESS; Gate 4 and Gate 5 remain PENDING. Gate 6 is PARTIAL: Manager installed and RPC configured, but module import/enable/disable/remove is still unimplemented and the UI keeps lifecycle buttons disabled. Do not claim module loading works.
+- No production broker cutover, PATH hook, init hook, OverlayFS/hosts/DNS change, or frozen DirtyInit modification was made.

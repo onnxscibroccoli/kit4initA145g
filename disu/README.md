@@ -211,3 +211,29 @@ The local Termux checkout remains at `33c28078628080c9114e9d0a9570ee2bb6289b83` 
 The current broker source still rejects login-shell argv[0], caller environment transport, mount namespace isolation, and non-root target UID with EOPNOTSUPP (95). Gate 3 is not passed. Pipe execution still uses Java ProcessBuilder; the PTY JNI child path lacks child-side namespace and UID/GID setup. Implement and validate these capabilities against a non-production broker/socket before any production cutover.
 
 A fresh native artifact for commit `7db90bd0b2997eca15108667ad7b12e7eda7e9af` has `BUILD_COMMIT` matching and all 11 SHA256SUMS entries independently verified. The remote branch subsequently advanced to `554c7257f793906cea079c0989da81daf68362a4`; that artifact is not bound to the later documentation-only HEAD.
+
+### 2026-12-19 continuation — concurrency, isolated broker, and Manager deployment
+
+The local checkout was reconciled to remote branch history before this continuation. A full pre-reconciliation working-tree snapshot remains in Git stash; no prior files were discarded. Commit c6914741501cb29c3c03347d4cb1258b211b8424 adds the 65,536-byte protocol/Manager frame cap, a concurrent ART/PTY stress harness, and CI build adjustments.
+
+Device qualification against a distinct non-production broker/socket:
+
+- Fresh JNI and DEX artifacts passed the isolated smoke: JNI load, PTY allocation, 24x80 initial size, bidirectional I/O, 42x123 resize, child wait/reap, and deterministic execve errno=2 reporting.
+- Four concurrent ART worker threads completed 40 PTY child launches while a separate ART allocation/GC churn thread ran.
+- The test broker passed pipe stdio separation, stdin round-trip, exact exit 23, explicit unsupported-option errno 95, and grant/revoke/default-deny.
+- Integrated PTY through the C shim passed interactive I/O, resize, SIGINT (client exit 130), and disconnect SIGTERM/3-second/SIGKILL cleanup. Test broker was stopped and its isolated directory removed after verification.
+- These results do not establish that the production broker has PTY support. The production broker was not restarted or replaced during this continuation.
+
+Production read-only status after Manager registration: broker endpoint remains /data/local/tmp/disu/su.sock; admin_uid=10347; manager_uid=10410; allow_all_cli=false; grants=0. Unprivileged su -c id remains denied with EACCES (13), shim exit 126.
+
+The Manager APK from companion workflow run 50519679353 (commit c6914741501cb29c3c03347d4cb1258b211b8424) was installed. Package com.onnxscibroccoli.disumanager, version 0.1.0-phase1, package UID 10410. That UID was registered through the admin CLI. The app's status and list-grants RPCs returned broker status and no grants; the UI displayed the live response. An unintended test UI action briefly created a grant for UID 1; it was immediately revoked. Final readback confirms zero grants and default-deny. No execution was issued under that transient grant.
+
+CI run 50519679396 passed the native AArch64, UID parser regression, DEX/JNI, Manager APK/lint, checksum, and artifact steps. Artifact 17322611836 is bound to commit c6914741501cb29c3c03347d4cb1258b211b8424; BUILD_COMMIT matched and all 11 SHA256SUMS entries independently verified. The installed companion APK came from companion workflow artifact 17322681151, also bound to the same commit.
+
+Important remaining limits:
+
+- Gate 3 is still IN_PROGRESS: login-shell argv0, filtered caller environment transport, mount namespace isolation, and non-root group/UID transition remain explicitly unsupported (EOPNOTSUPP 95).
+- Gate 4 is still PENDING: no global PATH hook or staged su install was made.
+- Gate 5 is still PENDING: module import/enable/disable/remove backend is not implemented.
+- Gate 6 is PARTIAL/PENDING: the Manager is installed and its control RPC is configured, but module lifecycle controls remain disabled. The bundled repos.json is a verified empty safe-default list; no module can currently be loaded.
+- Production broker PID 10531 remains untouched by this continuation. Do not restart it or enable modules until the module execution model, install validation, and isolated lifecycle tests are implemented.
