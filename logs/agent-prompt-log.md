@@ -33,3 +33,20 @@
 - Gate decision: Gate 2A PASSED on detached process survival, UID/context, socket availability, and repeated request/reply health checks with peer-credential evidence. No explicit wire opcode named PING exists in the current control client; `status` is the implemented liveness RPC used for the equivalent health check.
 - Regressions: NONE observed. No source files or frozen infrastructure modified.
 - Next action: Gate 2B stream/PTY/signal/EOF tests against the live broker; retain default-deny and avoid unsupported feature claims.
+
+## Gate 2B partial transport verification — 2026-12-19T03:18:00Z
+
+- Starting git HEAD: `ccedfc599d222b43c84ec9f871453b454e6d5e3d`
+- Ending git HEAD before this append commit: `06bb6a747fe590128db6f1e40b953b7a3be0c4e3`
+- Active Gate: Gate 2B, IN_PROGRESS.
+- Commands / outcomes:
+  - Authenticated CTL_REQ grant for UID 10347 with TTL 180 -> CTL_RESP 0x0A, `ok=true`, exit 0.
+  - `disu_shim -c 'echo ok'` -> `ok`, exit 0.
+  - `disu_shim -c 'exit 23'` -> exit 23.
+  - `printf 'broccoli-input\\n' | disu_shim -c cat` -> `broccoli-input`, exit 0.
+  - stdout/stderr capture -> STDOUT file exactly `OUT`; STDERR file exactly `ERR`; exit 0.
+  - Authenticated deny/revoke for UID 10347 -> CTL_RESP `ok=true`; subsequent ungranted `disu_shim -c id` -> exit 126 and `Permission denied (errno=13)`.
+  - Broker PID 4977 and toolbox context remained present; status reports grants=0 and allow_all_cli=false.
+- Gate decision: pipe transport, stdin, stdout/stderr separation, exit propagation, and default-deny regression checks pass. Gate 2B remains IN_PROGRESS because current DEX source explicitly returns EOPNOTSUPP (95) for PTY requests; SIGINT and abrupt EOF teardown still need current-build verification. Do not mark Gate 2B passed yet.
+- Regressions: NONE observed; temporary grant revoked; temporary output files removed; protected infrastructure and user-uncommitted DISU source files untouched.
+- Next action: investigate PTY support through an Android system-entrypoint strategy, then run SIGINT and abrupt-disconnect process-group cleanup tests against the active DEX broker.
