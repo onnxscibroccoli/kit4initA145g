@@ -191,7 +191,7 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 - SELinux permissive in init shell
 - Scratch already mounted at `/dev/.overlay`
 
-## Current Reconciliation — 2026-12-18
+## Historical Reconciliation — 2026-12-18 (superseded by the approval and mandatory default-on policy below)
 
 - Scratch image recovered; original hash preserved as `640e08f9ebed8657677e956f0e77711fa898b36900be72d0a48e69094c73547a`.
 - Clean repaired copy installed after offline validation; original retained separately.
