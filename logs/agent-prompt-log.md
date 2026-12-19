@@ -50,3 +50,29 @@
 - Gate decision: pipe transport, stdin, stdout/stderr separation, exit propagation, and default-deny regression checks pass. Gate 2B remains IN_PROGRESS because current DEX source explicitly returns EOPNOTSUPP (95) for PTY requests; SIGINT and abrupt EOF teardown still need current-build verification. Do not mark Gate 2B passed yet.
 - Regressions: NONE observed; temporary grant revoked; temporary output files removed; protected infrastructure and user-uncommitted DISU source files untouched.
 - Next action: investigate PTY support through an Android system-entrypoint strategy, then run SIGINT and abrupt-disconnect process-group cleanup tests against the active DEX broker.
+
+## Gate 2B signal and disconnect verification — 2026-12-19T03:24:01Z
+
+- Starting local git HEAD: `2372d25acb3087b61308cde769ee72fa5fa946fd` (local `origin/feat/dirtyinit-sud-shim` tracking ref is also 2372d25); current GitHub branch HEAD before log update: `58e70dfaeec8e90e394b2dafee9df3e9647350a1`.
+- Ending remote HEAD after ledger update: `ef7cbe8232fbdc034bc71b9bf39fe839e2f2c52c`.
+- Active Gate: Gate 2B, IN_PROGRESS.
+- Preflight: `PREFLIGHT_STATE_OK`; hosts SHA-256 matched `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`; authoritative relay mount readback confirmed OverlayFS on `/vendor`, `/system_ext`, `/product`; broker status `ok=true`, PID 4977, SELinux `u:r:toolbox:s0`.
+- SIGINT test:
+  - Granted UID 10347 for 120 seconds using `disu-ctl grant --uid 10347 --ttl 120` -> `ok=true`, exit 0.
+  - Started `disu_shim -c 'sleep 20'`, sent SIGINT to client shim PID, waited -> client exit 130.
+  - Audit confirms `exec_exit` for the corresponding request: child shell `exit=130 inferred_signal=2`.
+- Abrupt disconnect test:
+  - Started `disu_shim -c 'sleep 45'` (shim PID 20304), then SIGKILLed the client process.
+  - Audit records `exec_disconnect_cleanup` with `SIGTERM grace=3000ms then SIGKILL`, followed by `exec_exit` with exit 143.
+  - Follow-up `ps -A | grep 'sleep 45'` -> `NO_SLEEP_CHILD`.
+- Security restoration:
+  - `disu-ctl deny --uid 10347` -> `ok=true`, exit 0.
+  - Status -> `allow_all_cli=false`, `grants=0`; broker PID 4977 and toolbox context unchanged.
+- PTY research / prerequisites:
+  - Termux clang 21.1.8, target triple `aarch64-unknown-linux-android24`; `ndk-sysroot`, OpenJDK JNI headers installed.
+  - Local preserved runtime tree currently contains only `DisuBroker.java`; no `DisuPty.java` or JNI C implementation exists yet.
+  - Local broker class package is `org.onnxscibroccoli.disu`; native JNI symbols must use the actual class/package, not the proposed `com.onnxscibroccoli` package.
+  - AOSP Bionic source confirms `posix_openpt`, `grantpt`, `ptsname_r`, `unlockpt`, `openpty` and `forkpty`; Bionic implementation opens `/dev/ptmx`, derives slave via `TIOCGPTN`, and unlocks via `TIOCSPTLCK`. PTY native library has NOT yet been built or loaded into app_process.
+- Repository reconciliation blocker: device working tree and stale origin tracking ref are at `2372d25`, while GitHub branch is at `58e70df` (now advanced by this log/ledger update). Device contains uncommitted modifications to MainActivity, README, protocol header, shim, runtime matrix, and untracked `disu/runtime/`. These were preserved; no fetch/merge/reset/rebase/push from the dirty local checkout was attempted.
+- Regressions: NONE observed. Frozen infrastructure untouched. Temporary grant revoked.
+- Next action: reconcile remote branch history with the preserved local dirty tree without overwriting it; then implement and compile an isolated JNI PTY backend matching `org.onnxscibroccoli.disu`, and smoke-load it in a separate `app_process` instance before wiring any code into the live broker.
