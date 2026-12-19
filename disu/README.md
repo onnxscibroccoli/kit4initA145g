@@ -237,3 +237,10 @@ Important remaining limits:
 - Gate 5 is still PENDING: module import/enable/disable/remove backend is not implemented.
 - Gate 6 is PARTIAL/PENDING: the Manager is installed and its control RPC is configured, but module lifecycle controls remain disabled. The bundled repos.json is a verified empty safe-default list; no module can currently be loaded.
 - Production broker PID 10531 remains untouched by this continuation. Do not restart it or enable modules until the module execution model, install validation, and isolated lifecycle tests are implemented.
+
+
+## Companion Manager: repository catalog and superuser requests
+
+The product direction is specified in [the Core Defaults and Companion Module Manager specification](../docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md). The Manager is to support external Magisk and KernelSU module sources (including the KernelSU Modules catalog and Magisk Modules Alt Repo JSON v2), plus user-added HTTPS/GitHub repositories through versioned adapters. It must show source provenance, validate ZIP contents and SHA-256, quarantine downloads, and keep module lifecycle disabled until a tested privileged backend exists.
+
+The Manager must also provide a GUI Superuser Requests queue. DISU derives caller identity from SO_PEERCRED; the app displays package/UID and command context and submits explicit deny/allow-once/bounded-grant decisions through authenticated control RPC. Default-deny remains mandatory; no silent grants or allow-all behavior. Pending-request events and the full approval UI are planned work, not currently implemented. Module opcodes 0x0B/0x0C remain reserved and return EOPNOTSUPP until their backend is independently tested.
