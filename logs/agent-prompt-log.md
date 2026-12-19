@@ -153,3 +153,26 @@
 - Build hashes: `libdisu_pty.so` `75fbfd5738b76a36d1536137c789b2e31936ec0d446ac2d0ad735dfdc772f244`; `disu-broker-pty.jar` `12006c28bc1544d7b235db74b1c8a1ffe4181cac7538f6b5be1b510ab1142716`; `disu_shim` `d359c96fbb6bb04b02d37369ae5fbe9168cecf64ee7e3737224a93791476f3bf`. Rollback broker JAR: `f3cc78bca62586002f6bfd6434d7f665f184da2954107e75c713d5c9ec3828ee`.
 - Updated `.github/workflows/disu-native.yml` to compile the DEX broker and JNI PTY library and include them in SHA256SUMS. `build-disu-manager.yml` already emits APK + BUILD_COMMIT + SHA256SUMS; no Manager UI/install work was performed.
 - Gate decision: Gate 2B PASSED/CLOSED. Gate 3 IN_PROGRESS. Gates 4–6 PENDING. No synthetic ART fork-stress test was run. Frozen infrastructure, `disu_proto.h`, and `MainActivity.kt` were not changed in this run. Existing dirty files were preserved.
+
+## Gate 3 broker-semantics blocker isolation and CI artifact verification — 2026-12-19T05:03:00Z
+
+- Starting remote branch HEAD: `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`. The branch was updated only through GitHub's file API for the two progress logs; no force update or branch reset occurred.
+- Device preflight:
+  - Device checkout: `$HOME/kit4initA145g`, branch `feat/dirtyinit-sud-shim`, local HEAD `33c28078628080c9114e9d0a9570ee2bb6289b83`.
+  - Existing user modifications were preserved: `.github/workflows/disu-native.yml`, `companion/.../MainActivity.kt`, `disu/README.md`, `disu/disu_proto.h`, `disu/disu_shim.c`, `disu/runtime-matrix-20261218.md`, and untracked runtime/backup files. No checkout update, reset, merge, rebase, or commit was performed on-device.
+  - `disu-ctl status` exit 0: `allow_all_cli=false;grants=0;transport=app_process`. Privileged read-only `/proc` inspection confirms broker PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.
+- Gate 3 execution:
+  - Rebuilt the current local shim source to an isolated path `$HOME/.disu-gate3/su` using `clang -O2 -Wall -Wextra -Werror -std=c11`; build exit 0. The repository's existing tracked/untracked binaries and sources were not overwritten.
+  - Created a temporary UID 10347 grant with TTL 60 seconds, then tested `-l`, `-p`, `-m`, `-mm`, `-M`, and `-u 65534` against the live broker.
+  - Every request returned shim exit 125, empty stdout, and exact stderr: `su: authorization/spawn denied: Operation not supported on transport endpoint (errno=95)`. The requests reached the broker; these are not parser/build failures.
+  - Source inspection confirms the explicit broker branches: login argv[0] semantics EOPNOTSUPP; preserve-env (even for authorized admin/root) EOPNOTSUPP because caller environment is not transported; mount namespace EOPNOTSUPP; non-root target UID EOPNOTSUPP in both pipe and PTY execution paths. Existing `parseExec` rejects trailing bytes, so environment transport requires a bounded compatible payload extension without changing protocol-v1 opcodes.
+  - Temporary grant was revoked successfully. Post-revoke `disu-ctl status` exit 0 reports `allow_all_cli=false;grants=0`; `disu-ctl list` exit 0 reports `no grants`. Ungranted `su -c id` returns exit 126 and exact stderr `su: authorization/spawn denied: Permission denied (errno=13)`.
+- Gate decision: Gate 3 remains IN_PROGRESS. No behavior was falsely marked implemented or passed. Remaining implementation work is broker-side argv[0] control for both transports; broker-filtered caller environment transport; mount namespace isolation before exec; and non-root UID/GID transition for both PTY and pipe execution. The four blockers are recorded with exact errno in `logs/progress-ledger.json`.
+- CI reconciliation for remote HEAD `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`:
+  - Run `50445213784` (DISU Android companion) completed SUCCESS.
+  - Run `50445213836` (DISU native AArch64 and Manager build) completed SUCCESS; all build, protocol, native AArch64, DEX/JNI PTY, Manager APK, checksum-generation, and artifact-upload steps passed.
+  - Run `50445213831` (Build DISU Manager and checksum exact commit) completed SUCCESS.
+  - Downloaded native build artifact `disu-aarch64-manager-ebe7cbafc5413ff39e57fdc401dea6055536b4b5` (artifact ID `17292426469`). Its `BUILD_COMMIT` exactly matches `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`; all ten entries in `SHA256SUMS` verified with `sha256sum -c`, including native binaries, JNI library, DEX broker JAR, debug APK, ELF reports, and BUILD_COMMIT.
+  - Companion workflow artifact `disu-manager-debug-apk` (artifact ID `17291984298`) reports GitHub artifact digest `sha256:7dd6c9bf6839711198c3debebcc323441c55f0b498a4c0e5fbd18c708ba12ee5`. Native artifact digest: `sha256:db349eacad7b38fc653a3605ed6539d29993df2fcb028f465d3c0881f49e26e4`.
+- Frozen infrastructure: no edits or commands against `~/init`, OverlayFS, hosts, `~/broccoli-dns`, overlay-image scripts, DirtyInit binaries, or protocol header. Production broker was not restarted or signalled. Default-deny remains intact.
+- Next action: continue Gate 3 implementation from the current broker/ JNI architecture; retain fail-closed behavior until each new pre-exec capability is implemented and independently verified. Do not begin Gate 4 while Gate 3 remains incomplete.
