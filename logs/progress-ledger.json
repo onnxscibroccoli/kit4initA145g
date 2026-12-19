@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
-  "updated_at": "2026-12-19T03:18:00Z",
+  "updated_at": "2026-12-19T03:24:01Z",
   "active_gate": "2B",
   "gates": {
     "3": {
@@ -38,11 +38,17 @@
         "stdin round-trip through disu_shim -c cat returned broccoli-input, exit 0.",
         "Separate redirection test returned STDOUT=OUT and STDERR=ERR, exit 0.",
         "After revocation, ungranted disu_shim -c id returned exit 126 with EACCES/errno 13.",
-        "Broker PID 4977 and u:r:toolbox:s0 context remained live after test connections."
+        "Broker PID 4977 and u:r:toolbox:s0 context remained live after test connections.",
+        "Preflight repeated: hosts SHA-256 exactly 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954; authoritative relay /proc/mounts confirms OverlayFS on /vendor, /system_ext, /product; broker status ok, PID 4977, toolbox context.",
+        "SIGINT forwarding test: temporary grant UID 10347 TTL 120; disu_shim -c 'sleep 20' received SIGINT at client; client returned 130; audit event exec_exit records child shell exit=130 inferred_signal=2. Grant subsequently revoked.",
+        "Abrupt disconnect test: disu_shim -c 'sleep 45' was force-killed at client PID 20304; broker audit recorded exec_disconnect_cleanup with SIGTERM grace=3000ms then SIGKILL and exec_exit exit=143; follow-up process scan found no remaining sleep 45 child.",
+        "Post-test policy readback: allow_all_cli=false, grants=0; broker PID 4977 remained alive in u:r:toolbox:s0.",
+        "Local toolchain inventory: Termux clang 21.1.8 targets aarch64 Android API 24; ndk-sysroot and OpenJDK JNI headers are installed. No DISU JNI PTY source/class exists in local runtime tree yet. Existing local DisuBroker.java package is org.onnxscibroccoli.disu, so JNI symbol/package must match actual source rather than proposed com.onnxscibroccoli namespace.",
+        "Authoritative AOSP Bionic source confirms posix_openpt, grantpt, ptsname_r, unlockpt, openpty/forkpty implementation; posix_openpt API 21, PTY slave path derived by TIOCGPTN, unlockpt uses TIOCSPTLCK. No PTY implementation has yet been built or loaded into app_process."
       ],
-      "remaining": "Run current-build SIGINT forwarding and abrupt EOF/process-group cleanup tests. PTY path is explicitly EOPNOTSUPP (95) in current Java broker; Gate 2B cannot pass until PTY is implemented or a compatible system-entrypoint PTY strategy is proven."
+      "remaining": "Implement and independently validate JNI PTY backend matching actual org.onnxscibroccoli.disu runtime package; build/load smoke test in a separate app_process without touching PID 4977; integrate broker PTY transport and test shell/resize/Ctrl-C. Also inspect cleanup edge cases for descendants and ensure stdin/stdout/stderr/PTY descriptors close deterministically. Local working tree HEAD and origin tracking ref are both 2372d25 while GitHub branch HEAD is 58e70df; preserve uncommitted local DISU files and reconcile divergence before any push or local branch update."
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
-  "regressions": "NONE observed in this run; uncommitted DISU files preserved."
+  "regressions": "NONE observed; temporary grant revoked; allow_all_cli=false; grants=0; broker PID 4977 remains alive; frozen infrastructure untouched."
 }
