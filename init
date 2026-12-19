@@ -179,7 +179,14 @@ trap cleanup_backup EXIT HUP INT TERM
 "$DIRTYINIT" sync || fail "sync before snapshot failed"
 ( sleep 120; "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 ) >/dev/null 2>&1 &
 WATCHDOG=$!
-"$DIRTYINIT" fsfreeze --freeze /dev/.overlay || fail "cannot freeze overlay filesystem; backup not attempted"
+if ! FREEZE_OUTPUT="$("$DIRTYINIT" fsfreeze --freeze /dev/.overlay 2>&1)"; then
+  printf '%s\n' "$FREEZE_OUTPUT" >&2
+  status_class skipped "SD image backup deferred: OverlayFS filesystem could not be frozen; previous LKG preserved"
+  cleanup_backup
+  trap - EXIT HUP INT TERM
+  echo "BOOTSTRAP COMPLETE (SD backup deferred)"
+  exit 0
+fi
 FROZEN=1
 cp -p "$OVERLAY_IMAGE" "$TMP" || fail "SD snapshot copy failed"
 SRC_HASH="$(sha256sum "$OVERLAY_IMAGE" | awk '{print $1}')"
