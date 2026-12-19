@@ -62,6 +62,21 @@ static int connect_broker(const char *path) {
     if(connect(fd,(struct sockaddr *)&a,sizeof(a))<0){int e=errno;close(fd);errno=e;return -1;}
     return fd;
 }
+static int parse_target_uid(const char *text, uint32_t *uid) {
+    if (!text || !*text || !uid) return -1;
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if (*p < '0' || *p > '9') return -1;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long value = strtoul(text, &end, 10);
+    /* UINT32_MAX is the wire sentinel for the default root target. */
+    if (errno == ERANGE || end == text || !end || *end != '\0' ||
+        value >= UINT32_MAX) return -1;
+    *uid = (uint32_t)value;
+    return 0;
+}
+
 static void usage(const char *p) {
     fprintf(stderr,
       "Usage: %s [-l|-] [-p|-m] [-s SHELL] [-mm|-M] [-u UID] [-c COMMAND] [--] [COMMAND [ARG...]]\n"
@@ -85,9 +100,11 @@ int main(int argc,char **argv) {
         if(!strcmp(a,"-s")&&i+1<argc){shell=argv[i+1];i+=2;continue;}
         if(!strcmp(a,"-c")&&i+1<argc){command=argv[i+1];i+=2;continue;}
         if(!strcmp(a,"-u")&&i+1<argc){
-            char *e=NULL;unsigned long v=strtoul(argv[i+1],&e,10);
-            if(!e||*e||v>UINT32_MAX){fprintf(stderr,"su: invalid UID\n");return 64;}
-            target_uid=(uint32_t)v;i+=2;continue;
+            if(parse_target_uid(argv[i+1], &target_uid)<0){
+                fprintf(stderr,"su: invalid UID\n");
+                return 64;
+            }
+            i+=2;continue;
         }
         if(a[0]=='-'&&a[1]&&strcmp(a,"-")){fprintf(stderr,"su: unsupported option: %s\n",a);usage(argv[0]);return 64;}
         break;
