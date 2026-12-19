@@ -153,3 +153,40 @@ Gate 3 remains in progress. CLI help/version and fail-loud unsupported-option
 behavior are implemented; complete login-shell, caller-environment preservation,
 mount-namespace, and target-UID semantics remain to be implemented and verified.
 Do not treat accepted parser flags as proof that those broker semantics are live.
+
+
+## Current continuation status — 2026-12-19
+
+This section supersedes earlier dated snapshots above where they conflict.
+
+### Gate 2B integrated PTY state
+
+- Gate 2B is recorded PASSED in `logs/progress-ledger.json`.
+- Live broker: PID 10531, PPID 1, UID/GID 0:0, SELinux context `u:r:toolbox:s0`.
+- PTY integration is present in the DEX broker and JNI backend: PTY allocation, 24x80 default size, bidirectional I/O, 0x06 resize, 0x07 signal forwarding, PTY EIO-to-EOF, and disconnect SIGTERM/3000ms/SIGKILL cleanup with child reaping.
+- Protocol v1 opcode assignments 0x01–0x0C remain unchanged.
+
+### Gate 3 current verified boundary
+
+The shim CLI parses `-l`/`-`, `-p`/`-m`, `-mm`/`-M`, and `-u UID`; parser acceptance is not broker support. On 2026-12-19, a freshly compiled local shim was tested against the live broker under a temporary UID 10347 grant (TTL 60 seconds). Each of `-l`, `-p`, `-m`, `-mm`, `-M`, and `-u 65534` was rejected by the broker with EXEC_ACK errno 95 (EOPNOTSUPP), shim exit 125, empty stdout, and stderr:
+
+```text
+su: authorization/spawn denied: Operation not supported on transport endpoint (errno=95)
+```
+
+The grant was revoked. Post-revoke status returned `allow_all_cli=false;grants=0`; list returned `no grants`; ungranted `su -c id` returned exit 126 with errno 13 (EACCES).
+
+Implementation gaps confirmed in the active DEX broker:
+
+- Login-shell argv[0] semantics are explicitly rejected. Both PTY and pipe execution paths need correct argv[0] control.
+- Caller environment preservation is not transported in EXEC_REQ; the broker rejects trailing payload bytes and returns EOPNOTSUPP even for authorized admin/root peers. Any extension must be bounded and filtered by a broker-owned allowlist.
+- Mount namespace isolation is explicitly rejected. It must occur in the pre-exec child path, not as a post-spawn approximation.
+- Non-root target UID is rejected in both PTY and pipe paths. The implementation must perform and check the required group/UID transition before exec.
+
+Gate 3 therefore remains IN_PROGRESS. Do not expose these flags as supported or mark the gate passed until all four behaviors are implemented and independently tested. Keep default-deny enabled; temporary test grants must be revoked.
+
+### CI evidence
+
+For source commit `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`, native/Manager workflow run `50445213836` and companion workflow run `50445213784` completed successfully; Manager-only run `50445213831` also succeeded. The native artifact's `BUILD_COMMIT` matched that source commit, and all ten `SHA256SUMS` entries verified. These results apply to `ebe7cbaf`; rerun CI after subsequent `disu/**` changes to bind artifacts to the resulting commit.
+
+Frozen infrastructure remains out of scope: `~/init`, OverlayFS mounts, `/system/etc/hosts`, `~/broccoli-dns`, overlay-image scripts, and DirtyInit binaries must not be modified.
