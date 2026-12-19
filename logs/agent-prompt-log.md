@@ -185,3 +185,27 @@
 - Exact negative cases `-1`, `+1`, ` 1`, `1x`, `4294967295`, and `4294967296` each returned exit 64, empty stdout, and stderr exactly `su: invalid UID\\n`.
 - A syntactically valid `-u 0 -c id` request reached the live broker and was denied by the default-deny policy: exit 126, stderr exactly `su: authorization/spawn denied: Permission denied (errno=13)\\n`. No grant or revoke was performed in this validation.
 - This hardening does not implement the broker-side Gate 3 semantics. Gate 3 remains IN_PROGRESS; no protocol header or frozen infrastructure was changed.
+
+## Gate 3/4 focused sprint preflight and CI repair — 2026-12-19T05:12Z
+
+- Reconciled branch before edits: remote `feat/dirtyinit-sud-shim` was at `e6721589b415fb22f8b463827508c678d4b2b008`, not `7e747649`. It contains the strict UID parser CI step. Current branch then advanced through this sprint's commits; see current GitHub branch HEAD.
+- The uploaded `disu-aarch64-manager.zip` is an older artifact. Its `BUILD_COMMIT` is `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`. All 11 listed SHA256SUMS entries verify internally, but the artifact is not bound to either `7e747649` or `e6721589`; it must not be reused as current build evidence.
+- Workflow run reconciliation:
+  - `50446965620` (Android companion, `7e747649`): SUCCESS.
+  - `50446965621` (native AArch64 + Manager, `7e747649`): SUCCESS.
+  - `50446965652` (Manager checksum, `7e747649`): SUCCESS.
+  - `50446989639` (native AArch64 + Manager, `e6721589`): FAILURE. Native AArch64 binaries built; the added UID parser regression compile failed before DEX/JNI, Manager, checksum, or artifact steps. Exact diagnostics:
+    ```
+    disu/disu_shim.c:187:52: error: ignoring return value of ‘write’ ... [-Werror=unused-result]
+    disu/disu_shim.c:188:57: error: ignoring return value of ‘write’ ... [-Werror=unused-result]
+    cc1: all warnings being treated as errors
+    Process completed with exit code 1.
+    ```
+- Forward code delta: commit `439554ce8cc805067f9fce90ad27bf3b928208e0` adds `write_fd_full()` to `disu/disu_shim.c`, correctly handles EINTR and partial writes, and checks stdout/stderr forwarding errors. This repairs the exact `-Werror=unused-result` failure. It does NOT implement broker login argv[0], envp transport, mount namespace, or target UID execution.
+- Source audit at `e6721589`:
+  - `disu_proto.h` opcode assignments 0x01–0x0C unchanged.
+  - `EXEC_REQ` v1 currently consists of 20-byte fixed header + length-prefixed argv; Java parser rejects all trailing bytes.
+  - DEX broker still explicitly rejects login shell, caller environment, mount namespace, and non-root target UID with EOPNOTSUPP (95). PTY and pipe paths both need native pre-exec semantics for mount namespace and UID/GID. Java `ProcessBuilder` alone cannot supply a custom argv[0], supplementary groups, or pre-exec unshare.
+  - JNI `spawnPty` currently accepts argv/envp/cwd/rows/cols and forks only for PTY. It does not perform unshare, setgroups, setgid, or setuid. Pipe path uses Java ProcessBuilder.
+- Device safety: Remote Desktop Commander device inventory reported the previously used localhost device offline (last seen 19 minutes before preflight). No shell, live broker, or mount namespace access was available. No attempt was made to restart, signal, replace, or modify production broker PID 10531. No Gate 4 staging or mount/PATH change was attempted. Existing device checkout/uncommitted changes were not accessed or modified.
+- Gate status remains Gate 3 IN_PROGRESS; Gate 4 PENDING. No acceptance behavior has been falsely marked passed. Current unresolved items are all four broker capabilities and live device verification. Do not cut over to production until isolated broker tests pass, followed by the specified single-line non-regression check.
