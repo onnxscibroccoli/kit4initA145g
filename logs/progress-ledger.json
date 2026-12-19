@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T05:03:00Z",
+  "updated_at": "2026-12-19T05:07:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -18,7 +18,8 @@
         "2026-12-19T05:03Z — Executed -l, -p, -m, -mm, -M, and -u 65534 against the live broker. Every request reached broker policy/dispatch and returned EXEC_ACK errno=95 (EOPNOTSUPP), shim exit 125, exact stderr `su: authorization/spawn denied: Operation not supported on transport endpoint (errno=95)`; stdout was empty. This confirms these are broker implementation gaps, not merely CLI parser/build failures.",
         "2026-12-19T05:03Z — Read-only source inspection of DisuBroker.java confirms explicit fail-closed branches: login argv[0] semantics EOPNOTSUPP; preserve-env is authorized only for admin/root but then EOPNOTSUPP because environment is not transported; mount namespace EOPNOTSUPP; non-root target UID EOPNOTSUPP in both pipe and PTY paths. parseExec rejects trailing bytes, so caller environment cannot be appended without a compatible protocol-v1 payload extension.",
         "2026-12-19T05:03Z — Temporary UID 10347 grant was revoked successfully. Post-revoke `disu-ctl status` exit 0 reports `allow_all_cli=false;grants=0`; `disu-ctl list` exit 0 reports `no grants`; ungranted `su -c id` returned exit 126 with exact stderr `su: authorization/spawn denied: Permission denied (errno=13)`. Privileged relay readback confirms broker PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.",
-        "2026-12-19T05:03Z — No broker restart, policy relaxation, protocol-header edit, or frozen-infrastructure change was performed. Device checkout remains at 33c28078628080c9114e9d0a9570ee2bb6289b83 with pre-existing user modifications preserved; remote branch HEAD at start was ebe7cbafc5413ff39e57fdc401dea6055536b4b5."
+        "2026-12-19T05:03Z — No broker restart, policy relaxation, protocol-header edit, or frozen-infrastructure change was performed. Device checkout remains at 33c28078628080c9114e9d0a9570ee2bb6289b83 with pre-existing user modifications preserved; remote branch HEAD at start was ebe7cbafc5413ff39e57fdc401dea6055536b4b5.",
+        "2026-12-19T05:07Z — Strict target UID parser hardening committed in beb bbb2b6: rejects empty, signed, whitespace-prefixed, non-decimal, overflowing, and UINT32_MAX sentinel values. AArch64 Termux clang -Wall -Wextra -Werror build passed; six malformed inputs each returned exit 64, empty stdout, exact `su: invalid UID` stderr. Valid -u 0 reached the broker and was denied with EACCES 13 / exit 126. No grant/revoke or policy mutation occurred."
       ],
       "remaining": "Implement broker-side login argv[0] semantics for both PTY and pipe transports; add a bounded, broker-filtered caller-environment payload while preserving protocol-v1 opcodes and compatibility; implement mount-namespace isolation in the pre-exec child path; implement non-root UID/GID transition for both PTY and pipe transports. Current broker explicitly returns EOPNOTSUPP (95) for all four feature groups. Do not mark Gate 3 PASSED until each behavior is implemented and tested with temporary grants, then revoked.",
       "blockers": [
@@ -138,5 +139,5 @@
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
-  "regressions": "Gate 2B integrated PTY and pipe paths passed. Final policy is allow_all_cli=false, grants=0. Production PID 4977 was replaced once; a follow-up restart of replacement PID 8086 deployed the missing EXEC_ACK correction; final PID 10531 is live in u:r:toolbox:s0. Frozen infrastructure and pre-existing dirty files were preserved. No synthetic ART fork-stress test was run."
+  "regressions": "Gate 2B integrated PTY and pipe paths passed. Final policy is allow_all_cli=false, grants=0. Production PID 4977 was replaced once; a follow-up restart of replacement PID 8086 deployed the missing EXEC_ACK correction; final PID 10531 is live in u:r:toolbox:s0. Frozen infrastructure and pre-existing dirty files were preserved. No synthetic ART fork-stress test was run. Strict UID parser hardening added; malformed values fail locally with exit 64; valid ungranted UID request still fails closed with EACCES 13. No policy mutation."
 }
