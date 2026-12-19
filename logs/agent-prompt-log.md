@@ -99,3 +99,16 @@
 - Build output moved outside the repository to `$HOME/.disu-pty-build`; no generated build directory left in repo root.
 - Regressions: NONE observed. Existing user modifications and frozen infrastructure remain untouched. Temporary UID grant remains revoked.
 - Next action: inspect the exact successful local broker launch invocation/classpath setup and reproduce it with the PTY smoke DEX/JAR. Make the isolated app_process main prove execution via a durable marker and stdout before attempting JNI load. Then fix any classpath/DEX launcher issue; do not infer success from app_process exit 0 alone.
+
+
+## Gate 2B isolated JNI loading investigation — 2026-12-19T03:47Z
+
+- Starting remote HEAD: 33c28078628080c9114e9d0a9570ee2bb6289b83.
+- Forward delta: hardened the isolated PTY smoke entrypoint with durable, fsync-backed markers in /data/local/tmp/disu/pty-smoke/result.txt and matching System.err output around entry and class initialization (which triggers System.load). Added explicit markers for JNI load, PTY result, and exceptions.
+- Runtime reconciliation: read-only inspection of PID 4977 confirmed its exact command line is /system/bin/app_process /system/bin org.onnxscibroccoli.disu.DisuBroker --foreground --admin-uid 10347; its environment contains CLASSPATH=/data/data/com.termux/files/home/.disu-broker-build/disu-broker.jar. PID 4977 remained sleeping, PPID 1, UID/GID 0, context u:r:toolbox:s0. No restart or signal was sent to PID 4977.
+- Rebuilt the instrumented smoke DEX successfully with javac/D8. DEX SHA-256: 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9. Staged smoke JAR SHA-256: 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4. DEX string inspection confirms the MAIN_ENTER, JNI_LOAD_OK, and PTY_SMOKE_PASS marker constants are present.
+- Isolated launch was attempted using the broker-shaped app_process /system/bin <main-class> form and an explicit CLASSPATH. app_process returned RC 0, but neither durable marker nor stderr output was produced; logcat query showed no matching runtime exception. Therefore Java main entry, dlopen, JNI execution, and PTY behavior remain UNVERIFIED. This is not a pass.
+- A final disu-ctl status invocation through the privileged relay terminated as Killed; it was not retried. No policy file was changed. Do not infer a successful status RPC from this attempt.
+- Native child-path review remains outstanding. Current prototype does not yet provide a deterministic child setup error pipe; do not integrate or load it into the production broker. No PTY integration, broker restart, Gate 2B closure, Gate 3+, or APK install was performed.
+- Regressions: no production broker restart or kill; no edits to frozen infrastructure. No claim is made that final policy was re-read during this pass. The pre-existing ledger baseline records default-deny and zero grants.
+- Next action: resolve why the exact app_process invocation does not enter the smoke main despite a staged DEX/JAR; establish durable main-entry evidence first. Then complete the async-signal-safe post-fork review and child error channel before PTY allocation testing.
