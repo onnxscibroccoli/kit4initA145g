@@ -236,3 +236,30 @@
   - `BUILD_COMMIT` matches `35837f5c0608128dbb044106709012ed8ef57d08`; both checksum entries verified.
 - Current branch HEAD advanced after artifact-bound source commit through documentation/evidence commits. The binaries are explicitly bound to `35837f5c`, not to the latest documentation-only HEAD.
 - Gate 3 remains IN_PROGRESS and Gate 4 PENDING. CI does not establish runtime semantics: broker source still returns EOPNOTSUPP for login shell, preserve environment, mount namespace, and non-root target UID. The Galaxy A14 remains offline in RDC; no production broker interaction or Gate 4 namespace test occurred.
+
+## Device reconnection, broker preflight, and exact artifact verification — 2026-12-19T05:49Z
+
+- Remote branch at start of this update: `554c7257f793906cea079c0989da81daf68362a4`. It is later than `7db90bd0b2997eca15108667ad7b12e7eda7e9af`; the latest commit is documentation/evidence only. No code commit implementing Gate 3 semantics exists.
+- Device Commander reconnected. Read-only device preflight:
+  - Host `localhost`, Termux HOME `/data/data/com.termux/files/home`.
+  - Repo `$HOME/kit4initA145g`, branch `feat/dirtyinit-sud-shim`, local HEAD `33c28078628080c9114e9d0a9570ee2bb6289b83`.
+  - Preserved existing working tree exactly. Modified paths remain `.github/workflows/disu-native.yml`, `companion/app/src/main/java/com/onnxscibroccoli/disumanager/MainActivity.kt`, `disu/README.md`, `disu/disu_proto.h`, `disu/disu_shim.c`, `disu/runtime-matrix-20261218.md`; untracked backup files and `disu/runtime/` remain. No checkout/reset/clean/merge/rebase or source overwrite.
+- Live broker read-only checks (no exec request, grant, signal, or restart):
+  ```
+  ./disu/disu-ctl status
+  {"ok":true,"errno":0,"result":"socket=/data/local/tmp/disu/su.sock;admin_uid=10347;manager_uid=0;allow_all_cli=false;grants=0;transport=app_process"}
+  ./disu/disu-ctl list
+  {"ok":true,"errno":0,"result":"no grants"}
+  ```
+  Read-only privileged proc evidence: PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.
+- Local source reinspection confirms Gate 3 remains unimplemented in broker:
+  - `DisuBroker.java` explicitly rejects login-shell argv[0], preserve-environment (no envp payload), mount namespace, and non-root target UID with EOPNOTSUPP (95).
+  - PTY path repeats the non-root UID rejection. JNI PTY child has no `unshare(CLONE_NEWNS)`, mount propagation isolation, supplementary-group setup, `setgid`, or `setuid` handling.
+  - Pipe path remains Java `ProcessBuilder`; it cannot supply custom argv[0] or perform child-side pre-exec namespace and credential transitions. `parseExec` rejects trailing payload bytes.
+  - No protocol opcode assignments were changed. No Gate 3 capability is claimed complete.
+- Fresh artifact verification:
+  - Downloaded artifact ID `17294193527`, GitHub digest `sha256:dfe0d0ab0b0825c84303a5e0033247c6017d58d41efe57b8ccecd7c07f833686`, archive `disu-aarch64-manager-7db90bd0b2997eca15108667ad7b12e7eda7e9af.zip`.
+  - `BUILD_COMMIT` exactly equals `7db90bd0b2997eca15108667ad7b12e7eda7e9af`.
+  - Independently recomputed every SHA256SUMS entry from the ZIP payload; all 11 entries passed. This is the artifact for successful native run `50450161885`.
+  - Current remote HEAD is `554c7257f793906cea079c0989da81daf68362a4`; no workflow run is bound to that documentation-only HEAD. Do not describe the 7db90 artifact as current-HEAD output.
+- Gate decision: Gate 3 remains IN_PROGRESS; Gate 4 remains PENDING. Device is reachable again, so isolated broker implementation and acceptance can resume. Production PID 10531 remains untouched. First create a non-production broker/socket and exercise the four semantics there; only after passing tests may a controlled cutover be considered.
