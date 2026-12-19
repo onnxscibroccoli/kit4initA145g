@@ -36,6 +36,20 @@ static int io_full(int fd, void *buf, size_t n, int wr) {
     }
     return 0;
 }
+static int write_fd_full(int fd, const void *buf, size_t n) {
+    const unsigned char *p = (const unsigned char *)buf;
+    while (n > 0) {
+        ssize_t written = write(fd, p, n);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) {
+            if (written == 0) errno = EIO;
+            return -1;
+        }
+        p += (size_t)written;
+        n -= (size_t)written;
+    }
+    return 0;
+}
 static int send_frame(int fd,uint16_t type,const void *data,uint32_t len) {
     unsigned char h[DISU_HEADER_SIZE];
     disu_put_le32(h,DISU_MAGIC);disu_put_le16(h+4,DISU_VERSION);
@@ -184,8 +198,17 @@ int main(int argc,char **argv) {
         if(p[0].revents&(POLLHUP|POLLERR|POLLNVAL))break;
         if(p[0].revents&POLLIN){
             if(recv_frame(fd,&typ,&b,&len)<0)break;
-            if(typ==DISU_STDOUT_DATA){if(len)(void)write(STDOUT_FILENO,b,len);}
-            else if(typ==DISU_STDERR_DATA){if(len)(void)write(STDERR_FILENO,b,len);}
+            if (typ == DISU_STDOUT_DATA) {
+                if (len && write_fd_full(STDOUT_FILENO, b, len) < 0) {
+                    exit_code = 125;
+                    done = 1;
+                }
+            } else if (typ == DISU_STDERR_DATA) {
+                if (len && write_fd_full(STDERR_FILENO, b, len) < 0) {
+                    exit_code = 125;
+                    done = 1;
+                }
+            }
             else if(typ==DISU_EXIT_STATUS&&len==8){
                 uint32_t code=disu_get_le32(b),sig=disu_get_le32(b+4);
                 exit_code=sig?128+(int)sig:(int)code;done=1;
