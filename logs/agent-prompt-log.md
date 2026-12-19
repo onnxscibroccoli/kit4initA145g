@@ -209,3 +209,11 @@
   - JNI `spawnPty` currently accepts argv/envp/cwd/rows/cols and forks only for PTY. It does not perform unshare, setgroups, setgid, or setuid. Pipe path uses Java ProcessBuilder.
 - Device safety: Remote Desktop Commander device inventory reported the previously used localhost device offline (last seen 19 minutes before preflight). No shell, live broker, or mount namespace access was available. No attempt was made to restart, signal, replace, or modify production broker PID 10531. No Gate 4 staging or mount/PATH change was attempted. Existing device checkout/uncommitted changes were not accessed or modified.
 - Gate status remains Gate 3 IN_PROGRESS; Gate 4 PENDING. No acceptance behavior has been falsely marked passed. Current unresolved items are all four broker capabilities and live device verification. Do not cut over to production until isolated broker tests pass, followed by the specified single-line non-regression check.
+
+## CI follow-up — strict UID regression fixture correction — 2026-12-19T05:41Z
+
+- Commit `439554ce8cc805067f9fce90ad27bf3b928208e0` fixed the ignored `write()` return warnings, but run `50449952828` then failed in `disu/tests/test-shim-uid.sh`: expected.stderr contained literal backslash+n due to the test's printf format. The binary emitted the intended newline. This was a test fixture defect, not a runtime UID parser failure.
+- Corrected the fixture format from a double-escaped newline to a real newline in commit `35837f5c0608128dbb044106709012ed8ef57d08`.
+- Runs for `35837f5c`: `50450037682` native AArch64 + Manager; `50450037683` Android companion; `50450037704` Manager checksum. At last poll, all were in progress. Native run had passed protocol constants, native AArch64 compilation, UID parser regression, and DEX/JNI build, and was in Manager APK build/lint. Checksums and artifact upload were not yet complete.
+- README and progress ledger were updated. Gate 3 remains IN_PROGRESS because the DEX broker still returns EOPNOTSUPP for the four requested execution capabilities. Gate 4 remains PENDING.
+- No target device access: RDC still reports the Galaxy A14 offline. No production broker restart or modification, policy grant, namespace mount, or PATH exposure was performed.
