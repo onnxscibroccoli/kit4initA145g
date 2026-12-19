@@ -76,3 +76,26 @@
 - Repository reconciliation blocker: device working tree and stale origin tracking ref are at `2372d25`, while GitHub branch is at `58e70df` (now advanced by this log/ledger update). Device contains uncommitted modifications to MainActivity, README, protocol header, shim, runtime matrix, and untracked `disu/runtime/`. These were preserved; no fetch/merge/reset/rebase/push from the dirty local checkout was attempted.
 - Regressions: NONE observed. Frozen infrastructure untouched. Temporary grant revoked.
 - Next action: reconcile remote branch history with the preserved local dirty tree without overwriting it; then implement and compile an isolated JNI PTY backend matching `org.onnxscibroccoli.disu`, and smoke-load it in a separate `app_process` instance before wiring any code into the live broker.
+
+## Gate 2B JNI PTY prototype build and isolated-launch blocker — 2026-12-19T03:28:11Z
+
+- Starting local HEAD after safe fast-forward: `cfeaab740730cd8d1610431d27fadfc4a8a01e7c`.
+- Starting remote HEAD: `cfeaab740730cd8d1610431d27fadfc4a8a01e7c`.
+- Ending remote HEAD after ledger update: `6c8edf5e34a17988b4179e51897052d423e24f75`.
+- Active Gate: 2B, IN_PROGRESS.
+- Preflight: previously verified `PREFLIGHT_STATE_OK`; hosts hash matches; three OverlayFS targets active; broker status healthy.
+- Forward delta — initial JNI PTY prototype:
+  - Added only new files to the existing untracked local `disu/runtime/` directory: `DisuPty.java`, `DisuPtySmoke.java`, `disu_pty_jni.c`. Preserved existing local `DisuBroker.java` and all previously modified tracked files.
+  - Actual Java package reconciled to `org.onnxscibroccoli.disu`, matching the local preserved `DisuBroker.java`; did not use the mismatched proposed `com.onnxscibroccoli` JNI namespace.
+  - `javac` and D8 generated a smoke DEX/JAR. Clang 21.1.8 compiled the native library for `aarch64-linux-android35` with `-Wall -Wextra -Werror`; compilation succeeded.
+  - `readelf` confirms ELF64, AArch64, shared-object type ET_DYN. Seven JNI exports are present: spawnPty, read, write, setWindowSize, sendSignalPgid, waitChild, closeFd.
+  - Library SHA-256: `46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080`; staged file digest matches. Smoke DEX SHA-256: `1f464d826455c952dfd5b6f98293779966e031531932ad8fdefa7544186f81b0`.
+  - Staged only to isolated paths `/data/local/tmp/disu/lib/libdisu_pty.so` and `/data/local/tmp/disu/pty-smoke/`; production broker was not restarted or modified.
+- Isolated launch outcome:
+  - Several separate `app_process` invocations using raw DEX, DEX JAR, environment CLASSPATH, and `-cp` returned exit 0 but produced no Java smoke output. No JNI method invocation or PTY allocation is claimed.
+  - Attempt to use legacy `~/dirtyinit` directly failed before app_process launch: `dexec: setexeccon write failed: Invalid argument`, exit 1. No relay executable was modified.
+  - The known-good broker remains PID 4977 and `disu-ctl status` still returns `ok=true`, `allow_all_cli=false`, `grants=0`.
+- Engineering safety note: native prototype uses fork from the ART process. Before integration, perform a strict post-fork safety review; child path must be limited to safe low-level operations and must report setup/exec failure deterministically to parent. Do not integrate this prototype into the live broker until isolated app_process loading and PTY smoke tests pass.
+- Build output moved outside the repository to `$HOME/.disu-pty-build`; no generated build directory left in repo root.
+- Regressions: NONE observed. Existing user modifications and frozen infrastructure remain untouched. Temporary UID grant remains revoked.
+- Next action: inspect the exact successful local broker launch invocation/classpath setup and reproduce it with the PTY smoke DEX/JAR. Make the isolated app_process main prove execution via a durable marker and stdout before attempting JNI load. Then fix any classpath/DEX launcher issue; do not infer success from app_process exit 0 alone.
