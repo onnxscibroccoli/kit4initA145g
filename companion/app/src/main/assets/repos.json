@@ -1,1 +1,24 @@
-{"schema_version":1,"repositories":[]}
+{
+  "schema_version": 1,
+  "repositories": [
+    {
+      "id": "kernelsu-modules",
+      "name": "KernelSU Modules",
+      "ecosystem": "kernelsu",
+      "adapter": "kernelsu-catalog",
+      "catalog_url": "https://modules.kernelsu.org/",
+      "source_url": "https://github.com/KernelSU-Modules",
+      "description": "Current KernelSU module catalog; author-owned public GitHub repositories and immutable GitHub Releases."
+    },
+    {
+      "id": "magisk-modules-alt-repo",
+      "name": "Magisk Modules Alt Repo",
+      "ecosystem": "magisk",
+      "adapter": "magisk-mmrl-json-v2",
+      "catalog_url": "https://magisk-modules-alt-repo.github.io/json-v2/",
+      "index_url": "https://magisk-modules-alt-repo.github.io/json-v2/json/modules.json",
+      "source_url": "https://github.com/Magisk-Modules-Alt-Repo/json-v2",
+      "description": "Community Magisk module index used by MMRL and compatible clients."
+    }
+  ]
+}
