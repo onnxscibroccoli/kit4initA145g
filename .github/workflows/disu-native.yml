@@ -88,6 +88,9 @@ jobs:
             "$READELF" -h -l -d "dist/bin/$target" > "dist/elf/$target.readelf.txt"
           done
           "$READELF" --version | head -1
+      - name: Run shim UID parser regression
+        shell: bash
+        run: bash disu/tests/test-shim-uid.sh
       - name: Build DEX broker and JNI PTY backend
         shell: bash
         run: |
