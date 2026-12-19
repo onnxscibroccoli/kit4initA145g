@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T05:07:00Z",
+  "updated_at": "2026-12-19T05:12:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -19,14 +19,19 @@
         "2026-12-19T05:03Z — Read-only source inspection of DisuBroker.java confirms explicit fail-closed branches: login argv[0] semantics EOPNOTSUPP; preserve-env is authorized only for admin/root but then EOPNOTSUPP because environment is not transported; mount namespace EOPNOTSUPP; non-root target UID EOPNOTSUPP in both pipe and PTY paths. parseExec rejects trailing bytes, so caller environment cannot be appended without a compatible protocol-v1 payload extension.",
         "2026-12-19T05:03Z — Temporary UID 10347 grant was revoked successfully. Post-revoke `disu-ctl status` exit 0 reports `allow_all_cli=false;grants=0`; `disu-ctl list` exit 0 reports `no grants`; ungranted `su -c id` returned exit 126 with exact stderr `su: authorization/spawn denied: Permission denied (errno=13)`. Privileged relay readback confirms broker PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.",
         "2026-12-19T05:03Z — No broker restart, policy relaxation, protocol-header edit, or frozen-infrastructure change was performed. Device checkout remains at 33c28078628080c9114e9d0a9570ee2bb6289b83 with pre-existing user modifications preserved; remote branch HEAD at start was ebe7cbafc5413ff39e57fdc401dea6055536b4b5.",
-        "2026-12-19T05:07Z — Strict target UID parser hardening committed in beb bbb2b6: rejects empty, signed, whitespace-prefixed, non-decimal, overflowing, and UINT32_MAX sentinel values. AArch64 Termux clang -Wall -Wextra -Werror build passed; six malformed inputs each returned exit 64, empty stdout, exact `su: invalid UID` stderr. Valid -u 0 reached the broker and was denied with EACCES 13 / exit 126. No grant/revoke or policy mutation occurred."
+        "2026-12-19T05:07Z — Strict target UID parser hardening committed in beb bbb2b6: rejects empty, signed, whitespace-prefixed, non-decimal, overflowing, and UINT32_MAX sentinel values. AArch64 Termux clang -Wall -Wextra -Werror build passed; six malformed inputs each returned exit 64, empty stdout, exact `su: invalid UID` stderr. Valid -u 0 reached the broker and was denied with EACCES 13 / exit 126. No grant/revoke or policy mutation occurred.",
+        "2026-12-19T05:12Z — Reconciled remote branch HEAD: e6721589b415fb22f8b463827508c678d4b2b008 was current at sprint start, superseding 7e747649. The user-supplied artifact at /mnt/data/disu-aarch64-manager.zip is stale: BUILD_COMMIT=ebe7cbafc5413ff39e57fdc401dea6055536b4b5; all 11 checksums validate internally, but it is not valid evidence for e6721589 or newer HEAD.",
+        "2026-12-19T05:12Z — Checked run 50446989639 for e6721589: failed at the newly added shim UID parser regression step after native AArch64 compilation passed. Exact compiler failure: disu_shim.c lines 187–188 ignored write() results under -Werror=unused-result; DEX/JNI, Manager build, checksum, and artifact steps were skipped.",
+        "2026-12-19T05:12Z — Fixed shim output handling in disu/disu_shim.c: added write_fd_full() with EINTR retry, partial-write handling, and EIO on zero progress; stdout/stderr stream writes now check failure and terminate the client loop. Commit 439554ce8cc805067f9fce90ad27bf3b928208e0. This is a compile/regression repair only; it does not implement the four broker execution capabilities.",
+        "2026-12-19T05:12Z — Remote Desktop Commander device inventory reports the previously used localhost device offline (last seen 19 minutes ago). No device shell, broker, or mount namespace is currently reachable; therefore no live PID 10531 readback, isolated broker test, grant/revoke, or Gate 4 mount/PATH test was attempted. Production broker was not touched."
       ],
-      "remaining": "Implement broker-side login argv[0] semantics for both PTY and pipe transports; add a bounded, broker-filtered caller-environment payload while preserving protocol-v1 opcodes and compatibility; implement mount-namespace isolation in the pre-exec child path; implement non-root UID/GID transition for both PTY and pipe transports. Current broker explicitly returns EOPNOTSUPP (95) for all four feature groups. Do not mark Gate 3 PASSED until each behavior is implemented and tested with temporary grants, then revoked.",
+      "remaining": "Implement and test broker-side login argv[0] semantics, bounded envp transport with broker allowlisting and dangerous-variable stripping, child-only mount namespace isolation, and checked target UID/GID transitions in both PTY and pipe paths. The current active DEX broker source still explicitly returns EOPNOTSUPP (95) for all four feature groups. Requires isolated broker integration tests and a reachable Galaxy A14 before any production cutover.",
       "blockers": [
-        "Login-shell flag is parsed by the shim but rejected by DisuBroker.java with EOPNOTSUPP (95); Java ProcessBuilder does not expose an argv[0] override for the pipe path.",
-        "Preserve-environment flags are parsed but the current 20-byte-plus-argv EXEC_REQ carries no environment entries and parseExec rejects trailing bytes; broker returns EOPNOTSUPP (95) even for authorized admin/root peers.",
-        "Mount-namespace flag is rejected with EOPNOTSUPP (95); current JNI PTY child API has no unshare(CLONE_NEWNS) option and pipe path uses ProcessBuilder.",
-        "Non-root target UID is rejected with EOPNOTSUPP (95) for both pipe and PTY paths; native PTY child setup has no setgroups/setgid/setuid contract."
+        "Login-shell argv[0] semantics are explicitly rejected in DisuBroker.java; both execution transports need child argv[0] override.",
+        "Preserve-environment data is absent from EXEC_REQ; a backward-compatible bounded extension must be parsed, allowlisted by the broker, and strip LD_*, IFS, ENV, BASH_ENV. Default environment must remain broker-controlled.",
+        "Mount namespace flag is explicitly rejected; JNI child path needs unshare(CLONE_NEWNS) and MS_REC|MS_PRIVATE before exec, with failure propagated.",
+        "Non-root target UID is explicitly rejected for pipe and PTY paths; child path needs validated UID/GID and checked supplementary group, setgid, setuid operations.",
+        "The Android device is currently offline in Remote Desktop Commander, preventing required live acceptance and Gate 4 verification."
       ]
     },
     "4": {
