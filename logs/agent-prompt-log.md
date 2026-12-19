@@ -112,3 +112,30 @@
 - Native child-path review remains outstanding. Current prototype does not yet provide a deterministic child setup error pipe; do not integrate or load it into the production broker. No PTY integration, broker restart, Gate 2B closure, Gate 3+, or APK install was performed.
 - Regressions: no production broker restart or kill; no edits to frozen infrastructure. No claim is made that final policy was re-read during this pass. The pre-existing ledger baseline records default-deny and zero grants.
 - Next action: resolve why the exact app_process invocation does not enter the smoke main despite a staged DEX/JAR; establish durable main-entry evidence first. Then complete the async-signal-safe post-fork review and child error channel before PTY allocation testing.
+
+## Gate 2B DEXEC app_process and isolated PTY validation — 2026-12-19T04:20:32Z
+
+- Starting remote GitHub branch HEAD: `1957dfd8f5d148630a16d5be2fab706c49dca0e9`; branch was not force-updated.
+- Local device checkout remained at `33c28078628080c9114e9d0a9570ee2bb6289b83`; no fetch, merge, reset, rebase, or fast-forward was performed because the local worktree contains pre-existing user modifications and untracked runtime sources. Existing dirty files were preserved.
+- DEXEC contract / root cause:
+  - The `dirtyinit-stable-v2` DEXEC implementation invokes `execve(path, argv, NULL)`; the child therefore starts with an empty environment rather than inheriting the Termux caller's environment.
+  - A controlled environment matrix proved that `app_process` returned RC 0 without entering the smoke main when `ANDROID_ART_ROOT`, `ANDROID_I18N_ROOT`, and `ANDROID_TZDATA_ROOT` were absent. Supplying all three, plus the full broker-derived `BOOTCLASSPATH`, `DEX2OATBOOTCLASSPATH`, `PATH`, and explicit smoke `CLASSPATH`, made the main entry execute. Adding only `LD_LIBRARY_PATH` or `LD_PRELOAD` did not fix it.
+  - The working path used `scripts/dexec-safe.sh --domain toolbox` to invoke `/system/bin/sh` on a staged environment launcher. The launcher exported the required Android variables and then executed `/system/bin/app_process -cp <jar> /system/bin org.onnxscibroccoli.disu.DisuPtySmoke`. This avoids the legacy relay's setexeccon failure and avoids passing the 2.5 KB boot classpath through DEXEC's argv-size limit.
+- Isolated app_process/JNI result:
+  - DEXEC v2+ toolbox child PID `31481` completed with exit code 0; wrapper stdout and stderr were saved in `$HOME/.disu-pty-build/gate2b-live-20261218T230439/repeat-validation.stdout` and `repeat-validation.stderr`.
+  - Durable result `/data/local/tmp/disu/pty-smoke/result.txt` proves the order: `MAIN_ENTER`, then `JNI_LOAD_OK`. The entry marker is written and fsynced before `Class.forName(DisuPty)`; JNI load marker follows successful class initialization and `System.load`.
+  - Full interactive PTY test passed twice. First child size was `24 80`; parent wrote `HELLO_FROM_PARENT\n`; child echoed `ECHO=HELLO_FROM_PARENT`; parent resized to `42x123`; child observed `RESIZED=42 123`; `waitChild` returned status 0 and reaped the child. Result markers include `PTY_ALLOC_PASS`, `PTY_READ_WRITE_PASS`, `PTY_TIOCSWINSZ_PASS`, `PTY_WAIT_CHILD_PASS`, and `PTY_SMOKE_PASS`.
+- JNI post-fork review and deterministic error pipe:
+  - Replaced silent child `_exit(126)` setup failures with a `pipe2(O_CLOEXEC)` channel carrying a fixed stage/errno record. EOF indicates successful `execve`; the parent reports a stage-specific `IllegalStateException` on setup/exec failure.
+  - JNI parameter conversion, heap allocation, argv/envp construction, PTY setup, and `sysconf(_SC_OPEN_MAX)` occur before `fork()`. The child uses only the low-level setsid/open/ioctl/dup2/close/chdir/execve/write/_exit path and an FD sweep that preserves the error-pipe writer; no JNI/ART, malloc, stdio, or logging calls occur in the child. An intentionally missing executable deterministically reported `execve (errno=2)`, and `PTY_CHILD_ERROR_PIPE_PASS` was recorded.
+  - This is a static Android/Bionic child-path audit plus an error-pipe runtime test; it is not a substitute for concurrent ART-thread/fork stress. Keep that qualification open before production integration.
+- Build/staging:
+  - New JNI library: ELF64 AArch64 ET_DYN; seven JNI exports; built for Android API 35 with `-Wall -Wextra -Werror`. SHA-256: `1761aa4e08ca2264ce6cc131580f7c6d2cd103d5df7fdc2b82d0be3271eae2eb`.
+  - New validation JAR SHA-256: `418d5d58231f1c7606bcd0f7b10d623c98ad2e77bb10927f2989d1d4a9796665`.
+  - The original pre-error-pipe library SHA `46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080` was preserved as `libdisu_pty.pre-errorpipe.so`; original staged smoke JAR and DEX hashes remained unchanged.
+- Logs/policy:
+  - Captured live and post-run logcat windows; neither contained an `avc: denied` entry. The target DEXEC PID had no matching retained logcat row in the live window; the durable result markers and DEXEC child-exit record are the primary runtime evidence. Wrapper stderr was empty.
+  - Final `disu-ctl status` exit 0 returned `ok=true`, `allow_all_cli=false`, `grants=0`; `disu-ctl list` exit 0 returned `no grants`. No policy mutation occurred.
+  - Final broker audit confirmed PID/Tgid 4977, PPID 1, UID/GID 0, 11 threads, context `u:r:toolbox:s0`, and the original DisuBroker command line. No signal/restart/termination was sent to PID 4977. No frozen infrastructure was changed.
+- Gate decision: the isolated app_process/JNI and standalone PTY blocker is resolved. Gate 2B remains IN_PROGRESS because production-broker PTY integration, concurrent ART stress qualification, and the full integrated regression matrix were intentionally not attempted. Gates 3–6 remain PENDING.
+- Next action: integrate only through a reviewed, separate test-broker path while retaining the tested pipe transport; stress fork/exec under active ART threads; then rerun the complete Gate 2B regression matrix before any gate closure or Gate 3 work.

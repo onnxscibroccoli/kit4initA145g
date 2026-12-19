@@ -2,8 +2,8 @@
   "schema_version": 1,
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
-  "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
-  "updated_at": "2026-12-19T03:47:00Z",
+  "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
+  "updated_at": "2026-12-19T04:20:32Z",
   "active_gate": "2B",
   "gates": {
     "3": {
@@ -52,23 +52,57 @@
         "Isolated smoke entrypoint instrumented with durable fsync-backed marker and System.err markers around main entry and DisuPty class initialization; instrumented DEX rebuilt successfully. DEX SHA-256 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9; staged smoke JAR SHA-256 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4.",
         "Read-only /proc inspection reconciled PID 4977 exact app_process command line and CLASSPATH=/data/data/com.termux/files/home/.disu-broker-build/disu-broker.jar; PID remained PPID 1, UID/GID 0, u:r:toolbox:s0. No restart or signal was sent.",
         "Instrumented DEX strings contain MAIN_ENTER, JNI_LOAD_OK, and PTY_SMOKE_PASS. Launch using app_process /system/bin plus explicit smoke JAR CLASSPATH returned RC 0 but created no marker and emitted no stderr; JNI loading and PTY runtime remain unverified.",
-        "Final disu-ctl status invocation through relay terminated as Killed and was not retried; no policy change was made. This attempt is not counted as a successful status smoke."
+        "Final disu-ctl status invocation through relay terminated as Killed and was not retried; no policy change was made. This attempt is not counted as a successful status smoke.",
+        "2026-12-19T04:20Z — Root cause of the silent RC 0 exit was isolated: dirtyinit-stable-v2 DEXEC starts the requested child with execve(..., envp=NULL), so the caller's Termux environment is not inherited. An environment matrix showed app_process returned RC 0 without main-entry markers when ANDROID_ART_ROOT, ANDROID_I18N_ROOT, and ANDROID_TZDATA_ROOT were absent; supplying all three together, along with the broker-derived Android boot classpaths and explicit smoke CLASSPATH, allowed app_process main() to execute. This was an environment/entrypoint contract failure, not a JNI ELF or symbol failure.",
+        "2026-12-19T04:20Z — Working DEXEC v2+ launch used scripts/dexec-safe.sh with explicit --domain toolbox and /system/bin/sh executing a staged launcher script. The script exported ANDROID_DATA=/data, ANDROID_ROOT=/system, ANDROID_STORAGE=/storage, ANDROID_ART_ROOT=/apex/com.android.art, ANDROID_I18N_ROOT=/apex/com.android.i18n, ANDROID_TZDATA_ROOT=/apex/com.android.tzdata, and the full BOOTCLASSPATH, DEX2OATBOOTCLASSPATH, PATH values read from /proc/4977/environ. It then exec'd /system/bin/app_process -cp <smoke-jar> /system/bin org.onnxscibroccoli.disu.DisuPtySmoke. This avoided both the legacy relay's setexeccon failure and DEXEC's 2048-byte argv limit.",
+        "2026-12-19T04:20Z — Isolated DEXEC v2+ app_process validation PASSED twice. Durable fsync-backed /data/local/tmp/disu/pty-smoke/result.txt contains MAIN_ENTER followed by JNI_LOAD_OK, proving main entry occurred before DisuPty class initialization and System.load completed. The stable-v2 wrapper recorded the toolbox child exit code 0; wrapper stdout/stderr and exit logs were saved under $HOME/.disu-pty-build/gate2b-live-20261218T230439/.",
+        "2026-12-19T04:20Z — Full isolated PTY validation PASSED: allocate PTY; initial slave `stty size` observed 24 80; parent wrote 18 bytes `HELLO_FROM_PARENT\\n`; the PTY echoed the input and child returned ECHO=HELLO_FROM_PARENT; parent applied TIOCSWINSZ 42x123 and child observed RESIZED=42 123; waitChild returned raw wait status 0; the child PID was absent after wait/reap. Durable markers: PTY_ALLOC_PASS, PTY_READ_WRITE_PASS, PTY_TIOCSWINSZ_PASS, PTY_WAIT_CHILD_PASS, PTY_SMOKE_PASS.",
+        "2026-12-19T04:20Z — Added deterministic post-fork child setup reporting in the local untracked disu/runtime/disu_pty_jni.c: a pipe2(O_CLOEXEC) channel carries a fixed {stage, errno} record on child setup or exec failure; EOF indicates successful exec. The child error helper uses write/_exit only and avoids JNI, ART, allocation, stdio, logging, and strerror. A missing executable produced `PTY child setup failed at execve (errno=2)` in the parent; PTY_CHILD_ERROR_PIPE_PASS was recorded.",
+        "2026-12-19T04:20Z — Multithreaded-ART fork review: JNI string conversion, argv/envp construction, allocation, PTY setup, and sysconf(_SC_OPEN_MAX) all occur before fork. The child path contains only setsid/open/ioctl(TIOCSCTTY)/dup2/close/chdir/execve/write/_exit operations and an FD sweep preserving the CLOEXEC error-pipe writer; it makes no JNI/ART or heap/stdio calls. This is a static Android/Bionic child-path audit, not proof against every ART-at-fork/runtime-lock interaction; stress under a concurrently active ART workload remains a residual qualification before broker integration.",
+        "2026-12-19T04:20Z — New JNI library compiled for aarch64 Android API 35 with clang and -Wall -Wextra -Werror; readelf confirmed ELF64 AArch64 ET_DYN and all seven JNI exports. New library SHA-256 1761aa4e08ca2264ce6cc131580f7c6d2cd103d5df7fdc2b82d0be3271eae2eb; new validation smoke JAR SHA-256 418d5d58231f1c7606bcd0f7b10d623c98ad2e77bb10927f2989d1d4a9796665. The originally requested pre-error-pipe library SHA 46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080 was preserved as libdisu_pty.pre-errorpipe.so. The original staged pty-smoke.jar SHA 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4 and classes.dex SHA 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9 also remained intact.",
+        "2026-12-19T04:20Z — Captured a 19,541-line live logcat window and a 16,000-line post-run logcat snapshot. No `avc: denied` entries were found in either captured window. The target DEXEC wrapper PID did not have a matching retained logcat line in the live capture; the durable result.txt markers and DEXEC child-exit log are the authoritative application execution evidence. DEXEC wrapper stderr was empty.",
+        "2026-12-19T04:20Z — Final policy readback after the prior Killed attempt: `disu-ctl status` exit 0 returned ok=true, allow_all_cli=false, grants=0, transport=app_process; `disu-ctl list` exit 0 returned `no grants` (empty grant set). No grant/revoke or policy mutation was issued during this run.",
+        "2026-12-19T04:20Z — Final broker audit: PID/Tgid 4977 remained present, PPID 1, UID/GID 0, 11 threads, SELinux context u:r:toolbox:s0, original DisuBroker command line. No signal, restart, or termination was sent to PID 4977. Frozen infrastructure was not modified; existing dirty tracked files and untracked local runtime files were preserved."
       ],
-      "remaining": "Resolve why app_process exits 0 without entering the instrumented smoke main even with broker-shaped command line and staged DEX/JAR. Prove durable MAIN_ENTER and JNI_LOAD_OK before PTY allocation. Review child post-fork safety and add deterministic error reporting before integration. Do not restart PID 4977 or close Gate 2B until isolated PTY validation passes.",
+      "remaining": "The isolated app_process/JNI/PTY loader blocker is resolved and standalone PTY smoke passes. Keep Gate 2B IN_PROGRESS pending a separately reviewed integration of the PTY backend into DisuBroker.java, an ART-concurrency/fork stress pass, and the full regression matrix against a non-production test broker. Do not alter or restart production broker PID 4977 during that work. Gates 3–6 remain PENDING.",
       "blockers": [
         {
-          "area": "PTY isolated app_process smoke",
-          "status": "BLOCKED",
-          "evidence": "Instrumented smoke DEX/JAR is staged and contains durable markers, but app_process returns RC 0 without creating result.txt or emitting stderr; class main entry and JNI load remain unproven. Broker's exact command line and production CLASSPATH were read from /proc/4977."
+          "area": "Production broker PTY integration and full Gate 2B regression",
+          "status": "PENDING",
+          "evidence": "Standalone DEXEC app_process/JNI/PTy validation passes; the new native library has not been loaded into PID 4977 and no broker integration was attempted in this run. Preserve working pipe transport and test integration against a separate broker instance before Gate 2B closure."
         },
         {
-          "area": "JNI post-fork safety",
+          "area": "Multithreaded ART fork stress qualification",
           "status": "REVIEW_REQUIRED",
-          "evidence": "Prototype forks from ART and performs child setup before exec; require async-signal-safe audit and explicit child error channel before broker integration."
+          "evidence": "Child path is statically constrained to low-level setup/exec operations and deterministic error reporting. Stress under concurrently active ART threads and review Android/Bionic-specific ioctl behavior before production integration."
         }
-      ]
+      ],
+      "isolated_validation": {
+        "status": "PASSED",
+        "verified_at": "2026-12-19T04:20:32Z",
+        "runtime": "dirtyinit-stable-v2 DEXEC v2+; explicit toolbox domain",
+        "main_entry_marker": "MAIN_ENTER",
+        "jni_load_marker": "JNI_LOAD_OK",
+        "pty_checks": [
+          "PTY allocation",
+          "bidirectional PTY read/write",
+          "initial TIOCSWINSZ observed as 24x80",
+          "post-spawn TIOCSWINSZ 42x123 observed by child",
+          "waitChild returned raw status 0 and child was reaped",
+          "CLOEXEC child-setup error pipe reported execve errno=2 deterministically"
+        ],
+        "d_exec_exit_code": 0,
+        "result_file": "/data/local/tmp/disu/pty-smoke/result.txt",
+        "native_library_sha256": "1761aa4e08ca2264ce6cc131580f7c6d2cd103d5df7fdc2b82d0be3271eae2eb",
+        "validation_jar_sha256": "418d5d58231f1c7606bcd0f7b10d623c98ad2e77bb10927f2989d1d4a9796665"
+      },
+      "fork_safety_audit": {
+        "status": "STATIC_AUDIT_AND_ERROR_PIPE_TEST_PASSED",
+        "residual": "Concurrent ART runtime-lock/fork stress has not been performed; retain this as a qualification item before production broker integration.",
+        "child_path": "No JNI, ART, heap allocation, stdio, logging, or strerror calls after fork; setup stages report a fixed errno record over pipe2(O_CLOEXEC)."
+      }
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
-  "regressions": "No production broker restart or kill; no frozen infrastructure modified. Final disu-ctl status relay attempt was terminated as Killed and not retried; final policy readback is not claimed. Prior ledger baseline records allow_all_cli=false and grants=0."
+  "regressions": "No regressions observed in isolated validation. Final `disu-ctl status`: allow_all_cli=false, grants=0; `disu-ctl list`: no grants. Production broker PID 4977 remained PPID 1, UID/GID 0, u:r:toolbox:s0; no restart, signal, or termination. Frozen infrastructure untouched. Pre-existing dirty tracked files and local untracked disu/runtime sources preserved. Gate 2B remains IN_PROGRESS; Gates 3–6 remain PENDING."
 }
