@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "repository": "onnxscibroccoli/kit4initA145g",
+  "branch": "feat/dirtyinit-sud-shim",
+  "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
+  "updated_at": "2026-12-19T03:10:00Z",
+  "active_gate": "2A",
+  "gates": {
+    "3": {
+      "status": "PENDING"
+    },
+    "4": {
+      "status": "PENDING"
+    },
+    "5": {
+      "status": "PENDING"
+    },
+    "6": {
+      "status": "PENDING"
+    },
+    "2A": {
+      "status": "IN_PROGRESS",
+      "evidence": [
+        "Root relay confirms /vendor, /system_ext, /product OverlayFS mounts; approved hosts SHA-256 matches.",
+        "Broker PID 4977 is PPID 1, UID/GID 0, SELinux u:r:toolbox:s0.",
+        "Filesystem socket /data/local/tmp/disu/su.sock exists root:root mode 0666.",
+        "disu-ctl status returned ok=true; audit entries show kernel peer UID 10347, GID 10347, and caller PID."
+      ],
+      "remaining": "Run explicit PING probe and verify broker survives a controlled client disconnect/reconnect; do not claim gate passed until exact exit criteria are demonstrated."
+    },
+    "2B": {
+      "status": "PENDING"
+    }
+  },
+  "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
+  "regressions": "NONE observed in this run; uncommitted DISU files preserved."
+}
