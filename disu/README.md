@@ -200,3 +200,14 @@ Frozen infrastructure remains out of scope: `~/init`, OverlayFS mounts, `/system
 - The next CI attempt exposed a malformed expected-stderr newline in `disu/tests/test-shim-uid.sh`; the test fixture was corrected in commit `35837f5c0608128dbb044106709012ed8ef57d08`.
 - The active DEX broker still returns EOPNOTSUPP (95) for login-shell argv[0], caller environment transport, mount namespace, and non-root target UID. The 0x01–0x0C opcode assignments remain unchanged. These are not complete Gate 3 semantics.
 - Device Commander currently reports the target Android device offline. No live broker cutover, temporary grant, namespace mount, PATH staging, or Gate 4 acceptance test was attempted. Keep Gate 3 IN_PROGRESS and Gate 4 PENDING until broker implementation and live-device acceptance pass.
+
+
+### 2026-12-19 device reconnection and Gate 3 implementation boundary
+
+The Galaxy A14 is reachable again through the authorized Termux device. Current read-only production broker state is PID 10531, PPID 1, UID/GID 0:0, SELinux `u:r:toolbox:s0`, `allow_all_cli=false`, zero grants. No production broker execution, grant, signal, or restart was performed during this preflight.
+
+The local Termux checkout remains at `33c28078628080c9114e9d0a9570ee2bb6289b83` with pre-existing modified and untracked files preserved. Do not reset, clean, checkout over, or overwrite that worktree.
+
+The current broker source still rejects login-shell argv[0], caller environment transport, mount namespace isolation, and non-root target UID with EOPNOTSUPP (95). Gate 3 is not passed. Pipe execution still uses Java ProcessBuilder; the PTY JNI child path lacks child-side namespace and UID/GID setup. Implement and validate these capabilities against a non-production broker/socket before any production cutover.
+
+A fresh native artifact for commit `7db90bd0b2997eca15108667ad7b12e7eda7e9af` has `BUILD_COMMIT` matching and all 11 SHA256SUMS entries independently verified. The remote branch subsequently advanced to `554c7257f793906cea079c0989da81daf68362a4`; that artifact is not bound to the later documentation-only HEAD.
