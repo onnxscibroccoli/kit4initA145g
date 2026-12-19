@@ -190,3 +190,13 @@ Gate 3 therefore remains IN_PROGRESS. Do not expose these flags as supported or 
 For source commit `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`, native/Manager workflow run `50445213836` and companion workflow run `50445213784` completed successfully; Manager-only run `50445213831` also succeeded. The native artifact's `BUILD_COMMIT` matched that source commit, and all eleven `SHA256SUMS` entries verified. These results apply to `ebe7cbaf`; rerun CI after subsequent `disu/**` changes to bind artifacts to the resulting commit.
 
 Frozen infrastructure remains out of scope: `~/init`, OverlayFS mounts, `/system/etc/hosts`, `~/broccoli-dns`, overlay-image scripts, and DirtyInit binaries must not be modified.
+
+
+### Focused Gate 3/4 sprint preflight — 2026-12-19
+
+- Remote branch reconciliation found `e6721589b415fb22f8b463827508c678d4b2b008` at sprint start; branch subsequently advanced through the CI repair commits.
+- The previously supplied `disu-aarch64-manager.zip` is bound to `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`. Its internal SHA256SUMS validates, but it is stale for newer branch heads and is not evidence of a current build.
+- The strict UID parser CI run at `e6721589` exposed two `-Werror=unused-result` diagnostics for ignored stdout/stderr writes. `disu/disu_shim.c` now uses checked full writes (EINTR and partial-write handling) in commit `439554ce8cc805067f9fce90ad27bf3b928208e0`.
+- The next CI attempt exposed a malformed expected-stderr newline in `disu/tests/test-shim-uid.sh`; the test fixture was corrected in commit `35837f5c0608128dbb044106709012ed8ef57d08`.
+- The active DEX broker still returns EOPNOTSUPP (95) for login-shell argv[0], caller environment transport, mount namespace, and non-root target UID. The 0x01–0x0C opcode assignments remain unchanged. These are not complete Gate 3 semantics.
+- Device Commander currently reports the target Android device offline. No live broker cutover, temporary grant, namespace mount, PATH staging, or Gate 4 acceptance test was attempted. Keep Gate 3 IN_PROGRESS and Gate 4 PENDING until broker implementation and live-device acceptance pass.
