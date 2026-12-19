@@ -176,3 +176,12 @@
   - Companion workflow artifact `disu-manager-debug-apk` (artifact ID `17291984298`) reports GitHub artifact digest `sha256:7dd6c9bf6839711198c3debebcc323441c55f0b498a4c0e5fbd18c708ba12ee5`. Native artifact digest: `sha256:db349eacad7b38fc653a3605ed6539d29993df2fcb028f465d3c0881f49e26e4`.
 - Frozen infrastructure: no edits or commands against `~/init`, OverlayFS, hosts, `~/broccoli-dns`, overlay-image scripts, DirtyInit binaries, or protocol header. Production broker was not restarted or signalled. Default-deny remains intact.
 - Next action: continue Gate 3 implementation from the current broker/ JNI architecture; retain fail-closed behavior until each new pre-exec capability is implemented and independently verified. Do not begin Gate 4 while Gate 3 remains incomplete.
+
+
+## Strict target UID parser hardening — 2026-12-19T05:07:00Z
+
+- Remote code commit: `bebbb2b6a1df98c007dbe8ee84f6b55ecb3aa52e` (`disu/disu_shim.c`). The shim now rejects empty, signed, whitespace-prefixed, non-decimal, overflowing, and reserved `UINT32_MAX` UID arguments. `UINT32_MAX` remains reserved as the v1 default-root sentinel, preventing explicit invalid input from aliasing root.
+- Rebuilt with Termux AArch64 clang using `-O2 -Wall -Wextra -Werror -std=c11`; build exit 0. Source SHA-256: `66f25825cbe07ef6fe7e798859b02c452d52935a36b7fdb1f73ecb6cea211655`. Test binary SHA-256: `ae548ba0da3740356c48e6b061ce29609c8b61a8e7602f57674aa4896c2bb71f`.
+- Exact negative cases `-1`, `+1`, ` 1`, `1x`, `4294967295`, and `4294967296` each returned exit 64, empty stdout, and stderr exactly `su: invalid UID\\n`.
+- A syntactically valid `-u 0 -c id` request reached the live broker and was denied by the default-deny policy: exit 126, stderr exactly `su: authorization/spawn denied: Permission denied (errno=13)\\n`. No grant or revoke was performed in this validation.
+- This hardening does not implement the broker-side Gate 3 semantics. Gate 3 remains IN_PROGRESS; no protocol header or frozen infrastructure was changed.
