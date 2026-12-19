@@ -10,7 +10,7 @@ BIN="$TMP/disu-shim"
 "$CC" -O2 -Wall -Wextra -Werror -std=c11 -I "$ROOT/disu" \
   "$ROOT/disu/disu_shim.c" -o "$BIN"
 
-printf '%s\\n' 'su: invalid UID' > "$TMP/expected.stderr"
+printf '%s\n' 'su: invalid UID' > "$TMP/expected.stderr"
 values=(-1 +1 ' 1' 1x 4294967295 4294967296)
 for value in "${values[@]}"; do
   set +e
