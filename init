@@ -5,7 +5,6 @@ DIRTYINIT="$HOME/dirtyinit"
 DNS_START="${BROCCOLI_DNS_START:-$HOME/broccoli-dns/start.sh}"
 HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
 HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
-STOCK_HOSTS_SHA=425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4
 OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
 BACKUP_DIR="${BROCCOLI_BACKUP_DIR:-/storage/3639-6563/overlay-backups}"
 LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
@@ -13,21 +12,11 @@ MANIFEST="$LKG.sha256"
 export BROCCOLI_DEXEC_BIN="$HOME/dirtyinit-stable-v2"
 export PATH="$HOME/bin:$PATH"
 
-DISABLE_HOSTS=0
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --disable-hosts) DISABLE_HOSTS=1; shift ;;
-    -h|--help)
-      echo "Usage: $0 [--disable-hosts]"
-      exit 0
-      ;;
-    *)
-      echo "ERROR: unsupported argument: $1" >&2
-      echo "Usage: $0 [--disable-hosts]" >&2
-      exit 64
-      ;;
-  esac
-done
+if [ "$#" -gt 0 ]; then
+  echo "ERROR: this bootstrap has no filtering-disable option; unsupported argument: $1" >&2
+  echo "Usage: $0" >&2
+  exit 64
+fi
 
 status_class() { printf 'STATUS:%s %s\n' "$1" "$2"; }
 fail() { status_class failed-safely "$*"; exit 1; }
@@ -80,32 +69,18 @@ else
   status_class already-healthy "OverlayFS /vendor /system_ext /product"
 fi
 
-# Hosts are default-on. The only opt-out is --disable-hosts.
-if [ "$DISABLE_HOSTS" -eq 1 ]; then
-  MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts opt-out"
-  if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
-    "$DIRTYINIT" umount /system/etc/hosts || fail "cannot unmount approved hosts bind"
-    MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot verify hosts opt-out mount state"
-    if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
-      fail "hosts bind remains active after --disable-hosts"
-    fi
-  fi
-  LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
-  [ "$LIVE_HOSTS_HASH" = "$STOCK_HOSTS_SHA" ] || fail "stock hosts hash mismatch after opt-out (got $LIVE_HOSTS_HASH)"
-  status_class skipped "hosts blocking disabled; stock hosts restored"
+# Ad-blocking hosts are mandatory default-on. Never unmount or fall back to stock.
+CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
+[ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
+if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+  status_class already-healthy "approved hosts bind already active"
 else
-  CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
-  [ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
-  MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
-  if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
-    status_class already-healthy "hosts bind already active"
-  else
-    "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
-    status_class initialized "approved hosts file bind mounted"
-  fi
-  LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
-  [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
+  "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
+  status_class initialized "approved hosts file bind mounted"
 fi
+LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
+[ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
 
 # Start the complete existing resolver stack; its own startup script verifies
 # dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
