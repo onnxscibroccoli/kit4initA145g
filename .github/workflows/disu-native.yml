@@ -18,6 +18,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Verify mandatory hosts and Broccoli DNS defaults
+        run: |
+          chmod +x scripts/test-filtering-defaults.sh
+          ./scripts/test-filtering-defaults.sh
+
       - name: Checkout exact triggering commit
         uses: actions/checkout@v4
         with:
