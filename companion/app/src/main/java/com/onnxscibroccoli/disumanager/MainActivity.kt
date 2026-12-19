@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.LocalSocket
+import android.net.Uri
 import android.net.LocalSocketAddress
 import android.os.Bundle
 import android.view.Gravity
@@ -13,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -27,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var auditText: TextView
     private lateinit var moduleText: TextView
+    private lateinit var repoText: TextView
     private lateinit var targetUid: EditText
 
     private val socketPath = "/data/local/tmp/disu/su.sock"
@@ -34,7 +37,7 @@ class MainActivity : Activity() {
     private val maxModuleZipBytes = 32 * 1024 * 1024
     private val maxExpandedModuleBytes = 128L * 1024 * 1024
     private val reposSha256 =
-        "633d55dcc21c4ff2c3080893d7ee5fdeae8f478774f383c9f5c130ab76dbabb7"
+        "2d674cf273306f6b609dd12451c772900cfa19be9c8925d6cbe7c9fdda497953"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,11 +86,39 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("Modules"))
         val reposOk = verifyBundledRepos()
         root.addView(TextView(this).apply {
-            text = if (reposOk) "Bundled repos.json: SHA-256 verified (empty safe defaults)"
-                else "Bundled repos.json: INTEGRITY CHECK FAILED"
+            text = if (reposOk) "Repository catalog: SHA-256 verified"
+                else "Repository catalog: INTEGRITY CHECK FAILED"
             textSize = 13f
             setPadding(0, 4, 0, 8)
         })
+        repoText = TextView(this).apply {
+            text = if (reposOk) "Loading bundled repository sources…" else "Repository sources unavailable"
+            textSize = 13f
+            setTextIsSelectable(true)
+        }
+        root.addView(repoText)
+        if (reposOk) {
+            val sources = loadBundledRepos()
+            for (i in 0 until sources.length()) {
+                val source = sources.optJSONObject(i) ?: continue
+                val name = source.optString("name", "Unnamed source")
+                val ecosystem = source.optString("ecosystem", "custom")
+                val catalogUrl = source.optString("catalog_url")
+                val description = source.optString("description")
+                root.addView(TextView(this).apply {
+                    text = "$name [$ecosystem]\\n$description\\n$catalogUrl"
+                    textSize = 13f
+                    setPadding(0, 8, 0, 4)
+                    setTextIsSelectable(true)
+                })
+                if (catalogUrl.startsWith("https://")) {
+                    root.addView(button("Open $name") {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(catalogUrl)))
+                    })
+                }
+            }
+            repoText.text = "Bundled sources are browseable references. Catalog synchronization, custom-source adapters, and module installation remain staged work."
+        }
         moduleText = TextView(this).apply {
             text = "No module archive inspected"
             textSize = 13f
@@ -246,6 +277,11 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             false
         }
+
+    private fun loadBundledRepos(): JSONArray =
+        JSONObject(
+            String(assets.open("repos.json").use { it.readBytes() }, StandardCharsets.UTF_8)
+        ).optJSONArray("repositories") ?: JSONArray()
 
     private fun selectModuleZip() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
