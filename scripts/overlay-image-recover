@@ -1,0 +1,61 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+
+IMAGE=/sdcard/overlay_scratch.img
+BACKUP_DIR=/storage/3639-6563/overlay-backups
+DIRTYINIT="$HOME/dirtyinit"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --image) IMAGE="$2"; shift 2 ;;
+    --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
+    --dirtyinit) DIRTYINIT="$2"; shift 2 ;;
+    *) echo "Usage: overlay-image-recover [--image PATH] [--backup-dir DIR] [--dirtyinit PATH]" >&2; exit 64 ;;
+  esac
+done
+LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
+MANIFEST="$LKG.sha256"
+status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+fail() { status failed-safely "$*"; exit 1; }
+
+[ -x "$DIRTYINIT" ] || fail "DirtyInit relay CLI unavailable"
+[ -x "$(command -v e2fsck)" ] || fail "e2fsck unavailable"
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect init mount table"
+if printf '%s\n' "$MOUNTS" | grep -Fq '/dev/.overlay'; then
+  status already-healthy "/dev/.overlay mounted; never fsck or replace mounted image"
+  exit 0
+fi
+
+for bf in /sys/block/loop*/loop/backing_file; do
+  [ -r "$bf" ] || continue
+  if grep -Fq "$(basename "$IMAGE")" "$bf"; then
+    fail "scratch image remains attached to a loop device while /dev/.overlay is absent"
+  fi
+done
+
+if [ -f "$IMAGE" ] && e2fsck -fn "$IMAGE" >/dev/null 2>&1; then
+  status already-healthy "unmounted scratch image passed offline e2fsck"
+  exit 0
+fi
+
+[ -f "$LKG" ] || fail "scratch image missing/corrupt and LKG image unavailable"
+[ -f "$MANIFEST" ] || fail "LKG manifest missing"
+(cd "$BACKUP_DIR" && sha256sum -c "$(basename "$MANIFEST")") || fail "LKG SHA-256 manifest mismatch"
+e2fsck -fn "$LKG" || fail "LKG failed offline e2fsck"
+
+if [ -f "$IMAGE" ]; then
+  PRESERVE="$IMAGE.pre-recovery-$(date +%Y%m%d-%H%M%S)"
+  cp -p "$IMAGE" "$PRESERVE" || fail "cannot preserve prior scratch image"
+  [ "$(sha256sum "$IMAGE" | awk '{print $1}')" = "$(sha256sum "$PRESERVE" | awk '{print $1}')" ] || fail "preserved image checksum mismatch"
+fi
+
+mkdir -p "$(dirname "$IMAGE")"
+TMP="$IMAGE.recovery.tmp.$$"
+trap 'rm -f "$TMP"' EXIT HUP INT TERM
+cp -p "$LKG" "$TMP" || fail "cannot stage LKG recovery image"
+LKG_HASH="$(sha256sum "$LKG" | awk '{print $1}')"
+TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
+[ "$LKG_HASH" = "$TMP_HASH" ] || fail "staged recovery image SHA-256 mismatch"
+e2fsck -fn "$TMP" || fail "staged recovery image failed offline e2fsck"
+mv -f "$TMP" "$IMAGE" || fail "atomic scratch image recovery install failed"
+trap - EXIT HUP INT TERM
+status recovered "restored verified SD LKG to $IMAGE sha256=$LKG_HASH"

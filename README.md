@@ -16,7 +16,7 @@ See **[agent.md](agent.md)** for the hosts-file updater specification, candidate
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- Safe file-level bind-mount workaround for `/system/etc/hosts` (approval-gated; candidate staged, stock hosts remain active)
+- Approved file-level bind-mount for `/system/etc/hosts` (default-on in manual `~/init`; `--disable-hosts` opt-out)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
 - 2026-12-18 scratch-image recovery, loop-device fix, and verified periodic external-SD backups
@@ -67,13 +67,13 @@ These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit
 
 ## Current Reconciliation — 2026-12-18 (historical comparison to 2026-12-16)
 
-The 2026-12-16 reconciliation log records a historically active `/system/etc/hosts` file bind. Current 2026-12-18 state is different: `/dev/.overlay` is ext4 RW and OverlayFS is active on `/vendor`, `/system_ext`, and `/product`, but no hosts bind is active and `/system/etc/hosts` remains stock (SHA-256 `425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4`). The staged candidate remains inside the scratch image and requires explicit approval before activation. The scratch image was recovered and repaired on a copy; periodic frozen snapshots are now written to the external SD. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
+The 2026-12-16 reconciliation and the pre-activation checkpoint on 2026-12-18 recorded stock `/system/etc/hosts` (SHA-256 `425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4`) with no active bind. After the subsequent operator approval, the staged candidate was mounted by default in the manual init flow; its SHA-256 is enforced before binding. The scratch image was recovered and repaired on a copy; periodic frozen snapshots are now written to the external SD. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
 
 ## Scratch image recovery and periodic backup — 2026-12-18
 
 The original 256 MiB scratch image survived reboot and matched its recorded SHA-256. Its ext4 journal/summary metadata was repaired on a separate copy; the original remains preserved. DirtyInit's loop-node calculation was corrected for Linux's loop minor-number shift (`minor = index << 3`), and the rebuilt CLI successfully mounted the recovered image. `/dev/.overlay`, `/vendor`, `/system_ext`, and `/product` are currently verified RW.
 
-The Termux runsv service snapshots the image every 30 minutes to `/storage/3639-6563/overlay-backups`. It freezes `/dev/.overlay` through the init relay during each copy, verifies the snapshot SHA-256 and ext4 consistency, then thaws the filesystem. It keeps 24 timestamped snapshots. The Termux:Boot hook requests an initial backup after reboot. A full reboot-start test remains pending. See [the detailed recovery and restore procedure](notes/overlay-image-recovery-backup-20261218.md), [the DirtyInit source patch](patches/dirtyinit-overlay-image-safety-20261218.patch), [the backup script](scripts/overlay-image-backup), and [the fail-closed restore helper](scripts/overlay-image-restore).
+The Termux runsv service snapshots the image every 30 minutes to `/storage/3639-6563/overlay-backups`. It freezes `/dev/.overlay` through the init relay during each copy, verifies the snapshot SHA-256 and ext4 consistency, then thaws the filesystem. The current backup script maintains one verified `overlay_scratch.img.LKG` plus its SHA-256 manifest; older timestamped recovery snapshots are retained as historical fallback. The Termux:Boot hook requests an initial backup after reboot. A full reboot-start test remains pending. See [the detailed recovery and restore procedure](notes/overlay-image-recovery-backup-20261218.md), [the DirtyInit source patch](patches/dirtyinit-overlay-image-safety-20261218.patch), [the backup script](scripts/overlay-image-backup), and [the fail-closed restore helper](scripts/overlay-image-restore).
 
 ## Goals
 
@@ -241,3 +241,21 @@ The DISU protocol, native broker/shim/control source, and Android companion are 
 ## DISU broker implementation status — 2026-12-17
 
 An experimental native broker, framed `su` client, control CLI, and Makefile are present under [disu/](disu/README.md). The sources compile on the SM-A146U using Termux clang with `-Wall -Wextra -Werror`. They are staged under `/data/local/tmp/disu/bin`, but the custom broker ELF is killed by SIGKILL when launched through the current DEXEC toolbox path. Consequently `su.sock` is absent, command requests return `ENOENT (2)`, and the broker stream/policy RPC gates remain unverified. No PATH hook or init change was made. The Android Manager now has a source-level 0x09/0x0A client for status, UID policy, and audit, plus safe ZIP metadata/SHA-256 inspection; module lifecycle operations remain disabled, and the APK has not yet been rebuilt or runtime-tested against the broker. See [the exact run log](notes/disu-single-pass-implementation-20261217.md). Do not use this build as a production root broker.
+
+
+## Current engineering state — 2026-12-18
+
+This section supersedes earlier pre-activation status notes above.
+
+- Starting branch/HEAD: `feat/dirtyinit-sud-shim` at `507f01314ff8639cea36887e3b4c5f3cf1e4b622`.
+- Privilege remains manual: the operator starts SamsungRootKit/DirtyInit; `~/init` never launches an exploit, claims Termux:Boot privilege, or installs a privileged boot hook.
+- `~/init.back.20261218` preserves the prior init (SHA-256 `135924c8e3782f339a7834526b44678b2a34d54baa81e209ffff89b34ff239e2`).
+- `~/init` is idempotent and default-on for the approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) and the complete existing DNS stack. `--disable-hosts` is the only hosts opt-out.
+- OverlayFS remains limited to `/vendor`, `/system_ext`, and `/product`; no full `/system` overlay is attempted.
+- The DNS stack uses dnsmasq on `127.0.0.1:5353` and `[::1]:5353`, dnsproxy on `127.0.0.1:5354`, DNS-over-TLS to `tls://dns.google:853`, and the existing idempotent IPv4 UDP/TCP REDIRECT chain. No plaintext fallback or external IPv6 interception is claimed.
+- Recovery helper `scripts/overlay-image-recover` checks mount state before filesystem checks, refuses attached-but-unmounted loop images, preserves corrupt images, and restores only from a manifest-verified, offline-`e2fsck -fn`-clean LKG.
+- Backup script `scripts/overlay-image-backup` atomically refreshes one SD LKG after freeze/copy/hash/offline-e2fsck/thaw. The previous dated recovery image remains preserved.
+- `scripts/test-overlay-image-recover` passed missing-image recovery, corrupt-image preservation/recovery, mounted-image no-touch guard, and bad-manifest fail-closed tests.
+- DISU work remains isolated and untouched by this overlay/hosts/DNS change.
+
+Run `bash -n ~/init` and `~/init` from Termux after the manual relay is live. A successful run prints `BROCCOLI_DNS_START_VERIFIED`, DNS query-test results, and a verified LKG snapshot status.

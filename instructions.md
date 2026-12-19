@@ -151,9 +151,9 @@ chmod 700 ~/init
 
 The script checks current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` attaches the existing `/data/media/0/overlay_scratch.img` through a free loop device and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`. The bootstrap does not format, replace, or shrink the image; a smaller valid image may be extended to the configured size.
 
-Hosts activation is disabled by default. The staged candidate inside the scratch image is not installed unless the operator explicitly runs `~/init --enable-hosts --confirm-hosts I_ACCEPT_HOSTS_CHANGE` after approving the exact candidate. The default bootstrap leaves `/system/etc/hosts` untouched.
+The approved staged hosts candidate is default-on. `~/init` verifies SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954` before file-level binding it to `/system/etc/hosts`. The only opt-out is `~/init --disable-hosts`; the legacy `--enable-hosts` and `--confirm-hosts` flags are rejected. A missing candidate or hash mismatch fails closed.
 
-A periodic backup service is installed under Termux runsv and a Termux:Boot hook. It snapshots the image every 30 minutes to `/storage/3639-6563/overlay-backups`, freezing `/dev/.overlay` through the init relay while copying, then checking SHA-256 and ext4 consistency. The service keeps the newest 24 timestamped snapshots. If a restore is required, first ensure `/dev/.overlay` is unmounted and no loop device references the image, then run `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE`. The helper verifies the snapshot and preserves the current image before replacement. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md). A full reboot/automatic-start validation remains pending.
+A periodic Termux runsv backup service maintains one verified last-known-good image at `/storage/3639-6563/overlay-backups/overlay_scratch.img.LKG` plus its `.sha256` manifest. It freezes `/dev/.overlay` through the already-running manual relay, copies, compares SHA-256, runs offline `e2fsck -fn` on the copy, thaws, and atomically replaces the LKG. The older timestamped recovery image is retained. The Termux:Boot hook only starts the unprivileged supervisor and requests a backup; it does not create root or start DirtyInit. For restore, `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` refuses while mounted. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
 
 The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit`, SamsungRootKit has been run, and the DirtyInit exploit has been triggered so the init relay is live. It does not launch either app or exploit automatically.
 
@@ -203,3 +203,10 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 - `/system/etc/hosts` remains stock; no bind mount is active. The staged candidate is not approved or installed.
 
 **Disclaimer**: Research / educational use only. Temporary root. Use at your own risk.
+
+
+## Current default-on behavior — 2026-12-18
+
+Run `~/init` from Termux only after the manual DirtyInit relay is live. It verifies the relay identity, checks/recoveries the unmounted scratch image from the manifest-verified SD LKG when needed, verifies the three OverlayFS targets, activates the approved hosts file by default, starts the complete existing DNS stack, tests blocked and upstream DNS answers, and writes a frozen, verified single-LKG backup. Use `~/init --disable-hosts` only to skip hosts activation. Do not run `e2fsck` against the mounted source image.
+
+Recovery regression tests: `scripts/test-overlay-image-recover`. The helper uses isolated temporary ext4 fixtures and covers missing/corrupt recovery, mounted-image refusal, and invalid-manifest failure.

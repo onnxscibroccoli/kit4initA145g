@@ -1,78 +1,213 @@
 #!/data/data/com.termux/files/usr/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 
-ENABLE_HOSTS=0
-ENABLE_DNS=0
-HOSTS_CONFIRM=""
+DIRTYINIT="$HOME/dirtyinit"
+DNS_START="${BROCCOLI_DNS_START:-$HOME/broccoli-dns/start.sh}"
+HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
+HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
+OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
+BACKUP_DIR="${BROCCOLI_BACKUP_DIR:-/storage/3639-6563/overlay-backups}"
+LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
+MANIFEST="$LKG.sha256"
+export BROCCOLI_DEXEC_BIN="$HOME/dirtyinit-stable-v2"
+export PATH="$HOME/bin:$PATH"
+
+DISABLE_HOSTS=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --enable-hosts) ENABLE_HOSTS=1; shift ;;
-    --confirm-hosts)
-      [ "$#" -ge 2 ] || { echo "ERROR: --confirm-hosts requires a token" >&2; exit 64; }
-      HOSTS_CONFIRM="$2"; shift 2 ;;
-    --dns) ENABLE_DNS=1; shift ;;
-    *) echo "Usage: $0 [--dns] [--enable-hosts --confirm-hosts I_ACCEPT_HOSTS_CHANGE]" >&2; exit 64 ;;
+    --disable-hosts) DISABLE_HOSTS=1; shift ;;
+    -h|--help)
+      echo "Usage: $0 [--disable-hosts]"
+      exit 0
+      ;;
+    *)
+      echo "ERROR: unsupported argument: $1" >&2
+      echo "Usage: $0 [--disable-hosts]" >&2
+      exit 64
+      ;;
   esac
 done
-if [ "$ENABLE_HOSTS" -eq 1 ] && [ "$HOSTS_CONFIRM" != "I_ACCEPT_HOSTS_CHANGE" ]; then
-  echo "ERROR: hosts activation requires --confirm-hosts I_ACCEPT_HOSTS_CHANGE" >&2
-  exit 64
+
+status_class() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+fail() { status_class failed-safely "$*"; exit 1; }
+
+[ -x "$DIRTYINIT" ] || fail "DirtyInit CLI missing/not executable: $DIRTYINIT"
+[ -x "$HOME/dirtyinit-stable-v2" ] || fail "stable DEXEC binary missing"
+[ -x "$DNS_START" ] || fail "DNS orchestrator missing/not executable: $DNS_START"
+
+echo "A14 manual init — SM-A146U / Android 15"
+echo "Privilege is supplied only by the already-running manual DirtyInit relay."
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || fail "manual DirtyInit relay unavailable: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "relay is not uid=0"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "relay context mismatch"
+status_class initialized "manual relay verified"
+
+# Recovery helper checks mount state first and never fscks a mounted image.
+RECOVER_HELPER="$HOME/kit4initA145g/scripts/overlay-image-recover"
+[ -x "$RECOVER_HELPER" ] || fail "overlay recovery helper missing/not executable"
+"$RECOVER_HELPER" --image "$OVERLAY_IMAGE" --backup-dir "$BACKUP_DIR" --dirtyinit "$DIRTYINIT" || fail "scratch image recovery/preflight failed"
+
+# Reconcile OverlayFS without detaching, stacking, or reformatting anything.
+OVERLAY_CHANGED=0
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || OV_STATUS=""
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /vendor'; then
+  "$DIRTYINIT" overlay setup /vendor || fail "overlay setup /vendor failed"
+  OVERLAY_CHANGED=1
 fi
-
-DIRTYINIT="${HOME}/dirtyinit"
-export BROCCOLI_DEXEC_BIN="${HOME}/dirtyinit-stable-v2"
-export PATH="${HOME}/bin:${PATH}"
-if [ ! -x "$DIRTYINIT" ]; then
-  echo "ERROR: DirtyInit CLI not found or not executable: $DIRTYINIT" >&2
-  exit 1
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "overlay status failed after /vendor"
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /system_ext'; then
+  "$DIRTYINIT" overlay setup /system_ext || fail "overlay setup /system_ext failed"
+  OVERLAY_CHANGED=1
 fi
-
-echo "A14 Overlay bootstrap — SM-A146U / A146USQUKEZJ3"
-echo "Prerequisite: run SamsungRootKit, then trigger DirtyInit so the init relay is live."
-
-# The first missing overlay setup attaches the existing scratch ext4 image.
-# It never formats, replaces, or shrinks the image; smaller valid images may
-# be extended to the configured size without discarding existing data.
-status="$("$DIRTYINIT" overlay status 2>&1 || true)"
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "overlay status failed after /system_ext"
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /product'; then
+  "$DIRTYINIT" overlay setup /product || fail "overlay setup /product failed"
+  OVERLAY_CHANGED=1
+fi
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "final overlay status failed"
 for target in /vendor /system_ext /product; do
-  if printf '%s\n' "$status" | grep -Fq "mount:  $target"; then
-    echo "==> $target already active; skip"
-  else
-    echo "==> overlay setup $target"
-    "$DIRTYINIT" overlay setup "$target"
-    status="$("$DIRTYINIT" overlay status 2>&1 || true)"
-  fi
+  printf '%s\n' "$OV_STATUS" | grep -Fq "mount:  $target" || fail "OverlayFS target not active: $target"
 done
-
-echo "==> overlay status"
-"$DIRTYINIT" overlay status
-
-# Hosts are approval-gated. The scratch image may contain a staged candidate,
-# but the default bootstrap never activates it or changes /system/etc/hosts.
-if [ "$ENABLE_HOSTS" -eq 1 ]; then
-  mounts="$("$DIRTYINIT" mount 2>&1 || true)"
-  if printf '%s\n' "$mounts" | grep -Fq ' /system/etc/hosts '; then
-    echo "Hosts bind already active; leaving it unchanged."
-  else
-    echo "==> ensuring hosts backing file"
-    "$DIRTYINIT" mkdir -p /dev/.overlay/system_bind/etc
-    if ! "$DIRTYINIT" cat /dev/.overlay/system_bind/etc/hosts >/dev/null 2>&1; then
-      "$DIRTYINIT" cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
-    fi
-    echo "==> activating explicitly approved file-level hosts bind"
-    "$DIRTYINIT" mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
-  fi
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect init mount table"
+printf '%s\n' "$MOUNTS" | grep -Fq ' /dev/.overlay ' || fail "/dev/.overlay ext4 mount missing"
+for target in /vendor /system_ext /product; do
+  printf '%s\n' "$MOUNTS" | grep -Fq " $target " || fail "mount-table entry missing: $target"
+done
+if [ "$OVERLAY_CHANGED" -eq 1 ]; then
+  status_class initialized "OverlayFS targets reconciled"
 else
-  echo "Hosts unchanged: no explicit approval flag supplied."
+  status_class already-healthy "OverlayFS /vendor /system_ext /product"
 fi
 
-echo "==> final mount verification"
-"$DIRTYINIT" mount | grep -E '(/dev/.overlay| /vendor | /system_ext | /product | /system/etc/hosts )' || true
-echo "==> hosts content"
-"$DIRTYINIT" cat /system/etc/hosts
+# Hosts are default-on. The only opt-out is --disable-hosts.
+if [ "$DISABLE_HOSTS" -eq 1 ]; then
+  status_class skipped "hosts activation explicitly disabled"
+else
+  CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
+  [ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
+  MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
+  if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+    status_class already-healthy "hosts bind already active"
+  else
+    "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
+    status_class initialized "approved hosts file bind mounted"
+  fi
+  LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
+  [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
+fi
+
+# Start the complete existing resolver stack; its own startup script verifies
+# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
+DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
+  printf '%s\n' "$DNS_OUTPUT" >&2
+  fail "Broccoli DNS startup failed"
+}
+printf '%s\n' "$DNS_OUTPUT"
+printf '%s\n' "$DNS_OUTPUT" | grep -Fq 'BROCCOLI_DNS_START_VERIFIED' || fail "DNS startup verification marker missing"
+
+# Verify the expected local sockets at kernel procfs level.
+grep -Fq '0100007F:14E9' /proc/net/udp || fail "dnsmasq IPv4 UDP 127.0.0.1:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/udp || fail "dnsproxy UDP 127.0.0.1:5354 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/udp6 || fail "dnsmasq IPv6 UDP [::1]:5353 missing"
+grep -Fq '0100007F:14E9' /proc/net/tcp || fail "dnsmasq IPv4 TCP 127.0.0.1:5353 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/tcp6 || fail "dnsmasq IPv6 TCP [::1]:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 missing"
+status_class initialized "whole DNS stack and IPv4 interception verified"
+
+# DNS functional test: hosts block must return 0.0.0.0; ordinary name must
+# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
+python - <<'PY'
+import socket, struct, random
+
+def query(name, family=socket.AF_INET):
+    labels = name.rstrip(".").split(".")
+    qname = b"".join(bytes([len(x)]) + x.encode("ascii") for x in labels) + b"\0"
+    ident = random.randrange(1, 65535)
+    packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    s.settimeout(4)
+    addr = ("127.0.0.1", 5353) if family == socket.AF_INET else ("::1", 5353)
+    s.sendto(packet, addr)
+    data, _ = s.recvfrom(4096)
+    s.close()
+    if len(data) < 12 or struct.unpack("!H", data[:2])[0] != ident:
+        raise RuntimeError("invalid DNS response")
+    flags, answers = struct.unpack("!HH", data[2:6])
+    if flags & 15:
+        raise RuntimeError(f"{name}: DNS RCODE={flags & 15}")
+    off = 12
+    while data[off] != 0:
+        off += data[off] + 1
+    off += 5
+    found = []
+    for _ in range(answers):
+        if data[off] & 0xC0 == 0xC0:
+            off += 2
+        else:
+            while data[off] != 0:
+                off += data[off] + 1
+            off += 1
+        typ, cls, ttl, rdlen = struct.unpack("!HHIH", data[off:off+10])
+        off += 10
+        rdata = data[off:off+rdlen]
+        off += rdlen
+        if typ == 1 and rdlen == 4:
+            found.append(socket.inet_ntoa(rdata))
+    return found
+
+blocked = query("adservice.google.com")
+if "0.0.0.0" not in blocked:
+    raise SystemExit(f"hosts block test failed: {blocked}")
+normal = query("example.com")
+if not normal:
+    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
+blocked6 = query("adservice.google.com", socket.AF_INET6)
+if "0.0.0.0" not in blocked6:
+    raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
+print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
+PY
+status_class already-healthy "DNS functional queries passed"
+
+# Create a fresh, single last-known-good SD image only after a frozen copy
+# passes hash verification and offline e2fsck. Never fsck the mounted source.
+[ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
+[ -d /storage/3639-6563 ] || fail "external SD unavailable"
+command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
+mkdir -p "$BACKUP_DIR"
+TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
+MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
+FROZEN=0
+WATCHDOG=""
+thaw_overlay() {
+  if [ "$FROZEN" -eq 1 ]; then
+    "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 || true
+    FROZEN=0
+  fi
+}
+cleanup_backup() {
+  thaw_overlay
+  [ -z "$WATCHDOG" ] || kill "$WATCHDOG" 2>/dev/null || true
+  rm -f "$TMP" "$MTMP"
+}
+trap cleanup_backup EXIT HUP INT TERM
+"$DIRTYINIT" sync || fail "sync before snapshot failed"
+( sleep 120; "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 ) >/dev/null 2>&1 &
+WATCHDOG=$!
+"$DIRTYINIT" fsfreeze --freeze /dev/.overlay || fail "cannot freeze overlay filesystem; backup not attempted"
+FROZEN=1
+cp -p "$OVERLAY_IMAGE" "$TMP" || fail "SD snapshot copy failed"
+SRC_HASH="$(sha256sum "$OVERLAY_IMAGE" | awk '{print $1}')"
+TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
+[ "$SRC_HASH" = "$TMP_HASH" ] || fail "snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
+e2fsck -fn "$TMP" || fail "offline e2fsck rejected snapshot; previous LKG preserved"
+thaw_overlay
+kill "$WATCHDOG" 2>/dev/null || true
+WATCHDOG=""
+printf '%s  %s\n' "$SRC_HASH" "$(basename "$LKG")" > "$MTMP"
+mv -f "$TMP" "$LKG" || fail "atomic LKG image replacement failed"
+mv -f "$MTMP" "$MANIFEST" || fail "LKG manifest replacement failed"
+(cd "$BACKUP_DIR" && sha256sum -c "$(basename "$MANIFEST")") || fail "installed LKG manifest verification failed"
+e2fsck -fn "$LKG" || fail "installed LKG offline filesystem verification failed"
+trap - EXIT HUP INT TERM
+status_class initialized "single-LKG SD snapshot verified sha256=$SRC_HASH"
 echo "BOOTSTRAP COMPLETE"
-
-# Optional DNS start; hosts activation remains a separate approval gate.
-if [ "$ENABLE_DNS" -eq 1 ]; then
-  "$HOME/broccoli-dns/start.sh"
-fi

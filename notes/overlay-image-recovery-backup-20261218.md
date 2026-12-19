@@ -2,7 +2,7 @@
 
 Device: Samsung Galaxy A14 5G (SM-A146U), Android 15, firmware A146USQUKEZJ3.
 Repository: onnxscibroccoli/kit4initA145g, branch feat/dirtyinit-sud-shim,
-starting HEAD ee627caae1339da335831cd3f4b424082186480e.
+historical worktree start ee627caae1339da335831cd3f4b424082186480e; follow-on implementation started at 507f01314ff8639cea36887e3b4c5f3cf1e4b622.
 
 ## Recovery result
 
@@ -112,8 +112,7 @@ through the init relay, copies the image to the external SD, verifies SHA-256
 and ext4 consistency, then thaws the filesystem. A 120-second watchdog
 provides a best-effort thaw if the backup shell is terminated. When the image
 is unmounted, it copies only after confirming no loop device still references
-the image. It keeps the newest 24 timestamped snapshots and preserves the
-separately named recovery/original files.
+the image. The updated backup runner now maintains one verified SD LKG image and manifest; existing dated snapshots and separately named recovery/original files are retained.
 
 The first successful frozen snapshot was logged at 14:55:16; the second,
 after all three overlays were active, was logged at 14:55:51. Additional
@@ -151,11 +150,68 @@ references the image):
 Do not restore over a mounted image and do not run mkfs on the recovery
 image.
 
-## Hosts approval state
+## Historical hosts approval state — superseded 2026-12-18
 
-/system/etc/hosts remains stock with SHA-256
-425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4.
-No /system/etc/hosts bind mount is active. Both Termux bootstrap scripts
-were changed so hosts activation is disabled by default and requires the
-explicit arguments --enable-hosts --confirm-hosts I_ACCEPT_HOSTS_CHANGE.
-No such approval was supplied. DNS configuration was not changed.
+The preceding paragraph described the pre-approval state. The operator subsequently approved the staged candidate. The updated manual init verifies candidate SHA-256
+127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954
+and binds it to /system/etc/hosts by default. The legacy approval flags were removed; --disable-hosts is the sole opt-out.
+
+
+## Follow-on implementation and live verification — 2026-12-18
+
+Repository starting anchor: `feat/dirtyinit-sud-shim` at
+`507f01314ff8639cea36887e3b4c5f3cf1e4b622`. The existing DISU working-tree
+changes were excluded from the scoped overlay commit.
+
+### Init preservation and policy
+
+Before editing, `~/init` was copied to `~/init.back.20261218`.
+Both files initially matched SHA-256
+`135924c8e3782f339a7834526b44678b2a34d54baa81e209ffff89b34ff239e2`.
+The new init is default-on for the approved hosts file and the complete DNS
+stack. The only hosts opt-out is `--disable-hosts`. It requires the manual
+relay identity `uid=0(root)`, `context=u:r:init:s0`; no privileged boot
+hook or automatic exploit path was introduced.
+
+### Recovery implementation
+
+`scripts/overlay-image-recover` checks mount state before running e2fsck.
+It never checks or replaces a mounted image, refuses a loop-attached image
+whose overlay mount is absent, verifies the LKG manifest and offline ext4
+consistency, preserves a corrupt prior image, and atomically installs a
+verified recovery copy. `scripts/test-overlay-image-recover` passed:
+- missing-image recovery;
+- corrupt-image preservation and recovery;
+- mounted-image no-touch guard;
+- bad-manifest fail-closed behavior.
+
+### DNS and hosts live verification
+
+The approved hosts candidate hash is
+`127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+The complete existing DNS orchestrator emitted
+`BROCCOLI_DNS_START_VERIFIED`. dnsmasq was confirmed on IPv4 loopback
+127.0.0.1:5353 and IPv6 loopback [::1]:5353; dnsproxy was confirmed on
+127.0.0.1:5354. The existing IPv4 UDP/TCP REDIRECT activation emitted
+`BRCL_DNS4_ACTIVE`. Functional queries returned 0.0.0.0 for
+adservice.google.com through IPv4 and IPv6 loopback, and example.com resolved
+through the configured DNS-over-TLS upstream. No external IPv6 interception
+or plaintext fallback is claimed.
+
+### Single-LKG backup policy
+
+The backup runner now writes only
+`/storage/3639-6563/overlay-backups/overlay_scratch.img.LKG` and its
+manifest. It freezes the mounted overlay, copies the source, compares
+SHA-256, runs offline `e2fsck -fn` on the copy, thaws, replaces the LKG,
+and verifies the installed manifest and filesystem. The prior dated recovery
+image remains intact. A manual backup run returned exit 0 with checkpoint
+SHA-256 `65dc671d6e2d4525cda058e332dc5e7e48f2063a2e53018c1efc587590236d1f`.
+The final successful default-on init refreshed the LKG; its verified SHA-256
+is `d3843905dc86aee5001cf25d2867d52b3ac0ddea81b682ecac32932ccf23be11`.
+
+### Explicit remaining boundary
+
+Termux:Boot can start the unprivileged backup supervisor only. A full
+reboot-to-manual-relay lifecycle was not claimed or tested. DISU authorization,
+SO_PEERCRED policy, native broker/shim, and companion work were not modified.

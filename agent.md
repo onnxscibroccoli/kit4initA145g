@@ -1,6 +1,6 @@
 # Hosts File Updater Agent — SM-A146U
 
-Status: design/specification only. Do not generate or install a blocklist until the operator reviews and approves the source set.
+Status: the 2026-12-17 generated candidate was reviewed and explicitly approved by the operator on 2026-12-18; its exact staged file is now the default-on hosts source in the manual init. Do not regenerate or replace it without a new review/approval.
 
 ## Objective
 
@@ -119,3 +119,14 @@ The companion Termux bootstrap must reattach the existing scratch image after re
 - file-level bind for `/system/etc/hosts`
 
 Do not assume `mount -o loop` works in DirtyInit; its option parser has historically treated `loop` as a no-op. The loop-device reattachment path must be positively tested before claiming reboot bootstrap is complete.
+
+
+## Operator approval and deployment — 2026-12-18
+
+The staged candidate at `/dev/.overlay/system_bind/etc/hosts` was approved
+for activation. Required SHA-256:
+`127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+The updated `~/init` fails closed if the file is missing or its hash differs,
+and file-level binds it to `/system/etc/hosts` by default. The only opt-out
+is `~/init --disable-hosts`. The earlier "review only/not installed" status
+above records the state before this approval and is superseded by this section.
