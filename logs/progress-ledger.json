@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "2372d25acb3087b61308cde769ee72fa5fa946fd",
-  "updated_at": "2026-12-19T03:14:00Z",
+  "updated_at": "2026-12-19T03:18:00Z",
   "active_gate": "2B",
   "gates": {
     "3": {
@@ -32,9 +32,15 @@
     "2B": {
       "status": "IN_PROGRESS",
       "evidence": [
-        "Gate 2A passed; next gate is stream/PTY/signal/EOF regression against the live broker."
+        "Temporary explicit UID 10347 grant via authenticated CTL_REQ succeeded; grant was revoked after tests and policy returned grants=0, allow_all_cli=false.",
+        "disu_shim -c 'echo ok' -> stdout ok, exit 0.",
+        "disu_shim -c 'exit 23' -> exit 23.",
+        "stdin round-trip through disu_shim -c cat returned broccoli-input, exit 0.",
+        "Separate redirection test returned STDOUT=OUT and STDERR=ERR, exit 0.",
+        "After revocation, ungranted disu_shim -c id returned exit 126 with EACCES/errno 13.",
+        "Broker PID 4977 and u:r:toolbox:s0 context remained live after test connections."
       ],
-      "remaining": "Run required 0x03–0x08 tests against current broker and verify EOF teardown."
+      "remaining": "Run current-build SIGINT forwarding and abrupt EOF/process-group cleanup tests. PTY path is explicitly EOPNOTSUPP (95) in current Java broker; Gate 2B cannot pass until PTY is implemented or a compatible system-entrypoint PTY strategy is proven."
     }
   },
   "frozen_infrastructure": "No changes to ~/init, OverlayFS, hosts, broccoli-dns, scripts/overlay-image-* or DirtyInit binaries.",
