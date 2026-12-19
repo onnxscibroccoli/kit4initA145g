@@ -187,6 +187,6 @@ Gate 3 therefore remains IN_PROGRESS. Do not expose these flags as supported or 
 
 ### CI evidence
 
-For source commit `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`, native/Manager workflow run `50445213836` and companion workflow run `50445213784` completed successfully; Manager-only run `50445213831` also succeeded. The native artifact's `BUILD_COMMIT` matched that source commit, and all ten `SHA256SUMS` entries verified. These results apply to `ebe7cbaf`; rerun CI after subsequent `disu/**` changes to bind artifacts to the resulting commit.
+For source commit `ebe7cbafc5413ff39e57fdc401dea6055536b4b5`, native/Manager workflow run `50445213836` and companion workflow run `50445213784` completed successfully; Manager-only run `50445213831` also succeeded. The native artifact's `BUILD_COMMIT` matched that source commit, and all eleven `SHA256SUMS` entries verified. These results apply to `ebe7cbaf`; rerun CI after subsequent `disu/**` changes to bind artifacts to the resulting commit.
 
 Frozen infrastructure remains out of scope: `~/init`, OverlayFS mounts, `/system/etc/hosts`, `~/broccoli-dns`, overlay-image scripts, and DirtyInit binaries must not be modified.
