@@ -28,7 +28,7 @@ The DEX broker binds a filesystem LocalSocket, listens through LocalServerSocket
 Explicit limits:
 
 - PTY allocation is not implemented. The shim defaults to pipe transport; DISU_FORCE_PTY=1 requests PTY and receives EOPNOTSUPP (95).
-- Login-shell semantics, caller environment preservation (-p/-m), mount namespace mode (-mm/-M), and non-root target UIDs fail closed with EOPNOTSUPP (95).
+- Login-shell semantics, caller environment preservation (-p/-m), mount namespace mode (-mm/-M), and non-root target UIDs fail closed with EOPNOTSUPP (95). The `-u UID` parser accepts decimal digits only and rejects signs, whitespace, non-decimal input, overflow, and `UINT32_MAX` (reserved as the protocol's default-root sentinel) with exit 64 before connecting.
 - Module RPC and privileged ZIP install/enable/disable/remove are not implemented.
 - A signal field is inferred only when the process exits with conventional code 128 + signal. Java Process does not expose raw waitpid status; do not treat that field as an independently verified kernel wait status.
 
