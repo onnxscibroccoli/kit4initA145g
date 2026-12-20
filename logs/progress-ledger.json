@@ -103,7 +103,8 @@
         "2026-12-20 \u2014 Live production EXEC_REQ acceptance passed. UID 10347 su request queued; authenticated allow_once resumed /system/bin/id as UID 0 (u:r:toolbox:s0), exit 0. A second request was denied with EACCES 13 / exit 126. Queue drained; no UID-10347 grant was created.",
         "2026-12-20 \u2014 Gate 6 remains PARTIAL: installed Manager package UID is registered and broker control plane is deployed, but the app process direct RPC/UI refresh after re-registration was not independently captured. Reopen DISU Manager to refresh module_list probe. No module was installed or activated.",
         "2026-12-20 \u2014 Manager manifest requests INTERNET only; it does not request SYSTEM_ALERT_WINDOW. Current UI is a standard Activity/dialog flow; overlay permission was not granted because no overlay feature exists.",
-        "2026-12-20 \u2014 Remote Desktop Commander process remains Termux UID 10347; privileged deployment/test operations used stable DirtyInit relay and verified uid=0, context u:r:init:s0. RDC blockedCommands list was empty."
+        "2026-12-20 \u2014 Remote Desktop Commander process remains Termux UID 10347; privileged deployment/test operations used stable DirtyInit relay and verified uid=0, context u:r:init:s0. RDC blockedCommands list was empty.",
+        "2026-12-20 \u2014 Source commit 425f866 CI verified: native/AArch64 run 50576944584, Manager artifact run 50576944670, and Android companion run 50576944532 all completed successfully. Documentation cutover record pushed at 0410eee7f2453b94dccbb149c703d772c006fb60."
       ]
     },
     "2A": {
@@ -229,6 +230,7 @@
     "live_request_deny": "PASS",
     "manager_ui_rpc_refresh": "PENDING",
     "overlay_permission": "not requested; not granted",
-    "boot_persistence": "NOT VERIFIED"
+    "boot_persistence": "NOT VERIFIED",
+    "docs_commit": "0410eee7f2453b94dccbb149c703d772c006fb60"
   }
 }

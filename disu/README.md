@@ -318,7 +318,7 @@ The product direction is specified in [the Core Defaults and Companion Module Ma
 The Manager provides a GUI Superuser Requests queue. DISU derives caller identity from SO_PEERCRED; the app displays package/UID and command context and submits explicit deny/allow-once/bounded-grant decisions through authenticated control RPC. Default-deny remains mandatory; no silent grants or allow-all behavior. Live approval of a waiting EXEC_REQ remains a separate device acceptance gate. Module opcodes 0x0B/0x0C remain reserved.
 
 
-## Gate 5/6 continuation — 2026-12-19 (current)
+## Gate 5/6 continuation — 2026-12-19 (historical pre-cutover checkpoint; superseded by 2026-12-20 acceptance)
 
 This section supersedes earlier statements in this file that the module backend is unimplemented and the Manager repository catalog is an empty safe-default list.
 
@@ -336,7 +336,7 @@ Archive regression suite covers valid `module.prop`, valid `module.yaml`, dual-m
 
 The Manager source now includes adapters for the current KernelSU Modules API catalog, Magisk Modules Alt Repo JSON v2, custom JSON v1 indexes, and GitHub owner/repository sources with a root `disu-modules.json` index. It supports repository add/enable/disable/remove, catalog fetch/search, release metadata, source provenance, bounded HTTPS redirects/timeouts/response sizes, SHA-256 verification when the source provides a digest, and explicit confirmation when a digest is absent. User-added sources start disabled until the user enables them. It stages downloaded packages through the authenticated manager UID path. Installed staged packages can be listed, inspected, metadata-enabled/disabled, and removed.
 
-The Android manifest requests INTERNET, and the Manager version is 0.3.0-phase3. CI build/lint passed for exact commit `425f86660c7cda30c08101a1ad65d5e5841a880a`: DISU Android companion run `50576944532`, Manager artifact run `50576944670`, and native/AArch64 run `50576944584` all succeeded. The commit-bound native artifact SHA-256 is `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; the extracted APK SHA-256 is `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`. The APK was staged on-device, but the RDC package-install attempt was terminated with SIGKILL by the execution guard; no retry or bypass was attempted. Live UI/RPC checks therefore remain pending. The GUI Superuser Requests queue is implemented; live approval of a waiting EXEC_REQ is not yet device-verified. Direct UID grant controls remain separately available.
+The Android manifest requests INTERNET, and the Manager version is 0.3.0-phase3. CI build/lint passed for exact commit `425f86660c7cda30c08101a1ad65d5e5841a880a`: DISU Android companion run `50576944532`, Manager artifact run `50576944670`, and native/AArch64 run `50576944584` all succeeded. The commit-bound native artifact SHA-256 is `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; the extracted APK SHA-256 is `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`. At this historical checkpoint the APK was staged but not installed; the user later installed it, and its checksum/package UID 10411 were verified on 2026-12-20. The production broker was cut over to the same commit, and live allow-once/resume plus deny acceptance passed. The Manager app's own post-reinstall UI/RPC refresh remains pending. Direct UID grant controls remain separately available.
 
 ### Current gate decision
 
@@ -345,8 +345,8 @@ The Android manifest requests INTERNET, and the Manager version is 0.3.0-phase3.
 | Gate 3 — `su` execution semantics | PASS (isolated) | PTY/pipe, login, filtered environment, mount namespace, UID/GID, signals, cleanup and concurrency matrix |
 | Gate 4 — staged `su` exposure | PASS (isolated) | Namespace-scoped PATH, socket injection, peer-credential deny/grant; no global PATH hook |
 | Gate 5 — module package backend | PASS (isolated) | Archive tests, source-owner authentication, compatibility/conflict guards, inert lifecycle and hook non-execution passed |
-| Gate 6 — Manager integration | PARTIAL | Repository adapters, inert package UI, and pending-request queue implemented; CI build/lint passed; on-device install/UI/RPC and live EXEC_REQ approval remain pending |
-| Production cutover | NOT PERFORMED | Production PID 10531 and production broker/socket were not restarted or replaced |
+| Gate 6 — Manager integration | PARTIAL | APK installed (UID 10411), UID registered, production broker active, live request allow-once/resume and deny passed; Manager UI RPC refresh and repository/local ZIP UI exercise pending |
+| Production cutover | COMPLETE (2026-12-20) | PID 10531 replaced by PID 19320; commit 425f866 DEX/JNI/shim/control artifacts verified; rollback copies retained |
 | Boot/reboot persistence | NOT VERIFIED | Manual relay remains prerequisite; no reboot test performed |
 
 No existing `~/init`, OverlayFS, hosts/DNS, or DirtyInit binary was changed by this DISU continuation.
@@ -358,15 +358,15 @@ The broker now keeps a bounded in-memory queue of up to 32 default-denied execut
 
 The Manager's `Pending superuser requests` view lists waiting requests with package names when Android's PackageManager exposes them, UID/GID/PID, timestamp, and command summary. The operator can allow the current waiting request once, deny it, or grant the UID for one hour (which also resumes the waiting request). One-shot approval does not create a persistent grant. The queue is in-memory and is cleared on broker restart; request decisions are available through the authenticated 0x09/0x0A control RPC (`request_list`, `request_decide`). Opcodes 0x0B/0x0C remain reserved.
 
-The request queue has a JVM regression test for bounded capacity, sanitized command summaries, queue listing, waiter notification, and removal after decision. An Android `app_process` control-plane harness was also executed on-device: Manager UID 10410 successfully listed and allowed once; admin UID 10347 denied and granted; UID 9999 was rejected with EACCES; and the queue drained. The test evidence is retained under `/data/local/tmp/disu-gate6-requests-test/`. A live `EXEC_REQ` waiting for a human decision was not exercised because the execution safety gate blocked that command, so the end-to-end client resume path remains unverified. The JVM queue test passed in CI; the native/AArch64 workflow passed for commit `425f866`. The live EXEC_REQ resume path and installed-app runtime remain separate acceptance gates.
+The request queue has a JVM regression test for bounded capacity, sanitized command summaries, queue listing, waiter notification, and removal after decision. An Android `app_process` control-plane harness was executed on-device at the earlier UID 10410 checkpoint. That historical isolated control-plane result is supplemented by production acceptance on 2026-12-20: a real `su` EXEC_REQ from UID 10347 entered the queue, allow-once resumed `/system/bin/id` as UID 0, and a second request was denied with EACCES/exit 126. The queue drained and no UID-10347 persistent grant was created. The Manager package was reinstalled as UID 10411 and registered; its direct UI RPC refresh still requires reopening the app.
 
 
 ## Production Manager/broker connection acceptance — 2026-12-20
 
 ### Deployment identity
 
-- Repository branch: `feat/dirtyinit-sud-shim`; source artifact commit: `425f86660c7cda30c08101a1ad65d5e5841a880a`; documentation/CI branch HEAD at handoff: `5ed2a13b9dd2b96cde9999649fafae4c5f099cef`.
-- Phone download bundle SHA-256: `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; internal `SHA256SUMS` and `BUILD_COMMIT` verified on-device.
+- Repository branch: `feat/dirtyinit-sud-shim`; source artifact commit: `425f86660c7cda30c08101a1ad65d5e5841a880a`; pre-cutover documentation HEAD: `5ed2a13b9dd2b96cde9999649fafae4c5f099cef`. The production cutover record was subsequently pushed in documentation commit `0410eee7f2453b94dccbb149c703d772c006fb60`.
+- Phone download bundle SHA-256: `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; internal `SHA256SUMS` and `BUILD_COMMIT` verified on-device. CI workflows for the source commit all passed: native/AArch64 run `50576944584`, Manager artifact run `50576944670`, and Android companion run `50576944532`.
 - Installed Manager APK SHA-256: `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`; installed package UID is `10411`.
 - Reinstall changed the package UID from the previous registration (`10410`) to `10411`. Authenticated admin UID `10347` updated `manager_uid=10411` through control RPC.
 - Production broker is listening on `/data/local/tmp/disu/su.sock`, PID `19320`, PPID `1`, UID/GID `0:0`. `allow_all_cli=false`; the pre-existing UID-0 grant was preserved.

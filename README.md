@@ -267,16 +267,16 @@ Run `bash -n ~/init` and `~/init` from Termux after the manual relay is live. A 
 The normative policy is [docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md). It requires the approved ad-blocking hosts file and Broccoli DNS to remain enabled by default, forbids silent stock-hosts fallback, and defines regression gates. It also specifies external Magisk/KernelSU repository support, safe module acquisition, and GUI-mediated DISU superuser requests. Older historical snapshots are not current operating policy.
 
 
-## DISU continuation status — 2026-12-19 (current)
+## DISU continuation status — 2026-12-19 (historical checkpoint; superseded by 2026-12-20 production connection)
 
 This section supersedes earlier DISU status snapshots in this README and `disu/README.md`. The active branch is `feat/dirtyinit-sud-shim`, starting this continuation at `7c9af7effcd84a169495a9fa0ea2dfcbadce80ad`.
 
-- Gate 3 and Gate 4 passed their isolated runtime matrices; these results do not mean the production broker was replaced.
+- Gate 3 and Gate 4 passed their isolated runtime matrices. The subsequent 2026-12-20 cutover deployed the `425f866` DEX/JNI broker to production PID 19320; this does not convert the isolated full-semantics matrix into a full production PTY/namespace acceptance.
 - Gate 5 now has a bounded, inert package store: archive validation, metadata parsing, compatibility/conflict checks, atomic private staging, integrity verification, list/inspect, metadata-only enable/disable, remove, and disable-all. Module scripts are never executed and no Magisk/KernelSU boot hooks are installed.
 - The Manager now has explicit KernelSU catalog, Magisk MMRL JSON v2, and custom JSON v1 adapters; source enable/disable/remove, catalog search, release inspection, HTTPS download limits/redirect checks, SHA-256 verification where supplied, and inert package staging.
-- The Manager app's private `cache/disu-quarantine` is authenticated by the broker using `SO_PEERCRED` UID and filesystem owner/mode checks before the root broker copies and validates the archive.
-- Gate 5 passed isolated runtime acceptance: archive safety, authenticated manager-cache ownership, compatibility/conflict rejection, inert package lifecycle, and script non-execution all passed. Gate 6 CI APK build/lint passed for `425f866`; the pending Superuser Requests queue/approval UI is implemented. On-device APK installation was blocked by the RDC execution guard, and live approval of a waiting request is not yet device-verified.
-- Production broker PID 10531 and the existing staged `su` binary remain untouched. No module has been loaded into the system.
+- The Manager app's private `cache/disu-quarantine` is authenticated by the broker using `SO_PEERCRED` UID and filesystem owner/mode checks before the root broker copies and validates the archive. The reinstalled Manager package now has UID 10411, which is registered in production policy.
+- Gate 5 passed isolated runtime acceptance: archive safety, authenticated manager-cache ownership, compatibility/conflict rejection, inert package lifecycle, and script non-execution all passed. The 2026-12-20 production broker includes the backend and returns an empty module list. The APK was subsequently installed by the user; its SHA-256 and package UID 10411 were verified. Production allow-once/resume and deny tests passed; the Manager app's own post-reinstall UI/RPC refresh remains pending.
+- At the 2026-12-19 checkpoint, production PID 10531 and the old staged `su` were untouched. The 2026-12-20 production cutover replaced PID 10531 with PID 19320 and updated the staged `su`; rollback copies were preserved. No module has been loaded into the system.
 
 See [DISU implementation and gate evidence](disu/README.md), [runtime matrix](disu/runtime-matrix-20261218.md), and [normative Manager specification](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).
 
