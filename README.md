@@ -304,3 +304,7 @@ Important: the current production module package store validates and stages ZIPs
 ## DISU provider-delegated module install — 2026-12-20
 
 A separate provider adapter now performs a filesystem-only candidate probe for Magisk and KernelSU and, when a candidate is detected, exposes an explicit confirmed handoff to the provider's own installer CLI. Magisk uses magisk --install-module; KernelSU uses ksud module install. DISU rechecks staged package identity and SHA-256 before delegation, captures provider output in a root-private log, and does not execute provider scripts itself. The probe is not a runtime health check; the response explicitly says runtime_install=not_verified. No module has yet been installed on the Galaxy A14 through this adapter. See docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and disu/README.md.
+
+### 2026-12-20 provider adapter validation update
+
+The new provider adapter and Manager UI compile path are covered by local Java 8 lint-as-error tests; provider fake-executable tests, module archive safety tests, and broker request-queue tests passed. On-device, a synthetic no-op ZIP passed the production DISU inert-store lifecycle (stage/list/inspect/metadata enable-disable/remove), and its install/service hook sentinel remained absent. The fixture was removed and the store returned to empty. Privileged preflight confirmed no Magisk or KernelSU binaries/module root on this A14, so actual provider installation remains unavailable on this device. No third-party module was installed.

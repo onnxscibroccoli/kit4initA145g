@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T18:57:55Z",
+  "updated_at": "2026-12-20T19:31:00Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -234,37 +234,43 @@
     "docs_commit": "0410eee7f2453b94dccbb149c703d772c006fb60"
   },
   "latest_continuation": {
-    "commit": "5c6e8c16915a4758c48353fd841aadbeed04289c",
-    "timestamp": "2026-12-20T18:56:21Z",
-    "ui_refinement": "MainActivity reorganized into dashboard cards for broker health, superuser requests, UID permissions, module management, and audit activity; no broker protocol or policy changes.",
-    "documentation": "Added docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and README pointer.",
-    "local_validation": {
-      "git_diff_check": "PASS",
-      "DisuModuleArchiveTest": "PASS; valid module.prop/module.yaml and uppercase ID accepted; dual-manifest mismatch, traversal, absolute path, file/directory conflict, symlink, Unix link metadata, and compression bomb rejected."
+    "commit_at_start": "e6e7d0d47f7818872e209cae528af00462f570e6",
+    "current_code_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+    "timestamp": "2026-12-20T19:31:00Z",
+    "changes": [
+      "Added DisuModuleProvider: fixed-path Magisk/KernelSU candidate probe; no environment-controlled executable paths.",
+      "Added explicit provider CLI delegation: magisk --install-module ZIP or ksud module install ZIP; only after authenticated Manager RPC and explicit confirmation token.",
+      "Revalidates staged module ID, path containment, state identity and SHA-256 before delegation; no shell interpolation.",
+      "Installer execution has a 120-second timeout; output is capped and stored in a root-private log; RPC/audit responses contain only log path and exit status.",
+      "Manager now displays provider candidates separately from DISU's inert package store and offers a distinct, warning-gated install action."
+    ],
+    "local_tests": {
+      "DisuModuleProviderTest": "PASS",
+      "DisuModuleArchiveTest": "PASS",
+      "DisuBrokerRequestQueueTest": "PASS",
+      "compile": "PASS with javac --release 8 -Xlint:all,-options -Werror"
+    },
+    "device_tests": {
+      "dexec": "RECOVERED; read-only DEXEC /system/bin/id confirmed uid=0 gid=0 context=u:r:toolbox:s0",
+      "provider_probe": "NO_BACKEND_DETECTED; /data/adb/magisk/magisk, /data/adb/ksud, /data/adb/ksu/bin/ksud and /data/adb/modules all absent",
+      "synthetic_fixture_sha256": "d979e7b4a9de2064b1c7b1a6f6e714946b1151e32924286297f06d792ffeef2e",
+      "inert_lifecycle": "PASS; installed via production broker, list/inspect, metadata enable/disable, verified hook sentinel absent, removed, final list empty",
+      "quarantine": "Test archive removed after successful test"
     },
     "ci": {
-      "initial_manager_run_50666238658": "FAILED on b78034e due to the invalid addView named argument; fix committed",
-      "corrected_manager_run_50666325711": "IN_PROGRESS at ledger update",
-      "native_run_50666238587": "IN_PROGRESS at ledger update; module archive safety regression and DEX/JNI build passed; Manager APK build pending"
+      "android_companion_run_50669007037": "SUCCESS; APK build and Android lint passed",
+      "manager_artifact_run_50669007053": "IN_PROGRESS at ledger update",
+      "native_run_50669006984": "IN_PROGRESS at ledger update; protocol, AArch64 native build, static analysis, shell syntax, UID parser, module archive regression and DEX/JNI build passed; Manager APK build pending"
     },
-    "device_preflight": {
-      "model": "SM-A146U",
-      "android_sdk": 35,
-      "abi": "arm64-v8a",
-      "broker_status": "Responding; allow_all_cli=false; grants=2 (UID 0 and registered Manager UID 10411)",
-      "module_list": "no modules",
-      "magisk_kernelsu_backend": "NOT_PROVEN; unprivileged path inspection was inconclusive",
-      "privileged_probe": "BLOCKED; DEXEC toolbox child exited 137 before producing identity/path evidence; no retry after child start"
+    "production_state": {
+      "broker": "unchanged; existing production PID and policy retained",
+      "allow_all_cli": false,
+      "grants": "unchanged (2 existing grants)",
+      "modules": "empty after synthetic fixture removal",
+      "selinux": "unchanged",
+      "overlay_hosts_dns": "unchanged"
     },
-    "module_runtime": "NOT_ENABLED; production package store remains inert and no module hooks/system mounts were executed.",
-    "candidate_order": [
-      "Synthetic DISU no-op ZIP fixture",
-      "KernelSU-Modules/example-module (no-op external format fixture)",
-      "Synthetic Magisk-format no-op fixture",
-      "BusyBox for Android NDK (deferred functional module)",
-      "Magisk Built-in BusyBox (deferred functional module)"
-    ],
-    "safety": "No production broker restart, grant mutation, module import, module enablement, mount change, hosts change, DNS change, or SELinux change was performed.",
-    "build_fix": "First Gradle build caught invalid addView named argument at MainActivity.kt:145; corrected in commit 5c6e8c1. Corrected Manager build run 50666325711 pending."
+    "limitation": "No Magisk or KernelSU provider exists on the Galaxy A14 in the observed privileged paths. Provider installation cannot be exercised until a compatible backend is installed. DISU currently delegates to an installed provider; it does not emulate the Magisk/KernelSU kernel/runtime or implement a global boot-time systemless mount backend.",
+    "safety": "No third-party module was installed. Only the synthetic no-op fixture was staged and removed. No production provider install, broker restart, grant mutation, mount change, hosts/DNS change, or SELinux change was performed."
   }
 }
