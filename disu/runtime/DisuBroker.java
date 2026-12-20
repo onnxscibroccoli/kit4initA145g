@@ -641,6 +641,19 @@ public final class DisuBroker {
         try {
             if (!controller) {
                 err = EACCES;
+            } else if ("module_backend_status".equals(op)) {
+                result = DisuModuleProvider.status();
+            } else if ("module_provider_install".equals(op)) {
+                String id = jsonString(request, "id");
+                String provider = jsonString(request, "provider");
+                String confirm = jsonString(request, "confirm");
+                if (id == null || provider == null ||
+                    !"INSTALL_MODULE_WITH_PROVIDER".equals(confirm)) {
+                    err = EINVAL;
+                    result = "explicit provider installation confirmation required";
+                } else {
+                    result = DisuModuleProvider.install(BASE, id, provider);
+                }
             } else if ("module_install".equals(op)) {
                 String id = jsonString(request, "id");
                 String path = jsonString(request, "path");
