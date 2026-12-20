@@ -1,5 +1,6 @@
 package org.onnxscibroccoli.disu;
 
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -8,6 +9,19 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class DisuPtyStress {
     private static final int WORKERS = 4;
     private static final int ITERATIONS = 10;
+    private static final String MARKER = (System.getenv("DISU_STRESS_RESULT") == null ||
+        System.getenv("DISU_STRESS_RESULT").length() == 0) ?
+        "/data/local/tmp/disu/pty-smoke/stress-result.txt" : System.getenv("DISU_STRESS_RESULT");
+
+    private static void mark(String value) {
+        try (FileOutputStream out = new FileOutputStream(MARKER, true)) {
+            out.write((value + "\n").getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        } catch (Throwable t) {
+            System.err.println("STRESS_MARKER_WRITE_FAILED=" + t);
+        }
+        System.err.println(value);
+    }
 
     private static void require(boolean ok, String message) {
         if (!ok) throw new IllegalStateException(message);
@@ -64,46 +78,85 @@ public final class DisuPtyStress {
         require(status == 0, "wait status=" + status);
     }
 
+    private static void oneNative(int worker, int iteration) {
+        String[] env = new String[] {
+            "PATH=/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin",
+            "HOME=/", "TERM=xterm-256color", "LANG=C.UTF-8"
+        };
+        int[] child = DisuPty.spawnExec(
+            "/system/bin/sh",
+            new String[] {"sh", "-c", "printf 'NATIVE_W" + worker + "I" + iteration + "'; printf 'NATIVE_ERR' >&2"},
+            env, "/", 0, 0, 65534, -1, false, false);
+        require(child != null && child.length == 4 && child[0] >= 0 &&
+                child[1] >= 0 && child[2] >= 0 && child[3] > 1,
+                "generic native spawn invalid");
+        DisuPty.closeFd(child[0]);
+        String out = readUntilEof(child[1]);
+        String err = readUntilEof(child[2]);
+        DisuPty.closeFd(child[1]);
+        DisuPty.closeFd(child[2]);
+        int status = DisuPty.waitChild(child[3]);
+        require(out.contains("NATIVE_W" + worker + "I" + iteration) &&
+                err.contains("NATIVE_ERR") && status == 0,
+                "generic native child mismatch out=" + out + " err=" + err +
+                " status=" + status);
+    }
+
     public static void main(String[] args) throws Exception {
-        final CountDownLatch start = new CountDownLatch(1);
-        final CountDownLatch done = new CountDownLatch(WORKERS);
-        final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
-        for (int w = 0; w < WORKERS; w++) {
-            final int worker = w;
-            Thread t = new Thread(new Runnable() {
+        mark("STRESS_MAIN_ENTER workers=" + WORKERS + " iterations=" + ITERATIONS);
+        try {
+            final CountDownLatch start = new CountDownLatch(1);
+            final CountDownLatch done = new CountDownLatch(WORKERS);
+            final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
+            for (int w = 0; w < WORKERS; w++) {
+                final int worker = w;
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            start.await();
+                            for (int i = 0; i < ITERATIONS; i++) {
+                                one(worker, i);
+                                oneNative(worker, i);
+                            }
+                        } catch (Throwable t) {
+                            failure.compareAndSet(null, t);
+                        } finally {
+                            done.countDown();
+                        }
+                    }
+                }, "disu-pty-stress-" + w);
+                t.start();
+            }
+            // Keep ART allocation/GC activity concurrent with native fork/exec.
+            Thread churn = new Thread(new Runnable() {
                 @Override public void run() {
                     try {
                         start.await();
-                        for (int i = 0; i < ITERATIONS; i++) one(worker, i);
-                    } catch (Throwable t) {
-                        failure.compareAndSet(null, t);
-                    } finally {
-                        done.countDown();
+                        for (int i = 0; i < 10000; i++) {
+                            String value = "ART-CONCURRENT-" + i + "-" + new byte[1024].length;
+                            value.hashCode();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                     }
                 }
-            }, "disu-pty-stress-" + w);
-            t.start();
+            }, "disu-art-churn");
+            churn.start();
+            start.countDown();
+            done.await();
+            churn.join();
+            if (failure.get() != null)
+                throw new IllegalStateException("PTY stress failed", failure.get());
+            mark("PTY_CONCURRENT_ART_STRESS_PASS workers=" + WORKERS +
+                " iterations=" + ITERATIONS + " children=" + (WORKERS * ITERATIONS));
+            mark("NATIVE_PIPE_CONCURRENT_ART_STRESS_PASS workers=" + WORKERS +
+                " iterations=" + ITERATIONS + " children=" + (WORKERS * ITERATIONS));
+        } catch (Exception e) {
+            mark("PTY_CONCURRENT_ART_STRESS_FAIL=" + e);
+            throw e;
+        } catch (Error e) {
+            mark("PTY_CONCURRENT_ART_STRESS_FAIL=" + e);
+            throw e;
         }
-        // Keep ART allocation/GC activity concurrent with native fork/exec.
-        Thread churn = new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    start.await();
-                    for (int i = 0; i < 10000; i++) {
-                        String value = "ART-CONCURRENT-" + i + "-" + new byte[1024].length;
-                        value.hashCode();
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-        }, "disu-art-churn");
-        churn.start();
-        start.countDown();
-        done.await();
-        churn.join();
-        if (failure.get() != null) throw new IllegalStateException("PTY stress failed", failure.get());
-        System.out.println("PTY_CONCURRENT_ART_STRESS_PASS workers=" + WORKERS +
-            " iterations=" + ITERATIONS + " children=" + (WORKERS * ITERATIONS));
     }
 }

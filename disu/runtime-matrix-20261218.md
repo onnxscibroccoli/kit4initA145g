@@ -167,3 +167,20 @@ The on-device checkout was fast-forwarded to remote branch HEAD c0e7df6ac2ca5fd6
 - Module import/enable/disable/remove backend remains unimplemented; do not claim module loading support.
 - Gate 3 compatibility semantics (login-shell argv0, caller environment allowlist, mount namespace isolation, non-root UID/group transition) remain pending and fail closed.
 - CI must be rerun after this commit; older artifact checksums are not bound to the new source revision.
+
+
+## Gate 3 runtime matrix — 2026-12-20T02:12:50Z
+
+| Capability | Isolated result | Verification |
+|---|---|---|
+| Login shell argv0 | PASS | `-l -c 'printf ... "$0"'` returned `-sh`; executable path remained `/system/bin/sh`. |
+| Environment preservation | PASS | `-p`/`-m` retained allowlisted TERM/LANG; broker-controlled PATH/HOME remained fixed; PYTHONPATH/ANDROID_ROOT/ENV were absent. |
+| Mount namespace | PASS | `-mm`/`-M` child namespace inode differed from broker namespace; mount propagation set recursively private. |
+| UID/GID | PASS | UID 65534/GID 65534 default; explicit UID 65534/GID 3003; supplementary groups cleared. |
+| Pipe transport | PASS | Native pipe stdout/stderr separation, input close, exit status and EPIPE handling. |
+| PTY transport | PASS | Combined login, env, mount namespace, UID/GID, interactive input, and 24x80 to 42x123 resize. |
+| Signal forwarding | PASS | Native-path SIGINT returned client exit 130. |
+| Disconnect cleanup | PASS | Abrupt client death; process group probed, TERM grace 3 seconds, KILL of surviving descendant. |
+| ART concurrency | PASS | Four workers, 40 PTY plus 40 native pipe children under concurrent allocation churn. |
+
+All above device tests used a distinct non-production broker under `/data/local/tmp/disu-gate3`. Final isolated test broker PID 5009 was stopped and its zero-grant policy and logs were preserved. Production PID 10531 was not restarted, signaled, or modified. The production broker has not received the Gate 3 code; isolated acceptance is not a production cutover.

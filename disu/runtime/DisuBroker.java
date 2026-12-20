@@ -19,6 +19,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
@@ -31,7 +32,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class DisuBroker {
-    private static final String BASE = "/data/local/tmp/disu";
+    private static final String BASE = (System.getenv("DISU_BASE") == null ||
+        System.getenv("DISU_BASE").length() == 0) ? "/data/local/tmp/disu" :
+        System.getenv("DISU_BASE");
     private static final String SOCKET = BASE + "/su.sock";
     private static final String POLICY = BASE + "/policy.json";
     private static final String AUDIT = BASE + "/audit.log";
@@ -44,6 +47,9 @@ public final class DisuBroker {
     private static final int MAX_GRANTS = 256;
     private static final int MAX_ARGS = 128;
     private static final int MAX_ARG_BYTES = 32768;
+    private static final int MAX_ENV = 128;
+    private static final int MAX_ENV_BYTES = 32768;
+    private static final String SAFE_PATH = "/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin";
 
     private static final int EXEC_REQ = 0x01;
     private static final int EXEC_ACK = 0x02;
@@ -58,6 +64,10 @@ public final class DisuBroker {
     private static final int MODULE_DATA = 0x0b;
     private static final int MODULE_RESP = 0x0c;
     private static final int EXEC_PTY = 1;
+    private static final int EXEC_LOGIN = 0x02;
+    private static final int EXEC_PRESERVE_ENV = 0x04;
+    private static final int EXEC_MOUNT_NS = 0x08;
+    private static final int EXEC_EXT_MAGIC = 0x33455458;
 
     private static final int EACCES = 13;
     private static final int EINVAL = 22;
@@ -105,9 +115,11 @@ public final class DisuBroker {
     private static final class ExecRequest {
         int flags;
         long targetUid;
+        long targetGid = 0xffffffffL;
         int rows;
         int cols;
         String[] argv;
+        String[] envp = new String[0];
     }
 
     public static void main(String[] args) {
@@ -419,6 +431,314 @@ public final class DisuBroker {
         sendCtl(output, err == 0, err, err == 0 ? result : strerror(err));
     }
 
+    private static boolean safeEnvironmentName(String name) {
+        if (name == null || name.length() == 0 || name.length() > 128) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (!(c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (i > 0 && c >= '0' && c <= '9'))) return false;
+        }
+        return true;
+    }
+
+    private static boolean safeEnvironmentValue(String name, String value) {
+        if (value == null || value.length() > 256) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c > 0x7e) return false;
+        }
+        if ("TERM".equals(name) || "COLORTERM".equals(name))
+            return value.matches("[A-Za-z0-9._+-]{1,64}");
+        if ("LANG".equals(name) || name.startsWith("LC_"))
+            return value.matches("[A-Za-z0-9_.@+-]{0,128}");
+        if ("COLUMNS".equals(name) || "LINES".equals(name))
+            return value.matches("[0-9]{1,4}");
+        return value.length() <= 32;
+    }
+
+    private static final class ChildEnvironment {
+        final String[] values;
+        final int accepted;
+        final int filtered;
+        ChildEnvironment(String[] values, int accepted, int filtered) {
+            this.values = values; this.accepted = accepted; this.filtered = filtered;
+        }
+    }
+
+    private static ChildEnvironment buildChildEnvironment(ExecRequest request, String shellPath) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<String, String>();
+        values.put("PATH", SAFE_PATH);
+        values.put("HOME", "/");
+        String shellName = new File(shellPath).getName();
+        boolean isShell = "sh".equals(shellName) || "mksh".equals(shellName) ||
+            "bash".equals(shellName) || "ash".equals(shellName);
+        values.put("SHELL", isShell ? shellPath : "/system/bin/sh");
+        values.put("TERM", "xterm-256color");
+        values.put("LANG", "C.UTF-8");
+        values.put("TMPDIR", "/data/local/tmp");
+        int accepted = 0;
+        int filtered = 0;
+        if ((request.flags & EXEC_PRESERVE_ENV) != 0) {
+            for (String item : request.envp) {
+                int equals = item.indexOf('=');
+                if (equals <= 0) { filtered++; continue; }
+                String name = item.substring(0, equals);
+                String value = item.substring(equals + 1);
+                boolean allow = safeEnvironmentName(name) && safeEnvironmentValue(name, value) &&
+                    ("TERM".equals(name) || "COLORTERM".equals(name) ||
+                     "LANG".equals(name) || "NO_COLOR".equals(name) ||
+                     "CLICOLOR".equals(name) || "COLUMNS".equals(name) ||
+                     "LINES".equals(name) || name.startsWith("LC_"));
+                if (allow) {
+                    values.put(name, value);
+                    accepted++;
+                } else {
+                    filtered++;
+                }
+            }
+        }
+        String[] result = new String[values.size()];
+        int i = 0;
+        for (Map.Entry<String, String> entry : values.entrySet())
+            result[i++] = entry.getKey() + "=" + entry.getValue();
+        return new ChildEnvironment(result, accepted, filtered);
+    }
+
+    private static String resolveExecutable(String requested) throws IOException {
+        if (requested == null || requested.length() == 0) throw new IOException("empty executable");
+        if (requested.indexOf('/') >= 0) {
+            File file = new File(requested);
+            if (!file.isAbsolute()) file = new File("/", requested);
+            if (!file.isFile() || !file.canExecute()) throw new FileNotFoundException(requested);
+            return file.getAbsolutePath();
+        }
+        String[] paths = SAFE_PATH.split(":");
+        for (String path : paths) {
+            File candidate = new File(path, requested);
+            if (candidate.isFile() && candidate.canExecute()) return candidate.getAbsolutePath();
+        }
+        throw new FileNotFoundException(requested);
+    }
+
+    private static void writeNativeAll(int fd, byte[] data) throws IOException {
+        int done = 0;
+        while (done < data.length) {
+            int n = DisuPty.write(fd, data, done, data.length - done);
+            if (n < 0) throw new IOException("native stdin write errno=" + (-n));
+            if (n == 0) throw new IOException("native stdin write returned zero");
+            done += n;
+        }
+    }
+
+    private static void handleNativeExec(Peer peer, ExecRequest request, Object client,
+                                         InputStream input, OutputStream output) throws Exception {
+        final boolean pty = (request.flags & EXEC_PTY) != 0;
+        final boolean mountNamespace = (request.flags & EXEC_MOUNT_NS) != 0;
+        final boolean login = (request.flags & EXEC_LOGIN) != 0;
+        String executable;
+        try {
+            executable = resolveExecutable(request.argv[0]);
+        } catch (IOException e) {
+            int error = ENOENT;
+            sendErrorFrame(output, EXEC_ACK, error);
+            auditEvent(peer, "exec_spawn_failed", request.argv[0], error);
+            return;
+        }
+        String[] childArgv = request.argv.clone();
+        if (login) childArgv[0] = "-" + new File(executable).getName();
+        ChildEnvironment childEnvironment = buildChildEnvironment(request, executable);
+        int targetUid = request.targetUid == 0xffffffffL ? -1 : (int) request.targetUid;
+        int targetGid = request.targetGid == 0xffffffffL ? -1 : (int) request.targetGid;
+        int rows = pty ? request.rows : 0;
+        int cols = pty ? request.cols : 0;
+        final int[] spawned;
+        try {
+            spawned = DisuPty.spawnExec(executable, childArgv, childEnvironment.values,
+                "/", rows, cols, targetUid, targetGid, mountNamespace, pty);
+        } catch (Throwable t) {
+            int error = errno(t, EIO);
+            sendErrorFrame(output, EXEC_ACK, error);
+            auditEvent(peer, "exec_spawn_failed", request.argv[0] + " native setup", error);
+            return;
+        }
+        if (spawned == null || spawned.length != 4 || spawned[0] < 0 ||
+            spawned[1] < 0 || spawned[3] <= 1 || (!pty && spawned[2] < 0) ||
+            (pty && (spawned[0] != spawned[1] || spawned[2] != -1))) {
+            sendErrorFrame(output, EXEC_ACK, EIO);
+            if (spawned != null && spawned.length == 4) {
+                if (spawned[3] > 1) {
+                    try { DisuPty.sendSignalPgid(spawned[3], 9); } catch (Throwable ignored) {}
+                    try { DisuPty.waitChild(spawned[3]); } catch (Throwable ignored) {}
+                }
+                if (spawned[0] >= 0) try { DisuPty.closeFd(spawned[0]); } catch (Throwable ignored) {}
+                if (spawned[1] >= 0 && spawned[1] != spawned[0])
+                    try { DisuPty.closeFd(spawned[1]); } catch (Throwable ignored) {}
+                if (spawned[2] >= 0) try { DisuPty.closeFd(spawned[2]); } catch (Throwable ignored) {}
+            }
+            auditEvent(peer, "exec_spawn_failed", "native launcher returned invalid descriptors", EIO);
+            return;
+        }
+
+        final int stdinFd = spawned[0];
+        final int stdoutFd = spawned[1];
+        final int stderrFd = spawned[2];
+        final int childPid = spawned[3];
+        final Object writeLock = new Object();
+        try {
+            sendFrame(output, writeLock, EXEC_ACK, le32(0));
+        } catch (IOException e) {
+            try { DisuPty.sendSignalPgid(childPid, 9); } catch (Throwable ignored) {}
+            try { DisuPty.waitChild(childPid); } catch (Throwable ignored) {}
+            try { DisuPty.closeFd(stdinFd); } catch (Throwable ignored) {}
+            if (stdoutFd != stdinFd) try { DisuPty.closeFd(stdoutFd); } catch (Throwable ignored) {}
+            if (stderrFd >= 0) try { DisuPty.closeFd(stderrFd); } catch (Throwable ignored) {}
+            throw e;
+        }
+        auditEvent(peer, "exec_start", request.argv[0] + " pid=" + childPid +
+            " native=1 pty=" + pty + " target_uid=" + request.targetUid +
+            " target_gid=" + request.targetGid + " mount_ns=" + mountNamespace +
+            " login=" + login + " env_kept=" + childEnvironment.accepted +
+            " env_filtered=" + childEnvironment.filtered, 0);
+
+        final AtomicBoolean disconnected = new AtomicBoolean(false);
+        final AtomicBoolean stdinClosed = new AtomicBoolean(false);
+        final AtomicInteger rawStatus = new AtomicInteger(Integer.MIN_VALUE);
+        final CountDownLatch childDone = new CountDownLatch(1);
+        Thread waiter = new Thread(new Runnable() {
+            @Override public void run() {
+                rawStatus.set(DisuPty.waitChild(childPid));
+                childDone.countDown();
+            }
+        }, "disu-native-wait");
+        waiter.setDaemon(true);
+        waiter.start();
+
+        Thread stdout = new Thread(new Runnable() {
+            @Override public void run() {
+                byte[] buffer = new byte[8192];
+                try {
+                    for (;;) {
+                        int n = DisuPty.read(stdoutFd, buffer);
+                        if (n == 0) break;
+                        if (n < 0) throw new IOException("stdout read errno=" + (-n));
+                        sendFrame(output, writeLock, STDOUT_DATA, Arrays.copyOf(buffer, n));
+                    }
+                } catch (Throwable t) {
+                    if (childDone.getCount() != 0L && disconnected.compareAndSet(false, true)) {
+                        auditEvent(peer, "exec_disconnect_cleanup", "native stdout transport", EIO);
+                        terminatePtyChild(childPid, childDone);
+                    }
+                }
+            }
+        }, "disu-native-stdout");
+        stdout.setDaemon(true);
+        stdout.start();
+
+        Thread stderr = null;
+        if (!pty) {
+            stderr = new Thread(new Runnable() {
+                @Override public void run() {
+                    byte[] buffer = new byte[8192];
+                    try {
+                        for (;;) {
+                            int n = DisuPty.read(stderrFd, buffer);
+                            if (n == 0) break;
+                            if (n < 0) throw new IOException("stderr read errno=" + (-n));
+                            sendFrame(output, writeLock, STDERR_DATA, Arrays.copyOf(buffer, n));
+                        }
+                    } catch (Throwable t) {
+                        if (childDone.getCount() != 0L && disconnected.compareAndSet(false, true)) {
+                            auditEvent(peer, "exec_disconnect_cleanup", "native stderr transport", EIO);
+                            terminatePtyChild(childPid, childDone);
+                        }
+                    }
+                }
+            }, "disu-native-stderr");
+            stderr.setDaemon(true);
+            stderr.start();
+        }
+
+        final Thread stderrThread = stderr;
+        Thread stdin = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    while (!disconnected.get() && childDone.getCount() != 0L) {
+                        Frame frame = readFrame(input);
+                        if (frame == null) throw new EOFException("native exec client disconnected");
+                        if (frame.type == STDIN_DATA) {
+                            if (frame.payload.length == 0) {
+                                if (pty) writeNativeAll(stdinFd, new byte[] { 4 });
+                                else if (stdinClosed.compareAndSet(false, true))
+                                    DisuPty.closeFd(stdinFd);
+                            } else if (!stdinClosed.get()) {
+                                writeNativeAll(stdinFd, frame.payload);
+                            }
+                        } else if (frame.type == WIN_RESIZE && pty) {
+                            if (frame.payload.length != 8) throw new IOException("invalid WIN_RESIZE length");
+                            int newRows = getLe16(frame.payload, 0);
+                            int newCols = getLe16(frame.payload, 2);
+                            if (newRows < 1 || newRows > 500 || newCols < 1 || newCols > 500)
+                                throw new IOException("WIN_RESIZE outside 1..500");
+                            int rc = DisuPty.setWindowSize(stdinFd, newRows, newCols);
+                            if (rc != 0) throw new IOException("TIOCSWINSZ errno=" + (-rc));
+                        } else if (frame.type == SIGNAL_FWD) {
+                            if (frame.payload.length != 4) throw new IOException("invalid SIGNAL_FWD length");
+                            int sig = getLe32(frame.payload, 0);
+                            if (!allowedPtySignal(sig)) throw new IOException("signal not allowlisted");
+                            int rc = DisuPty.sendSignalPgid(childPid, sig);
+                            if (rc != 0 && rc != -3) throw new IOException("signal errno=" + (-rc));
+                        } else {
+                            throw new IOException("unexpected native exec opcode " + frame.type);
+                        }
+                    }
+                } catch (Throwable t) {
+                    if (childDone.getCount() != 0L && disconnected.compareAndSet(false, true)) {
+                        auditEvent(peer, "exec_disconnect_cleanup", "native SIGTERM grace=3000ms then SIGKILL", 0);
+                        terminatePtyChild(childPid, childDone);
+                    }
+                } finally {
+                    if (!pty && stdinClosed.compareAndSet(false, true))
+                        try { DisuPty.closeFd(stdinFd); } catch (Throwable ignored) {}
+                }
+            }
+        }, "disu-native-stdin");
+        stdin.setDaemon(true);
+        stdin.start();
+
+        try {
+            childDone.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            disconnected.set(true);
+            terminatePtyChild(childPid, childDone);
+        }
+        try { stdout.join(3000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (stderrThread != null)
+            try { stderrThread.join(3000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (!pty && stdinClosed.compareAndSet(false, true))
+            try { DisuPty.closeFd(stdinFd); } catch (Throwable ignored) {}
+        try { DisuPty.closeFd(stdoutFd); } catch (Throwable ignored) {}
+        if (!pty) try { DisuPty.closeFd(stderrFd); } catch (Throwable ignored) {}
+
+        int status = rawStatus.get();
+        int exitCode = 125;
+        int signal = 0;
+        if (status >= 0) {
+            int sig = status & 0x7f;
+            if (sig == 0) exitCode = (status >>> 8) & 0xff;
+            else if (sig != 0x7f) { signal = sig; exitCode = 128 + sig; }
+        }
+        if (!disconnected.get()) {
+            byte[] result = new byte[8];
+            putLe32(result, 0, exitCode);
+            putLe32(result, 4, signal);
+            sendFrame(output, writeLock, EXIT_STATUS, result);
+        }
+        auditEvent(peer, "exec_exit", request.argv[0] + " pid=" + childPid +
+            " exit=" + exitCode + " signal=" + signal, status < 0 ? -status : 0);
+        try { callInstance(client, "close", new Class<?>[0]); } catch (Throwable ignored) {}
+    }
+
     private static void handleExec(Peer peer, byte[] payload, Object client,
                                    InputStream input, OutputStream output) throws Exception {
         ExecRequest request;
@@ -444,32 +764,12 @@ public final class DisuBroker {
             auditEvent(peer, "exec_invalid", "unknown flags", EINVAL);
             return;
         }
-        if ((request.flags & 0x02) != 0) {
-            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
-            auditEvent(peer, "exec_unsupported", "login shell argv0 semantics", EOPNOTSUPP);
+        boolean advancedExecution = (request.flags & (EXEC_LOGIN | EXEC_PRESERVE_ENV | EXEC_MOUNT_NS)) != 0 ||
+            request.targetUid != 0xffffffffL || request.targetGid != 0xffffffffL;
+        if (advancedExecution) {
+            handleNativeExec(peer, request, client, input, output);
             return;
         }
-        if ((request.flags & 0x04) != 0) {
-            if (peer.uid != policy.adminUid && peer.uid != 0) {
-                sendErrorFrame(output, EXEC_ACK, EACCES);
-                auditEvent(peer, "exec_unsupported", "preserve env not authorized", EACCES);
-                return;
-            }
-            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
-            auditEvent(peer, "exec_unsupported", "caller environment is not transported", EOPNOTSUPP);
-            return;
-        }
-        if ((request.flags & 0x08) != 0) {
-            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
-            auditEvent(peer, "exec_unsupported", "mount namespace flag", EOPNOTSUPP);
-            return;
-        }
-        if (request.targetUid != 0xffffffffL && request.targetUid != 0L) {
-            sendErrorFrame(output, EXEC_ACK, EOPNOTSUPP);
-            auditEvent(peer, "exec_unsupported", "non-root target UID", EOPNOTSUPP);
-            return;
-        }
-
         if ((request.flags & EXEC_PTY) != 0) {
             handlePtyExec(peer, request, client, input, output);
             return;
@@ -627,16 +927,29 @@ public final class DisuBroker {
     }
 
     private static void terminatePtyChild(int pgid, CountDownLatch childDone) {
+        boolean interrupted = false;
         try { DisuPty.sendSignalPgid(pgid, 15); } catch (Throwable ignored) {}
-        boolean exited = false;
-        try { exited = childDone.await(3000L, TimeUnit.MILLISECONDS); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        if (!exited) {
-            try { DisuPty.sendSignalPgid(pgid, 9); } catch (Throwable ignored) {}
-            try { childDone.await(); } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+        long deadline = System.currentTimeMillis() + 3000L;
+        while (System.currentTimeMillis() < deadline) {
+            try { childDone.await(50L, TimeUnit.MILLISECONDS); }
+            catch (InterruptedException e) { interrupted = true; }
+            int groupState = DisuPty.sendSignalPgid(pgid, 0);
+            if (groupState == -3) {
+                if (interrupted) Thread.currentThread().interrupt();
+                return;
             }
+            if (groupState != 0 && groupState != -1) break;
         }
+        try { DisuPty.sendSignalPgid(pgid, 9); } catch (Throwable ignored) {}
+        long killDeadline = System.currentTimeMillis() + 1000L;
+        while (System.currentTimeMillis() < killDeadline) {
+            try { childDone.await(50L, TimeUnit.MILLISECONDS); }
+            catch (InterruptedException e) { interrupted = true; }
+            if (DisuPty.sendSignalPgid(pgid, 0) == -3) break;
+        }
+        try { childDone.await(1000L, TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { interrupted = true; }
+        if (interrupted) Thread.currentThread().interrupt();
     }
 
     private static void handlePtyExec(Peer peer, ExecRequest request, Object client,
@@ -873,6 +1186,37 @@ public final class DisuBroker {
             }
             argv[i] = new String(payload, off, n, StandardCharsets.UTF_8);
             off += n;
+        }
+        if (off < payload.length) {
+            if (off + 12 > payload.length) throw new IOException("truncated XTE3 extension");
+            if (getLe32(payload, off) != EXEC_EXT_MAGIC) throw new IOException("invalid EXEC_REQ extension magic");
+            off += 4;
+            r.targetGid = getLe32Unsigned(payload, off);
+            off += 4;
+            int envc = getLe32(payload, off);
+            off += 4;
+            if (envc < 0 || envc > MAX_ENV) throw new IOException("invalid envc");
+            if ((r.flags & 0x04) == 0 && envc != 0)
+                throw new IOException("environment trailer without preserve-env flag");
+            String[] envp = new String[envc];
+            int envTotal = 0;
+            for (int i = 0; i < envc; i++) {
+                if (off + 4 > payload.length) throw new IOException("truncated env length");
+                int n = getLe32(payload, off);
+                off += 4;
+                if (n < 2 || n > 4096 || off + n > payload.length)
+                    throw new IOException("invalid env byte length");
+                envTotal += n;
+                if (envTotal > MAX_ENV_BYTES) throw new IOException("environment too large");
+                for (int j = off; j < off + n; j++)
+                    if (payload[j] == 0) throw new IOException("NUL in environment");
+                String item = new String(payload, off, n, StandardCharsets.UTF_8);
+                // Keep raw entries bounded here; buildChildEnvironment applies
+                // the allowlist and silently drops malformed or unsafe names.
+                envp[i] = item;
+                off += n;
+            }
+            r.envp = envp;
         }
         if (off != payload.length) throw new IOException("trailing EXEC_REQ bytes");
         r.argv = argv;

@@ -288,3 +288,23 @@
 - No `~/init` invocation, source edit, compile, broker restart, socket cutover, grant mutation, overlay operation, or DNS change was performed. Production broker and active mounts were not intentionally touched.
 - GitHub source reads succeeded; current ledger timestamp at inspection was `2026-12-19T18:55:00Z`. No source implementation or CI-triggering commit was made in this attempt.
 - Blocker: RDC remote execution/control plane is not returning command results despite the device being listed Online. Resume only after `start_process`/session result retrieval works; first execute the read-only start-of-run health command, then Stage 0. Do not bypass RDC or infer device state.
+
+## Gate 3 implementation and isolated acceptance — 2026-12-20T02:12:50Z
+
+- Added XTE3 EXEC extension (`0x33455458`) for explicit target GID and bounded caller environment transport. `-u UID` defaults GID to UID; `-g GID` selects a primary GID. The extension is capped at 128 entries and 32 KiB; broker allowlisting preserves only terminal/locale variables and keeps PATH/HOME/SHELL/TMPDIR broker-controlled.
+- Added generic JNI `spawnExec` for pipe and PTY. Child setup performs optional child-only mount namespace creation (`unshare(CLONE_NEWNS)` followed by recursive private propagation), checked supplementary-group clearing and real/effective/saved GID/UID changes, and `execve`. Login shell `argv[0]` is prefixed with `-` independently of executable path. A CLOEXEC error pipe reports setup stage/errno.
+- Hardened JNI stream I/O for EINTR and SIGPIPE/EPIPE. Process-group disconnect cleanup now probes descendants after SIGTERM and sends SIGKILL after the three-second grace if any group member remains.
+- Isolated device smoke passed generic pipe stdout/stderr, login argv0, UID 65534/GID 65534, explicit UID 65534/GID 3003, mount namespace separation, and generic PTY login+UID+namespace+resize. Four concurrent ART workers passed 40 PTY and 40 generic pipe children with concurrent ART allocation churn.
+- Integrated shim/test broker passed default-deny, `-l`, `-p`/`-m` filtering, `-mm`/`-M`, `-u`/`-g`, combined PTY, default pipe regression, SIGINT 130, EPIPE broker survival, and descendant cleanup.
+- Final isolated test broker PID 5009 was stopped; test policy is zero-grant/default-deny. Evidence is preserved under `/data/local/tmp/disu-gate3`. Production PID 10531 was not restarted, signaled, or modified. Read-only production status showed `allow_all_cli=false` and one active UID-0 grant; it was not created or changed here. Termux UID 10347 remains denied.
+- Gate 3 is PASSED at the isolated acceptance boundary. Gate 4 is next; no global PATH hook or production cutover was made.
+- Current source changes require a fresh GitHub Actions run after commit; the prior green run is bound to the earlier c691474 revision.
+
+
+## Final Gate 3 hardening and verification — 2026-12-20T02:25:18Z
+
+- Added `DISU_EXEC_EXT_MAGIC` to the shared protocol header and asserted XTE3 little-endian bytes in CI protocol smoke. The XTE3 parser now retains bounded raw environment entries and filters malformed/non-allowlisted names in the broker instead of rejecting the whole request; the C shim skips malformed entries without miscounting the trailer.
+- Added JNI child-path and shim static analysis to CI. Local Clang analysis is clean for both `disu_pty_jni.c` and `disu_shim.c`. It identified an ACK buffer lifetime/double-free risk; the ACK pointer is now nulled after free, and `recv_frame` initializes the output pointer before all early-return paths.
+- Final device build hashes: JAR `d64d280c89f8c1a4bbae13588ec8b1d62d86558311f4ac179866ef63c92beed3`; JNI `67c92220c3cbebb0ecccbc453ea43c97543b41d0a27599dc5d819bc04c43964f`; shim `f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b`.
+- Final `DisuPtySmoke` and `DisuPtyStress` reruns passed. The final integrated broker run also passed exported `BASH_FUNC_*` filtering, `-l -m -u 65534 -g 3003`, default pipe regression, and combined PTY resize.
+- Final isolated test broker PID 5009 was stopped; its policy remains default-deny with an empty grant set and its audit/smoke/stress evidence remains under `/data/local/tmp/disu-gate3`. Production PID 10531 remains live and untouched; production policy still has `allow_all_cli=false` and the pre-existing active UID-0 grant.

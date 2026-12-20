@@ -56,6 +56,7 @@ jobs:
           #include <stdint.h>
           #include "disu/disu_proto.h"
           _Static_assert(DISU_MAGIC == 0x44495355u, "wire magic");
+          _Static_assert(DISU_EXEC_EXT_MAGIC == 0x33455458u, "XTE3 extension magic");
           EOF
           # Keep the compile-time assertions explicit and independently check
           # every assigned opcode, including control and module transport.
@@ -78,6 +79,8 @@ jobs:
             assert(disu_get_le32(b) == 0x78563412u);
             disu_put_le16(b, 0x3412u);
             assert(disu_get_le16(b) == 0x3412u);
+            disu_put_le32(b, DISU_EXEC_EXT_MAGIC);
+            assert(b[0] == 'X' && b[1] == 'T' && b[2] == 'E' && b[3] == '3');
             return 0;
           }
           EOF
@@ -100,6 +103,19 @@ jobs:
             "$READELF" -h -l -d "dist/bin/$target" > "dist/elf/$target.readelf.txt"
           done
           "$READELF" --version | head -1
+      - name: Static analyze shim and JNI child paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TOOLCHAIN/aarch64-linux-android35-clang"
+          "$CC" --analyze -Wall -Wextra -I disu \
+            -o "$RUNNER_TEMP/disu_shim.plist" disu/disu_shim.c
+          "$CC" --analyze -Wall -Wextra \
+            -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            -o "$RUNNER_TEMP/disu_pty_jni.plist" disu/runtime/disu_pty_jni.c
+
       - name: Run shim UID parser regression
         shell: bash
         run: bash disu/tests/test-shim-uid.sh

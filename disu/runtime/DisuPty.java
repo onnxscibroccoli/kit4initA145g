@@ -6,7 +6,10 @@ package org.onnxscibroccoli.disu;
  */
 public final class DisuPty {
     static {
-        System.load("/data/local/tmp/disu/lib/libdisu_pty.so");
+        String library = System.getenv("DISU_PTY_LIBRARY");
+        if (library == null || library.length() == 0)
+            library = "/data/local/tmp/disu/lib/libdisu_pty.so";
+        System.load(library);
     }
 
     private DisuPty() {}
@@ -14,6 +17,19 @@ public final class DisuPty {
     /** Returns {masterFd, childPid}; child is a session/process-group leader. */
     public static native int[] spawnPty(String[] argv, String[] envp,
                                         String cwd, int rows, int cols);
+    /**
+     * Spawn a pipe or PTY child with explicit exec path, argv[0], environment,
+     * namespace isolation, and optional UID/GID drop. Returns
+     * {stdinFd, stdoutFd, stderrFd, childPid}; PTY mode aliases stdin/stdout
+     * to the same master descriptor and returns stderrFd=-1.
+     * targetUid=-1 retains root UID; targetGid=-1 defaults to the selected
+     * UID (or root GID when targetUid=-1). Explicit credential changes clear
+     * supplementary groups and set real/effective/saved IDs before exec.
+     */
+    public static native int[] spawnExec(String executable, String[] argv,
+                                         String[] envp, String cwd,
+                                         int rows, int cols, int targetUid, int targetGid,
+                                         boolean mountNamespace, boolean pty);
     /** Reads up to dst.length bytes; 0 means EOF, negative values are -errno. */
     public static native int read(int masterFd, byte[] dst);
     /** Writes up to len bytes from src starting at off; negative values are -errno. */

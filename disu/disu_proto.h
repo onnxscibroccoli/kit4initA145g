@@ -7,6 +7,7 @@
 #define DISU_VERSION 1u
 #define DISU_HEADER_SIZE 12u
 #define DISU_MAX_PAYLOAD 65536u
+#define DISU_EXEC_EXT_MAGIC 0x33455458u /* little-endian bytes: XTE3 */
 
 enum disu_msg_type {
     DISU_EXEC_REQ = 0x01,
@@ -34,6 +35,11 @@ enum disu_exec_flags {
  * u32 flags, u32 target_uid (UINT32_MAX means root),
  * u32 argc, u16 rows, u16 cols, u16 xpixel, u16 ypixel,
  * then argc repetitions of u32 byte_length + UTF-8 argv bytes (no NUL).
+ * Optional XTE3 extension (required for -g or -p): u32 magic 0x33455458,
+ * u32 target_gid (UINT32_MAX means default UID-matched GID), u32 envc,
+ * then envc repetitions of u32 byte_length + UTF-8 NAME=VALUE bytes (no NUL).
+ * envc must be zero unless DISU_EXEC_PRESERVE_ENV is set. Broker policy
+ * filters the supplied environment; it is never trusted verbatim.
  * EXEC_ACK payload is u32 errno. EXIT_STATUS is u32 exit_code + u32 signal.
  * CTL_REQ/CTL_RESP carry UTF-8 JSON. All integers are little-endian.
  */

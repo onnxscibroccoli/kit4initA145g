@@ -16,6 +16,7 @@ See **[agent.md](agent.md)** for the approved hosts-file source set and updater 
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
+- DISU Gate 2B and Gate 3 compatibility semantics: passed against an isolated non-production broker; production broker PID 10531 was not cut over. See [DISU engineering status](disu/README.md).
 - Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method

@@ -2,35 +2,55 @@
 
 DISU is an experimental local superuser broker for the DirtyInit environment. The tested runtime path is a Java/Dalvik broker launched by Android's /system/bin/app_process entrypoint. C clients speak the shared framed protocol. The native broker ELF remains a build artifact only: the target device kills standalone custom ELFs launched through DEXEC with SIGKILL (137).
 
-Do not add a global PATH or init hook until detached daemon lifecycle, reboot recovery, Manager identity registration, and the remaining acceptance gates are verified.
+Do not add a global PATH or init hook. Gate 4 is limited to staged, child/namespace-scoped `su` exposure; reboot recovery and the remaining acceptance gates are still separate requirements.
 
 ## Components
 
-- runtime/DisuBroker.java: DEX broker using Android LocalSocket/LocalServerSocket, kernel SO_PEERCRED, default-deny UID policy, JSONL audit, and pipe-based child execution.
-- dirtyinit-sud.c: reference native broker; not the device runtime.
-- disu_shim.c: su argument parser and framed stream client.
-- disu-ctl.c: policy/status/audit CLI.
-- disu_proto.h: protocol v1.
-- companion/: Android Manager client. Current app source has status/policy/audit views and read-only ZIP inspection; privileged module lifecycle remains disabled.
+- `runtime/DisuBroker.java`: authoritative DEX broker. It obtains kernel peer credentials through `LocalSocket.getPeerCredentials()`, enforces default-deny UID policy, records JSONL audit events, and routes advanced execution semantics through the JNI launcher.
+- `runtime/DisuPty.java`: JNI contract for PTY allocation, pipe/PTY child launch, stream I/O, resize, process-group signals, wait/reap, and descriptor cleanup.
+- `runtime/disu_pty_jni.c`: AArch64 JNI backend. `spawnExec` builds pipe or PTY transports and performs namespace and credential setup in the child before `execve`; a CLOEXEC error pipe returns exact setup stage/errno.
+- `runtime/DisuPtySmoke.java` and `DisuPtyStress.java`: isolated device smoke and concurrent ART/fork qualification.
+- `dirtyinit-sud.c`: legacy reference native broker; not the device runtime and not the authoritative implementation of the XTE3 extension.
+- `disu_shim.c`: `su` argument parser and framed stream client.
+- `disu-ctl.c`: policy/status/audit CLI.
+- `disu_proto.h`: protocol v1 frame and EXEC payload contract, including the optional XTE3 extension.
+- `companion/`: Android Manager client. Module lifecycle remains disabled until Gate 5 backend acceptance.
 
 ## Wire contract
 
-Every frame has a 12-byte header: magic 0x44495355 (u32 LE), version 1 (u16 LE), opcode (u16 LE), payload length (u32 LE). Maximum payload is 65,536 bytes, aligned across native clients, DEX broker, and Manager client. This replaces the earlier 1 MiB draft.
+Every frame has a 12-byte header: magic `0x44495355` (u32 LE), version 1 (u16 LE), opcode (u16 LE), and payload length (u32 LE). Maximum payload is 65,536 bytes. Opcodes `0x01`–`0x0C` retain their existing assignments; no opcode was added or renumbered.
 
-Opcodes 0x01–0x08 provide EXEC request/ack, stdin, stdout, stderr, PTY resize, signal forwarding, and exit status. Control opcodes 0x09/0x0A exchange UTF-8 JSON. Implemented control operations: status, grant, deny, manager_uid, allow_all_cli, deny_all_cli, list, and log. Module opcodes 0x0B/0x0C are reserved; the broker returns EOPNOTSUPP (95) because privileged module installation/lifecycle is not implemented.
+The base `EXEC_REQ` payload is 20 bytes followed by `argc` repetitions of `u32 byte_length + UTF-8 argv bytes` (no NUL). Flag bits are: PTY `0x01`, login shell `0x02`, preserve environment `0x04`, and private mount namespace `0x08`. `target_uid=UINT32_MAX` means retain root UID; otherwise the child drops to the requested UID.
 
-Every accepted AF_UNIX connection is identified using kernel SO_PEERCRED. Socket mode is not authorization. EXEC argv entries are length-prefixed UTF-8 strings and are never concatenated into a shell command.
+An optional `XTE3` extension (`magic=0x33455458`) follows argv when `-g` or `-p` is used. Base requests remain unchanged; an older broker that does not recognize XTE3 must reject extended requests rather than silently ignore fields:
+
+1. `u32 magic` (`0x33455458`, little-endian bytes `XTE3`)
+2. `u32 target_gid` (`UINT32_MAX` means match target UID, or root GID when target UID is the default sentinel)
+3. `u32 envc`
+4. `envc` repetitions of `u32 byte_length + UTF-8 NAME=VALUE bytes` (no NUL)
+
+Environment transport is capped at 128 entries and 32 KiB aggregate. The DEX broker validates names and lengths and applies a broker-owned allowlist; client-supplied environment is never passed through verbatim. The legacy native reference broker is build-only and does not implement XTE3; do not use it as a runtime endpoint.
 
 ## Runtime capability boundary
 
-The DEX broker binds a filesystem LocalSocket, listens through LocalServerSocket, and reads getPeerCredentials() for UID/GID/PID on each accepted connection. Pipe execution uses ProcessBuilder with /system/bin/setsid. The child receives a minimal environment and argv is preserved. Separate workers transport stdin, stdout, and stderr. Signal forwarding targets the child process group; disconnect cleanup attempts SIGTERM, waits three seconds, then sends SIGKILL.
+The DEX broker binds a filesystem `LocalSocket`, listens through `LocalServerSocket`, and reads kernel `SO_PEERCRED` for UID/GID/PID on every accepted connection. The default pipe path retains the existing `ProcessBuilder` transport. Requests using login, preserve-environment, mount-namespace, explicit UID, or explicit GID semantics use the generic JNI launcher for pipe or PTY transport.
 
-Explicit limits:
+The generic JNI child path performs, in order: `setsid`; pipe/PTY descriptor wiring; optional `unshare(CLONE_NEWNS)` and `mount(NULL, "/", NULL, MS_REC|MS_PRIVATE, NULL)`; optional `setgroups(0, NULL)`, `setresgid`, and `setresuid`; `chdir`; close inherited descriptors; and `execve`. Java/ART work, allocation, string conversion, and argument preparation occur before `fork`. Setup failures are returned over a `pipe2(O_CLOEXEC)` error channel. The child path does not call JNI, ART, stdio, logging, or heap allocation.
 
-- PTY allocation is not implemented. The shim defaults to pipe transport; DISU_FORCE_PTY=1 requests PTY and receives EOPNOTSUPP (95).
-- Login-shell semantics, caller environment preservation (-p/-m), mount namespace mode (-mm/-M), and non-root target UIDs fail closed with EOPNOTSUPP (95). The `-u UID` parser accepts decimal digits only and rejects signs, whitespace, non-decimal input, overflow, and `UINT32_MAX` (reserved as the protocol's default-root sentinel) with exit 64 before connecting.
-- Module RPC and privileged ZIP install/enable/disable/remove are not implemented.
-- A signal field is inferred only when the process exits with conventional code 128 + signal. Java Process does not expose raw waitpid status; do not treat that field as an independently verified kernel wait status.
+Supported Gate 3 semantics:
+
+- `-l` prefixes the child `argv[0]` with `-` while retaining the original executable path for `execve`.
+- `-p` and `-m` transport caller environment through XTE3. Only `TERM`, `COLORTERM`, `LANG`, `LC_*`, `NO_COLOR`, `CLICOLOR`, `COLUMNS`, and `LINES` can be preserved. `PATH`, `HOME`, `SHELL`, and `TMPDIR` are broker-controlled. `LD_*`, `IFS`, `ENV`, `BASH_ENV`, `PYTHONPATH`, `ANDROID_*`, and other non-allowlisted variables are dropped.
+- `-mm` and `-M` create a child-only mount namespace and make mount propagation recursively private. Failure to unshare or privatize mounts fails the spawn; there is no shared-namespace fallback.
+- `-u UID` sets real/effective/saved UID and defaults primary GID to the same numeric UID. `-g GID` selects a primary GID; when used without `-u`, the child remains UID 0. Explicit credential changes clear supplementary groups and check every `setgroups`, `setresgid`, and `setresuid` result.
+- Pipe and PTY writes retry `EINTR`; pipe writes block and consume the thread-local `SIGPIPE` generated by `EPIPE`, preventing broker termination. Disconnect cleanup probes the child process group, sends SIGTERM, allows three seconds, then sends SIGKILL if descendants remain.
+
+Limits and deployment boundary:
+
+- Module RPC (`0x0B`/`0x0C`) and privileged ZIP install/enable/disable/remove remain unimplemented and fail closed with `EOPNOTSUPP` (95).
+- Supplementary group selection (`-G`) is not implemented; explicit credential changes clear supplementary groups.
+- Gate 3 has passed on an isolated non-production broker. The updated source has **not** been cut over to production PID 10531. Do not infer production support from isolated test results.
+- The detached broker process is running, but boot-time restoration/reboot survival remains unverified. No global PATH hook or init hook is installed; Gate 4 remains pending.
 
 ## Policy and audit
 
@@ -55,34 +75,36 @@ disu-ctl allow-all-cli --confirm I_ACCEPT_ROOT_RISK
 
 ## Build and test
 
-Build the DEX broker with Termux javac and Android d8:
+Build the DEX broker, JNI backend, and smoke/stress classes with the Java 8 API surface and Android D8:
 
 ~~~sh
 cd "$HOME/kit4initA145g"
 B="$HOME/.disu-broker-build"
 rm -rf "$B"
 mkdir -p "$B/classes" "$B/dex"
-javac -source 8 -target 8 -Xlint:-options -Xlint:all -Werror \
-  -d "$B/classes" disu/runtime/DisuBroker.java
+javac --release 8 -Xlint:all,-options -Werror -d "$B/classes" \
+  disu/runtime/DisuBroker.java disu/runtime/DisuPty.java \
+  disu/runtime/DisuPtySmoke.java disu/runtime/DisuPtyStress.java
 CLASSES="$(find "$B/classes" -type f -name '*.class' | sort)"
-d8 --min-api 26 --output "$B/dex" $CLASSES
-(cd "$B/dex" && jar cf "$B/disu-broker.jar" classes.dex)
-sha256sum "$B/disu-broker.jar"
+d8 --min-api 35 --output "$B/dex" $CLASSES
+(cd "$B/dex" && jar cf "$B/disu-broker-pty.jar" classes.dex)
+JHOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+clang -shared -fPIC -O2 -Wall -Wextra -Werror \
+  -I"$JHOME/include" -I"$JHOME/include/linux" \
+  -o "$B/libdisu_pty.so" disu/runtime/disu_pty_jni.c
+clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
+  disu/disu_shim.c -o "$B/su"
+sha256sum "$B/disu-broker-pty.jar" "$B/libdisu_pty.so" "$B/su"
 ~~~
 
-Build native clients outside tracked paths:
+Run host-side parser and repository-default regressions:
 
 ~~~sh
-mkdir -p "$HOME/.disu-client-build"
-clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
-  disu/disu_shim.c -o "$HOME/.disu-client-build/su"
-clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
-  disu/disu-ctl.c -o "$HOME/.disu-client-build/disu-ctl"
-clang -O2 -Wall -Wextra -Werror -std=c11 -I disu \
-  disu/dirtyinit-sud.c -o "$HOME/.disu-client-build/dirtyinit-sud"
+bash disu/tests/test-shim-uid.sh
+bash scripts/test-filtering-defaults.sh
 ~~~
 
-On this device, invoke the DEX entrypoint through the existing ~/dirtyinit-stable-v2 system-binary DEXEC path. Do not invoke custom native ELFs through DEXEC; the documented SIGKILL boundary waiver remains in force. No global PATH hook, init hook, DNS/TLS change, hosts change, OverlayFS change, or backing-partition change is part of this work.
+On device, stage the DEX/JNI pair only to a separate test base/socket, launch through the stable-v2 DEXEC system-binary path, and run `DisuPtySmoke` and `DisuPtyStress`. Set `DISU_BASE` and `DISU_PTY_LIBRARY` only for the isolated test process. Do not overwrite the production library or restart the production broker during Gate 3 qualification.
 
 ## Runtime verification — 2026-12-18
 
@@ -110,18 +132,14 @@ The current listener is a foreground app_process instance attached to its DEXEC 
 
 | Gate | Result | Evidence / limitation |
 |---|---|---|
-| Phase 1 mount/mask/context | PASS | One-pass readback; protected mounts/hosts untouched |
-| Phase 2 app_process DEX load/socket | PASS | UID-0 toolbox broker bound filesystem socket |
-| Phase 2 SO_PEERCRED/default-deny | PASS | Kernel peer identity; EACCES 13 on ungranted exec |
-| Phase 2 pipes/stdin/stdout/stderr/exit | PASS | Exit 23, separate streams, spaced argv |
-| Phase 2 signal/disconnect teardown | PASS on prior DEX build | Re-run against final CI artifact |
-| Phase 2 PTY | NOT IMPLEMENTED | EOPNOTSUPP 95 |
-| Phase 2 detached daemon/reboot survival | NOT VERIFIED | Current process is foreground under DEXEC |
-| Phases 3–4 shim and staging | PARTIAL | Pipe client works; no global PATH/startup hook |
-| Phase 5 policy/audit/ctl | PARTIAL PASS | Status/grant/deny/list/default-deny tested; full review remains |
-| Phase 6 Manager APK/live registration | NOT VERIFIED | No device install or package UID registration |
-| Module import/lifecycle | NOT IMPLEMENTED | 0x0B/0x0C reserved |
-| CI artifact integrity | PENDING | Must run for the continuation commit |
+| Gate 2A — detached broker | PASS | Existing app_process broker identity and socket |
+| Gate 2B — pipe/PTY transport | PASS | Signal, disconnect cleanup, JNI PTY, concurrent ART stress |
+| Gate 3 — su compatibility semantics | PASS (isolated) | Login argv0, filtered env, mount namespace, UID/GID, pipe + PTY |
+| Gate 4 — staged su/PATH exposure | PENDING | No namespace-scoped PATH hook or staged su deployment yet |
+| Gate 5 — policy/module lifecycle | PENDING | Atomic policy/audit hardening and safe module lifecycle remain |
+| Gate 6 — Manager/module integration | PARTIAL | Manager is installed and RPC-registered; module lifecycle remains disabled |
+| Boot restoration/reboot survival | NOT VERIFIED | No reboot lifecycle acceptance test |
+| CI artifact integrity | PENDING | Must run against the Gate 3 implementation commit |
 
 CI run 50232582154 is bound to the pinned pre-continuation commit and is not evidence for these uncommitted changes. A new commit and CI run are required before release claims.
 
@@ -238,6 +256,33 @@ Important remaining limits:
 - Gate 6 is PARTIAL/PENDING: the Manager is installed and its control RPC is configured, but module lifecycle controls remain disabled. The bundled repos.json is a verified empty safe-default list; no module can currently be loaded.
 - Production broker PID 10531 remains untouched by this continuation. Do not restart it or enable modules until the module execution model, install validation, and isolated lifecycle tests are implemented.
 
+
+## Gate 3 implementation and isolated acceptance — 2026-12-19
+
+This section supersedes earlier Gate 3 snapshots above that describe these capabilities as unsupported. The production broker was deliberately not restarted or replaced.
+
+### Implementation
+
+- Added the optional XTE3 EXEC extension for explicit primary GID and bounded environment transport. The shim supports `-g GID`; `-u UID` defaults GID to UID. Invalid UID/GID syntax and overflow are rejected client-side with exit 64.
+- Added generic JNI `spawnExec` for pipe and PTY children. The child can set login `argv[0]`, create a private mount namespace, clear supplementary groups, set real/effective/saved GID and UID, and execute the resolved absolute path with `execve`.
+- Added broker-side environment filtering. Caller values are never passed through wholesale; only the documented display/locale allowlist is retained, while path, home, shell, temp, loader, shell-startup, Python, and Android runtime variables are broker-controlled or dropped.
+- Hardened JNI read/write for EINTR and SIGPIPE/EPIPE. Disconnect cleanup now probes the process group and kills surviving descendants after the three-second SIGTERM grace.
+- Added Java smoke coverage for generic pipe/PTY execution, login argv0, UID/GID transitions, mount namespace isolation, PTY resize, and deterministic child-setup error reporting. Extended concurrent ART stress to cover both PTY and generic native pipe children.
+
+### Device acceptance — isolated test broker only
+
+- Test base/socket: `/data/local/tmp/disu-gate3`; final isolated test broker PID 5009 was stopped after testing. Its policy was returned to `allow_all_cli=false` and zero grants. The isolated audit and smoke/stress result files were preserved in that test directory.
+- `DisuPtySmoke` passed JNI load, legacy PTY allocation/duplex I/O/resize/wait, generic pipe stdout/stderr separation, login `argv[0]=-sh`, UID 65534/GID 65534, explicit UID 65534/GID 3003, distinct child mount namespace, and combined PTY login+mount+UID+resize.
+- `DisuPtyStress` passed four concurrent ART workers, 40 legacy PTY children plus 40 generic native pipe children, with concurrent ART allocation churn.
+- The integrated C shim and isolated broker passed default-deny, login-shell argv0, `-p`/`-m` environment filtering, `-mm`/`-M` mount isolation, `-u` and `-g` credential transitions, combined PTY execution, default pipe regression, SIGINT exit 130, EPIPE/SIGPIPE broker survival, and descendant process-group cleanup.
+- A pseudo-terminal integration test used `-l -m -mm -u 65534 -g 3003`; it verified `argv[0]=-sh`, UID 65534, GID 3003, preserved TERM/LANG, broker-controlled PATH/HOME, stripped PYTHONPATH/ANDROID_ROOT/ENV, and resize from 24x80 to 42x123.
+
+### Production isolation
+
+- Production broker PID 10531 remained live and was not restarted, signaled, or modified. No production grant/revoke operation was performed.
+- Read-only production status showed `allow_all_cli=false` and an active UID-0 grant; that pre-existing grant was not created or changed by this work. The ungranted Termux UID 10347 request remained denied with EACCES (13).
+- No production socket, policy, global PATH, init hook, OverlayFS, hosts, DNS, or frozen DirtyInit infrastructure was changed.
+- Gate 3 is therefore complete at the isolated acceptance boundary. Gate 4 is the active next engineering task; no production cutover is authorized by this test result.
 
 ## Companion Manager: repository catalog and superuser requests
 

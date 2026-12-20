@@ -18,7 +18,11 @@
 #define DISU_DEFAULT_SOCKET "/data/local/tmp/disu/su.sock"
 #define DISU_VERSION_TEXT "DISU su 0.2.0"
 #define MAX_ARGS 128
+#define MAX_ENV 128
+#define MAX_ENV_BYTES 32768u
 #define MAX_REQUEST DISU_MAX_PAYLOAD
+
+extern char **environ;
 
 static volatile sig_atomic_t pending_signal;
 static volatile sig_atomic_t pending_winch;
@@ -58,6 +62,8 @@ static int send_frame(int fd,uint16_t type,const void *data,uint32_t len) {
     return len?io_full(fd,(void *)data,len,1):0;
 }
 static int recv_frame(int fd,uint16_t *type,unsigned char **data,uint32_t *len) {
+    if (data == NULL || type == NULL || len == NULL) { errno = EINVAL; return -1; }
+    *data = NULL;
     unsigned char h[DISU_HEADER_SIZE];
     if(io_full(fd,h,sizeof(h),0)<0)return -1;
     if(disu_get_le32(h)!=DISU_MAGIC||disu_get_le16(h+4)!=DISU_VERSION){errno=EPROTO;return -1;}
@@ -91,9 +97,15 @@ static int parse_target_uid(const char *text, uint32_t *uid) {
     return 0;
 }
 
+static int has_env_assignment(const char *item) {
+    if (!item) return 0;
+    const char *equals = strchr(item, '=');
+    return equals && equals != item;
+}
+
 static void usage(const char *p) {
     fprintf(stderr,
-      "Usage: %s [-l|-] [-p|-m] [-s SHELL] [-mm|-M] [-u UID] [-c COMMAND] [--] [COMMAND [ARG...]]\n"
+      "Usage: %s [-l|-] [-p|-m] [-s SHELL] [-mm|-M] [-u UID] [-g GID] [-c COMMAND] [--] [COMMAND [ARG...]]\n"
       "       %s -v | --help\n"
       "DISU brokered superuser client. Authorization is controlled by SO_PEERCRED UID policy.\n",p,p);
 }
@@ -101,7 +113,7 @@ int main(int argc,char **argv) {
     const char *socket_path=getenv("DISU_SOCKET");
     if(!socket_path||!*socket_path)socket_path=DISU_DEFAULT_SOCKET;
     const char *shell="/system/bin/sh", *command=NULL;
-    uint32_t flags=0, target_uid=UINT32_MAX;
+    uint32_t flags=0, target_uid=UINT32_MAX, target_gid=UINT32_MAX;
     int i=1;
     while(i<argc) {
         const char *a=argv[i];
@@ -116,6 +128,13 @@ int main(int argc,char **argv) {
         if(!strcmp(a,"-u")&&i+1<argc){
             if(parse_target_uid(argv[i+1], &target_uid)<0){
                 fprintf(stderr,"su: invalid UID\n");
+                return 64;
+            }
+            i+=2;continue;
+        }
+        if(!strcmp(a,"-g")&&i+1<argc){
+            if(parse_target_uid(argv[i+1], &target_gid)<0){
+                fprintf(stderr,"su: invalid GID\n");
                 return 64;
             }
             i+=2;continue;
@@ -142,6 +161,23 @@ int main(int argc,char **argv) {
 
     size_t total=20;
     for(int k=0;k<n;k++){size_t z=strlen(cmdv[k]);if(z>MAX_REQUEST||total+4+z>MAX_REQUEST){fprintf(stderr,"su: argv too large\n");return 64;}total+=4+z;}
+    uint32_t envc=0;
+    size_t env_bytes=0;
+    if((flags&DISU_EXEC_PRESERVE_ENV) || target_gid!=UINT32_MAX){
+        total+=12; /* extension magic, target GID, and environment count */
+        if(flags&DISU_EXEC_PRESERVE_ENV) for(char **item=environ;item&&*item;item++){
+            size_t z=strlen(*item);
+            if(!has_env_assignment(*item)) continue;
+            if(z>4096||envc>=MAX_ENV||env_bytes+z>MAX_ENV_BYTES||total+4+z>MAX_REQUEST){
+                fprintf(stderr,"su: caller environment exceeds safe transport bounds\n");
+                return 64;
+            }
+            envc++;
+            env_bytes+=z;
+            total+=4+z;
+        }
+    }
+    if(total>MAX_REQUEST){fprintf(stderr,"su: request too large\n");return 64;}
     unsigned char *payload=calloc(1,total);
     if(!payload)return 1;
     disu_put_le32(payload,flags);disu_put_le32(payload+4,target_uid);
@@ -158,6 +194,18 @@ int main(int argc,char **argv) {
     }
     size_t off=20;
     for(int k=0;k<n;k++){uint32_t z=(uint32_t)strlen(cmdv[k]);disu_put_le32(payload+off,z);off+=4;memcpy(payload+off,cmdv[k],z);off+=z;}
+    if((flags&DISU_EXEC_PRESERVE_ENV) || target_gid!=UINT32_MAX){
+        disu_put_le32(payload+off,DISU_EXEC_EXT_MAGIC);off+=4; /* XTE3 */
+        disu_put_le32(payload+off,target_gid);off+=4;
+        disu_put_le32(payload+off,envc);off+=4;
+        if(flags&DISU_EXEC_PRESERVE_ENV) for(char **item=environ;item&&*item;item++){
+            if(!has_env_assignment(*item)) continue;
+            uint32_t z=(uint32_t)strlen(*item);
+            disu_put_le32(payload+off,z);off+=4;
+            memcpy(payload+off,*item,z);off+=z;
+        }
+    }
+    if(off!=total){fprintf(stderr,"su: internal request length mismatch\n");free(payload);return 70;}
 
     int fd=connect_broker(socket_path);
     if(fd<0){fprintf(stderr,"su: broker connect %s: %s (errno=%d)\n",socket_path,strerror(errno),errno);free(payload);return 125;}
@@ -167,7 +215,7 @@ int main(int argc,char **argv) {
     if(recv_frame(fd,&typ,&b,&len)<0||typ!=DISU_EXEC_ACK||len!=4){
         fprintf(stderr,"su: invalid broker acknowledgement\n");free(b);close(fd);return 125;
     }
-    int ack=(int)disu_get_le32(b);free(b);
+    int ack=(int)disu_get_le32(b);free(b);b=NULL;
     if(ack){fprintf(stderr,"su: authorization/spawn denied: %s (errno=%d)\n",strerror(ack),ack);close(fd);return ack==EACCES?126:125;}
 
     struct termios saved_termios;
@@ -221,7 +269,7 @@ int main(int argc,char **argv) {
             else if(nr==0){(void)send_frame(fd,DISU_STDIN_DATA,NULL,0);stdin_open=0;}
         }
     }
-    free(b);
+    if (b != NULL) { free(b); b = NULL; }
     if(raw_enabled)(void)tcsetattr(STDIN_FILENO,TCSANOW,&saved_termios);
     close(fd);
     return exit_code;
