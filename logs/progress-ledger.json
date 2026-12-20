@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T19:31:00Z",
+  "updated_at": "2026-12-20T19:34:00Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -251,16 +251,17 @@
       "compile": "PASS with javac --release 8 -Xlint:all,-options -Werror"
     },
     "device_tests": {
-      "dexec": "RECOVERED; read-only DEXEC /system/bin/id confirmed uid=0 gid=0 context=u:r:toolbox:s0",
-      "provider_probe": "NO_BACKEND_DETECTED; /data/adb/magisk/magisk, /data/adb/ksud, /data/adb/ksu/bin/ksud and /data/adb/modules all absent",
-      "synthetic_fixture_sha256": "d979e7b4a9de2064b1c7b1a6f6e714946b1151e32924286297f06d792ffeef2e",
-      "inert_lifecycle": "PASS; installed via production broker, list/inspect, metadata enable/disable, verified hook sentinel absent, removed, final list empty",
-      "quarantine": "Test archive removed after successful test"
+      "dexec": "stable-v2 read-only DEXEC verified uid=0 gid=0 context=u:r:toolbox:s0",
+      "provider_paths": "Magisk and KernelSU executables/module root absent in privileged preflight",
+      "synthetic_inert_module": "PASS; install/list/inspect/metadata enable-disable/remove; hooks sentinel absent; final store empty",
+      "isolated_android_app_process": "PASS; commit-bound DEX launched in isolated base; module_backend_status reported both providers unavailable and runtime_install=not_verified; attempted Magisk install returned EIO5 Magisk provider unavailable; isolated broker and files removed",
+      "production_broker": "unchanged; status still responds, allow_all_cli=false, grants=2, module_list=no modules"
     },
     "ci": {
-      "android_companion_run_50669007037": "SUCCESS; APK build and Android lint passed",
-      "manager_artifact_run_50669007053": "IN_PROGRESS at ledger update",
-      "native_run_50669006984": "IN_PROGRESS at ledger update; protocol, AArch64 native build, static analysis, shell syntax, UID parser, module archive regression and DEX/JNI build passed; Manager APK build pending"
+      "android_companion_run_50669007037": "SUCCESS; debug APK and Android lint",
+      "manager_artifact_run_50669007053": "SUCCESS; commit-bound APK and SHA256SUMS",
+      "native_run_50669006984": "SUCCESS; hosts/DNS invariant, protocol assertions, AArch64 native build, static analysis, shell syntax, UID parser, module archive test, provider adapter test, broker request queue test, DEX/JNI build, Manager APK build and lint",
+      "provider_test_log": "DisuModuleProviderTest: PASS; DISU_MODULE_ARCHIVE_TEST_PASS; DISU_BROKER_REQUEST_QUEUE_TEST_PASS"
     },
     "production_state": {
       "broker": "unchanged; existing production PID and policy retained",
@@ -270,7 +271,29 @@
       "selinux": "unchanged",
       "overlay_hosts_dns": "unchanged"
     },
-    "limitation": "No Magisk or KernelSU provider exists on the Galaxy A14 in the observed privileged paths. Provider installation cannot be exercised until a compatible backend is installed. DISU currently delegates to an installed provider; it does not emulate the Magisk/KernelSU kernel/runtime or implement a global boot-time systemless mount backend.",
-    "safety": "No third-party module was installed. Only the synthetic no-op fixture was staged and removed. No production provider install, broker restart, grant mutation, mount change, hosts/DNS change, or SELinux change was performed."
+    "limitation": "The Galaxy A14 has no detected Magisk or KernelSU provider. The DISU adapter delegates to a real provider; it does not emulate either kernel/runtime. Full third-party module installation remains unavailable on this device. A restricted DISU-native static overlay backend is not implemented and is blocked pending safe write-path/rollback design; /system itself is not covered by the existing OverlayFS mounts.",
+    "safety": "No third-party module installed; no production broker restart; no grant mutation; no SELinux, hosts/DNS or persistent OverlayFS changes. Synthetic fixture and isolated broker were cleaned up.",
+    "updated_at": "2026-12-20T19:34:00Z",
+    "documentation_commit": "5e81ad023d913337769d89cda9e9ff85284ec8d9",
+    "artifacts": {
+      "workflow_artifact_id": 17382454469,
+      "build_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+      "apk_sha256": "c2ba20d56ba587e6d69b99d4821d5b09378cd864740392ec332335e85cd603c2",
+      "broker_jar_sha256": "c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1",
+      "artifact_manifest": "all 11 SHA256SUMS entries verified; no mismatch",
+      "dex_contents": "DisuModuleProvider, module_backend_status and module_provider_install present"
+    },
+    "overlayfs_observations": {
+      "active_mounts": [
+        "/vendor overlayfs",
+        "/system_ext overlayfs",
+        "/product overlayfs",
+        "/system/etc/hosts bind mount from /dev/.overlay/system_bind/etc/hosts"
+      ],
+      "backing": " /dev/.overlay ext4 loop image, 251 MiB total, 245 MiB available at observation",
+      "upperdirs": "vendor/system_ext/product upperdirs empty",
+      "system_partition": "no /system OverlayFS mount observed",
+      "direct_upperdir_probe": "HUNG while attempting a temporary direct write into mounted OverlayFS upperdir; DEXEC child was terminated and read-only postcheck confirmed no file/directory residue. Do not write directly to upperdir; proper merged-mount write semantics remain unverified."
+    }
   }
 }

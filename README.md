@@ -308,3 +308,9 @@ A separate provider adapter now performs a filesystem-only candidate probe for M
 ### 2026-12-20 provider adapter validation update
 
 The new provider adapter and Manager UI compile path are covered by local Java 8 lint-as-error tests; provider fake-executable tests, module archive safety tests, and broker request-queue tests passed. On-device, a synthetic no-op ZIP passed the production DISU inert-store lifecycle (stage/list/inspect/metadata enable-disable/remove), and its install/service hook sentinel remained absent. The fixture was removed and the store returned to empty. Privileged preflight confirmed no Magisk or KernelSU binaries/module root on this A14, so actual provider installation remains unavailable on this device. No third-party module was installed.
+
+### Build and device acceptance closure — 2026-12-20
+
+Commit 24931febc38aa0111fdb971eb38bfa4823f7ca56 passed all three workflows: Android companion build/lint, commit-bound Manager artifact, and native AArch64 + DEX/JNI + Manager build/lint. CI provider-adapter, archive-safety and broker request-queue regressions passed. The commit-bound bundle's SHA256SUMS manifest was verified locally; APK SHA-256 is c2ba20d56ba587e6d69b99d4821d5b09378cd864740392ec332335e85cd603c2.
+
+The new DEX was launched in an isolated Android app_process and its provider status/install RPCs were tested. Both Magisk and KernelSU are absent on the Galaxy A14, so actual provider installation is not available. The synthetic no-op module passed the existing DISU inert-store lifecycle and was removed. Existing OverlayFS mounts were observed on /vendor, /system_ext and /product; /system itself is not overlaid. Direct writes into the mounted upperdir hung and were aborted without residue, so a DISU-native static overlay loader remains unimplemented pending a safe merged-mount transaction/rollback design. Production broker policy and module list remain unchanged.
