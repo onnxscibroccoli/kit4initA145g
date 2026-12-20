@@ -117,12 +117,13 @@ public final class DisuModuleProvider {
         }
         reader.join(3000L);
         int exit = process.exitValue();
-        String output = captured.toString("UTF-8").trim();
-        if (output.length() > 12000) output = output.substring(0, 12000) + " [truncated]";
+        byte[] logBytes;
+        synchronized (captured) { logBytes = captured.toByteArray(); }
+        File logFile = writeInstallLog(base, id, logBytes);
         if (exit != 0) throw new IOException(provider + " installer exit=" + exit +
-            (output.length() == 0 ? "" : "; output=" + output));
+            ";log=" + logFile.getAbsolutePath());
         return "provider=" + provider + ";installer_exit=0;reboot_may_be_required=true" +
-            (output.length() == 0 ? "" : ";output=" + output);
+            ";log=" + logFile.getAbsolutePath();
     }
 
     private static String packagePath(String base, String id) throws Exception {
@@ -133,6 +134,9 @@ public final class DisuModuleProvider {
         File archive = new File(module, "package.zip");
         if (!stateFile.isFile() || !archive.isFile() || !archive.canRead())
             throw new IOException("staged module package not found");
+        if (!stateFile.getCanonicalFile().getParentFile().equals(module) ||
+            !archive.getCanonicalFile().getParentFile().equals(module))
+            throw new SecurityException("staged package contains redirected metadata or archive");
         Properties state = new Properties();
         try (InputStream in = new FileInputStream(stateFile)) { state.load(in); }
         if (!id.equals(state.getProperty("id"))) throw new SecurityException("staged module identity mismatch");
@@ -152,6 +156,28 @@ public final class DisuModuleProvider {
         StringBuilder out = new StringBuilder(64);
         for (byte b : digest.digest()) out.append(String.format("%02x", b & 0xff));
         return out.toString();
+    }
+
+    private static File writeInstallLog(String base, String id, byte[] bytes) throws IOException {
+        File logs = new File(new File(base).getCanonicalFile(), "logs").getCanonicalFile();
+        if (!logs.exists() && !logs.mkdirs()) throw new IOException("cannot create provider log directory");
+        if (!logs.isDirectory() || !logs.canWrite()) throw new IOException("provider log directory unavailable");
+        logs.setReadable(false, false);
+        logs.setWritable(false, false);
+        logs.setExecutable(false, false);
+        logs.setReadable(true, true);
+        logs.setWritable(true, true);
+        File target = new File(logs, "module-install-" + id + "-" +
+            Long.toString(System.currentTimeMillis()) + ".log");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+            out.write(bytes);
+            out.getFD().sync();
+        }
+        target.setReadable(false, false);
+        target.setWritable(false, false);
+        target.setReadable(true, true);
+        target.setWritable(true, true);
+        return target;
     }
 
     private static void drain(InputStream input, ByteArrayOutputStream output) {
