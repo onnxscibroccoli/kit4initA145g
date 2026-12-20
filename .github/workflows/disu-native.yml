@@ -132,13 +132,16 @@ jobs:
             -d "$RUNNER_TEMP/disu-module-test" \
             disu/runtime/DisuBroker.java \
             disu/runtime/DisuModuleManager.java \
+            disu/runtime/DisuModuleProvider.java \
             disu/runtime/DisuPty.java \
             disu/runtime/DisuPtySmoke.java \
             disu/runtime/DisuPtyStress.java \
             disu/tests/DisuModuleArchiveTest.java \
+            disu/tests/DisuModuleProviderTest.java \
             disu/tests/DisuBrokerRequestQueueTest.java \
             disu/tests/DisuBrokerRequestControlDeviceTest.java
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleProviderTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerRequestQueueTest
       - name: Build DEX broker and JNI PTY backend
         shell: bash
@@ -149,6 +152,7 @@ jobs:
             -d dist/classes \
             disu/runtime/DisuBroker.java \
             disu/runtime/DisuModuleManager.java \
+            disu/runtime/DisuModuleProvider.java \
             disu/runtime/DisuPty.java \
             disu/runtime/DisuPtySmoke.java \
             disu/runtime/DisuPtyStress.java
