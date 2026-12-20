@@ -275,7 +275,12 @@ This section supersedes earlier DISU status snapshots in this README and `disu/R
 - Gate 5 now has a bounded, inert package store: archive validation, metadata parsing, compatibility/conflict checks, atomic private staging, integrity verification, list/inspect, metadata-only enable/disable, remove, and disable-all. Module scripts are never executed and no Magisk/KernelSU boot hooks are installed.
 - The Manager now has explicit KernelSU catalog, Magisk MMRL JSON v2, and custom JSON v1 adapters; source enable/disable/remove, catalog search, release inspection, HTTPS download limits/redirect checks, SHA-256 verification where supplied, and inert package staging.
 - The Manager app's private `cache/disu-quarantine` is authenticated by the broker using `SO_PEERCRED` UID and filesystem owner/mode checks before the root broker copies and validates the archive.
-- Gate 5 passed isolated runtime acceptance: archive safety, authenticated manager-cache ownership, compatibility/conflict rejection, inert package lifecycle, and script non-execution all passed. Gate 6 APK build/runtime acceptance remains in progress; the pending Superuser Requests queue/approval UI remains incomplete.
+- Gate 5 passed isolated runtime acceptance: archive safety, authenticated manager-cache ownership, compatibility/conflict rejection, inert package lifecycle, and script non-execution all passed. Gate 6 APK build/runtime acceptance remains in progress; the pending Superuser Requests queue/approval UI is implemented, but live approval of a waiting request is not yet device-verified.
 - Production broker PID 10531 and the existing staged `su` binary remain untouched. No module has been loaded into the system.
 
 See [DISU implementation and gate evidence](disu/README.md), [runtime matrix](disu/runtime-matrix-20261218.md), and [normative Manager specification](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).
+
+
+### DISU request-queue continuation — 2026-12-19
+
+The Manager now includes a manual pending-superuser-request queue UI. The broker queues up to 32 default-denied requests, captures peer credentials and sanitized command context, waits up to 45 seconds for an authenticated manager/admin decision, and supports allow-once, deny, or a bounded one-hour grant. Allow-once resumes only the waiting command and does not persist a grant. The request queue is in-memory and is cleared on broker restart. The live execution/approval path remains unverified on-device; a device command to exercise privileged execution was blocked by the execution safety gate. See `disu/README.md` for the exact boundary and tests.

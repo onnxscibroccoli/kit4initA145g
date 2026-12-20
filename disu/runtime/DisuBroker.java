@@ -50,6 +50,9 @@ public final class DisuBroker {
     private static final int HEADER = 12;
     private static final int MAX_PAYLOAD = 65536;
     private static final int MAX_GRANTS = 256;
+    private static final int MAX_PENDING_REQUESTS = 32;
+    private static final long PENDING_REQUEST_TIMEOUT_MS = 45000L;
+    private static long pendingRequestSequence;
     private static final int MAX_ARGS = 128;
     private static final int MAX_ARG_BYTES = 32768;
     private static final int MAX_ENV = 128;
@@ -109,6 +112,8 @@ public final class DisuBroker {
     private static final int ENOSPC = 28;
     private static final int EOPNOTSUPP = 95;
     private static final Object POLICY_LOCK = new Object();
+    private static final Object REQUEST_LOCK = new Object();
+    private static final Map<String, PendingRequest> PENDING_REQUESTS = new LinkedHashMap<String, PendingRequest>();
     private static volatile Object serverSocket;
     private static volatile Object boundSocket;
     private static volatile boolean stopping;
@@ -135,6 +140,21 @@ public final class DisuBroker {
         int managerUid;
         boolean allowAllCli;
         final List<Grant> grants = new ArrayList<Grant>();
+    }
+
+    private static final class PendingRequest {
+        final String id;
+        final int uid;
+        final int gid;
+        final int pid;
+        final long createdAt;
+        final String command;
+        String decision;
+        long grantTtl;
+        PendingRequest(String id, Peer peer, long createdAt, String command) {
+            this.id = id; this.uid = peer.uid; this.gid = peer.gid; this.pid = peer.pid;
+            this.createdAt = createdAt; this.command = command;
+        }
     }
 
     private static final class Frame {
@@ -361,6 +381,10 @@ public final class DisuBroker {
             handleModuleControl(peer, request, op, output);
             return;
         }
+        if ("request_list".equals(op) || "request_decide".equals(op)) {
+            handleRequestControl(peer, request, op, output);
+            return;
+        }
 
         int err = 0;
         int expiredGrants = 0;
@@ -466,6 +490,143 @@ public final class DisuBroker {
         else if (!"status".equals(op) && !"list".equals(op) && !"log".equals(op))
             auditEvent(peer, "control", op, 0);
         sendCtl(output, err == 0, err, err == 0 ? result : strerror(err));
+    }
+
+    private static void handleRequestControl(Peer peer, String request, String op,
+            OutputStream output) throws Exception {
+        Policy policy;
+        synchronized (POLICY_LOCK) { policy = loadPolicy(peer.uid); }
+        boolean controller = peer.uid == 0 || peer.uid == policy.adminUid ||
+            (policy.managerUid > 0 && peer.uid == policy.managerUid);
+        int err = 0;
+        String result = "ok";
+        if (!controller) {
+            err = EACCES;
+        } else if ("request_list".equals(op)) {
+            result = listPendingRequests();
+        } else {
+            String id = jsonString(request, "id");
+            String decision = jsonString(request, "decision");
+            if (id == null || !id.matches("[a-z0-9-]{1,48}") || decision == null) {
+                err = EINVAL;
+                result = "invalid pending-request decision";
+            } else {
+                synchronized (REQUEST_LOCK) {
+                    PendingRequest pending = PENDING_REQUESTS.get(id);
+                    if (pending == null) {
+                        err = ENOENT;
+                        result = "pending request not found or expired";
+                    } else if (pending.decision != null) {
+                        err = EEXIST;
+                        result = "pending request already decided";
+                    } else if ("allow_once".equals(decision) || "deny".equals(decision)) {
+                        pending.decision = decision;
+                        REQUEST_LOCK.notifyAll();
+                        result = "request " + id + " " + decision;
+                    } else if ("grant".equals(decision)) {
+                        long ttl = jsonLong(request, "ttl", -1L);
+                        if (ttl < 60L || ttl > 31536000L) {
+                            err = EINVAL;
+                            result = "grant ttl must be 60..31536000 seconds";
+                        } else {
+                            synchronized (POLICY_LOCK) {
+                                Policy current = loadPolicy(peer.uid);
+                                int at = findGrant(current, pending.uid);
+                                if (at < 0 && current.grants.size() >= MAX_GRANTS) {
+                                    err = ENOSPC;
+                                    result = "grant table full";
+                                } else {
+                                    Grant grant = new Grant(pending.uid, nowSeconds() + ttl);
+                                    if (at < 0) current.grants.add(grant); else current.grants.set(at, grant);
+                                    savePolicyLocked(current);
+                                }
+                            }
+                            if (err == 0) {
+                                pending.grantTtl = ttl;
+                                pending.decision = "grant";
+                                REQUEST_LOCK.notifyAll();
+                                result = "granted uid=" + pending.uid + " ttl=" + ttl + " for request=" + id;
+                            }
+                        }
+                    } else {
+                        err = EINVAL;
+                        result = "decision must be allow_once, grant, or deny";
+                    }
+                }
+            }
+        }
+        auditEvent(peer, err == 0 ? "request_decision" : "request_decision_denied", op + ":" + result, err);
+        sendCtl(output, err == 0, err, result);
+    }
+
+    private static PendingRequest createPendingRequest(Peer peer, ExecRequest request) {
+        synchronized (REQUEST_LOCK) {
+            if (PENDING_REQUESTS.size() >= MAX_PENDING_REQUESTS) return null;
+            String id = Long.toString(System.currentTimeMillis(), 36) + "-" +
+                Long.toString(++pendingRequestSequence, 36);
+            PendingRequest pending = new PendingRequest(id, peer, nowSeconds(), summarizeCommand(request.argv));
+            PENDING_REQUESTS.put(id, pending);
+            return pending;
+        }
+    }
+
+    private static String awaitPendingDecision(PendingRequest pending) {
+        long deadline = System.currentTimeMillis() + PENDING_REQUEST_TIMEOUT_MS;
+        synchronized (REQUEST_LOCK) {
+            while (pending.decision == null && !stopping) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0L) break;
+                try { REQUEST_LOCK.wait(remaining); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+            PENDING_REQUESTS.remove(pending.id);
+            return pending.decision;
+        }
+    }
+
+    private static String listPendingRequests() {
+        synchronized (REQUEST_LOCK) {
+            StringBuilder out = new StringBuilder();
+            for (PendingRequest pending : PENDING_REQUESTS.values()) {
+                if (pending.decision != null) continue;
+                if (out.length() > 0) out.append('\n');
+                out.append("id=").append(pending.id).append(" uid=").append(pending.uid)
+                    .append(" gid=").append(pending.gid).append(" pid=").append(pending.pid)
+                    .append(" created_at=").append(pending.createdAt)
+                    .append(" command=").append(pending.command);
+            }
+            return out.length() == 0 ? "no pending requests" : out.toString();
+        }
+    }
+
+    private static String summarizeCommand(String[] argv) {
+        StringBuilder out = new StringBuilder();
+        boolean redactNext = false;
+        for (int i = 0; i < argv.length && i < 8; i++) {
+            String arg = argv[i] == null ? "" : argv[i];
+            String lower = arg.toLowerCase(Locale.US);
+            boolean sensitive = lower.contains("password") || lower.contains("token") ||
+                lower.contains("secret") || lower.contains("api_key") || lower.contains("apikey");
+            String safe;
+            if (redactNext) {
+                safe = "[redacted]";
+                redactNext = false;
+            } else if (sensitive && !arg.contains("=")) {
+                safe = arg;
+                redactNext = true;
+            } else if (sensitive && arg.contains("=")) {
+                safe = arg.substring(0, arg.indexOf('=') + 1) + "[redacted]";
+            } else {
+                safe = arg;
+            }
+            for (int j = 0; j < safe.length(); j++) {
+                char c = safe.charAt(j);
+                if (c < 0x20 || c > 0x7e) out.append(' '); else out.append(c);
+            }
+            if (out.length() > 256) { out.setLength(256); break; }
+            if (i + 1 < argv.length && i < 7) out.append(' ');
+        }
+        return out.toString();
     }
 
     private static void handleModuleControl(Peer peer, String request, String op,
@@ -849,6 +1010,11 @@ public final class DisuBroker {
             return;
         }
 
+        if ((request.flags & ~0x0f) != 0) {
+            sendErrorFrame(output, EXEC_ACK, EINVAL);
+            auditEvent(peer, "exec_invalid", "unknown flags", EINVAL);
+            return;
+        }
         Policy policy;
         int expiredGrants;
         synchronized (POLICY_LOCK) {
@@ -860,15 +1026,21 @@ public final class DisuBroker {
         boolean allowed = hasGrant(policy, peer.uid) ||
             (policy.allowAllCli && peer.uid == policy.adminUid);
         if (!allowed) {
-            sendErrorFrame(output, EXEC_ACK, EACCES);
-            auditEvent(peer, "exec_denied", "policy_default_deny", EACCES);
-            return;
-        }
-
-        if ((request.flags & ~0x0f) != 0) {
-            sendErrorFrame(output, EXEC_ACK, EINVAL);
-            auditEvent(peer, "exec_invalid", "unknown flags", EINVAL);
-            return;
+            PendingRequest pending = createPendingRequest(peer, request);
+            if (pending != null) {
+                auditEvent(peer, "exec_pending", "id=" + pending.id + " command=" + pending.command, 0);
+                String decision = awaitPendingDecision(pending);
+                allowed = "allow_once".equals(decision) || "grant".equals(decision);
+                auditEvent(peer, "exec_pending_decision", "id=" + pending.id + " decision=" +
+                    (decision == null ? "timeout" : decision), allowed ? 0 : EACCES);
+            } else {
+                auditEvent(peer, "exec_pending_queue_full", "uid=" + peer.uid, ENOSPC);
+            }
+            if (!allowed) {
+                sendErrorFrame(output, EXEC_ACK, EACCES);
+                auditEvent(peer, "exec_denied", "policy_default_deny", EACCES);
+                return;
+            }
         }
         boolean advancedExecution = (request.flags & (EXEC_LOGIN | EXEC_PRESERVE_ENV | EXEC_MOUNT_NS)) != 0 ||
             request.targetUid != 0xffffffffL || request.targetGid != 0xffffffffL;

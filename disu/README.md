@@ -313,7 +313,7 @@ Gate 4 is PASSED at the isolated acceptance boundary. Gate 5 is next. The update
 
 The product direction is specified in [the Core Defaults and Companion Module Manager specification](../docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md). The Manager is to support external Magisk and KernelSU module sources (including the KernelSU Modules catalog and Magisk Modules Alt Repo JSON v2), plus user-added HTTPS/GitHub repositories through versioned adapters. It must show source provenance, validate ZIP contents and SHA-256, quarantine downloads, and keep module lifecycle disabled until a tested privileged backend exists.
 
-The Manager must also provide a GUI Superuser Requests queue. DISU derives caller identity from SO_PEERCRED; the app displays package/UID and command context and submits explicit deny/allow-once/bounded-grant decisions through authenticated control RPC. Default-deny remains mandatory; no silent grants or allow-all behavior. Pending-request events and the full approval UI are planned work, not currently implemented. Module opcodes 0x0B/0x0C remain reserved and return EOPNOTSUPP until their backend is independently tested.
+The Manager provides a GUI Superuser Requests queue. DISU derives caller identity from SO_PEERCRED; the app displays package/UID and command context and submits explicit deny/allow-once/bounded-grant decisions through authenticated control RPC. Default-deny remains mandatory; no silent grants or allow-all behavior. Live approval of a waiting EXEC_REQ remains a separate device acceptance gate. Module opcodes 0x0B/0x0C remain reserved.
 
 
 ## Gate 5/6 continuation — 2026-12-19 (current)
@@ -334,7 +334,7 @@ Archive regression suite covers valid `module.prop`, valid `module.yaml`, dual-m
 
 The Manager source now includes adapters for the current KernelSU Modules API catalog, Magisk Modules Alt Repo JSON v2, custom JSON v1 indexes, and GitHub owner/repository sources with a root `disu-modules.json` index. It supports repository add/enable/disable/remove, catalog fetch/search, release metadata, source provenance, bounded HTTPS redirects/timeouts/response sizes, SHA-256 verification when the source provides a digest, and explicit confirmation when a digest is absent. User-added sources start disabled until the user enables them. It stages downloaded packages through the authenticated manager UID path. Installed staged packages can be listed, inspected, metadata-enabled/disabled, and removed.
 
-The Android manifest now requests INTERNET, and the Manager version is advanced to 0.2.0-phase2. APK build/lint and live UI/RPC checks are still pending for this exact source revision. The GUI Superuser Requests queue (pending peer requests with command context and deny/allow-once/bounded approval) is still missing; direct UID grant controls are not a substitute.
+The Android manifest now requests INTERNET, and the Manager version is advanced to 0.2.0-phase2. APK build/lint and live UI/RPC checks are still pending for this exact source revision. The GUI Superuser Requests queue (pending peer requests with command context and deny/allow-once/bounded approval) is implemented. Live approval of a waiting EXEC_REQ is not yet device-verified; direct UID grant controls remain separately available.
 
 ### Current gate decision
 
@@ -343,8 +343,17 @@ The Android manifest now requests INTERNET, and the Manager version is advanced 
 | Gate 3 — `su` execution semantics | PASS (isolated) | PTY/pipe, login, filtered environment, mount namespace, UID/GID, signals, cleanup and concurrency matrix |
 | Gate 4 — staged `su` exposure | PASS (isolated) | Namespace-scoped PATH, socket injection, peer-credential deny/grant; no global PATH hook |
 | Gate 5 — module package backend | PASS (isolated) | Archive tests, source-owner authentication, compatibility/conflict guards, inert lifecycle and hook non-execution passed |
-| Gate 6 — Manager integration | PARTIAL | Repository adapters/UI and app-owned quarantine path implemented; exact APK build and live RPC test pending; request queue missing |
+| Gate 6 — Manager integration | PARTIAL | Repository adapters, inert package UI, and pending-request queue implemented; exact APK build/lint and live request approval acceptance pending |
 | Production cutover | NOT PERFORMED | Production PID 10531 and production broker/socket were not restarted or replaced |
 | Boot/reboot persistence | NOT VERIFIED | Manual relay remains prerequisite; no reboot test performed |
 
 No existing `~/init`, OverlayFS, hosts/DNS, or DirtyInit binary was changed by this DISU continuation.
+
+
+## Pending Superuser Requests — 2026-12-19 continuation
+
+The broker now keeps a bounded in-memory queue of up to 32 default-denied execution requests. Each request captures the authenticated SO_PEERCRED UID/GID/PID and a sanitized command summary; common password/token/secret/API-key arguments are redacted. The requesting client waits for a decision for up to 45 seconds, then fails closed with EACCES.
+
+The Manager's `Pending superuser requests` view lists waiting requests with package names when Android's PackageManager exposes them, UID/GID/PID, timestamp, and command summary. The operator can allow the current waiting request once, deny it, or grant the UID for one hour (which also resumes the waiting request). One-shot approval does not create a persistent grant. The queue is in-memory and is cleared on broker restart; request decisions are available through the authenticated 0x09/0x0A control RPC (`request_list`, `request_decide`). Opcodes 0x0B/0x0C remain reserved.
+
+The request queue has a JVM regression test for bounded capacity, sanitized command summaries, queue listing, waiter notification, and removal after decision. An Android `app_process` control-plane harness was also executed on-device: Manager UID 10410 successfully listed and allowed once; admin UID 10347 denied and granted; UID 9999 was rejected with EACCES; and the queue drained. The test evidence is retained under `/data/local/tmp/disu-gate6-requests-test/`. A live `EXEC_REQ` waiting for a human decision was not exercised because the execution safety gate blocked that command, so the end-to-end client resume path remains unverified. CI must compile/run the JVM queue test and build/lint the Manager before this delta is release-ready.

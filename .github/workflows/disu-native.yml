@@ -130,8 +130,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/disu-module-test"
           javac --release 8 -Xlint:all,-options -Werror \
             -d "$RUNNER_TEMP/disu-module-test" \
-            disu/runtime/DisuModuleManager.java disu/tests/DisuModuleArchiveTest.java
+            disu/runtime/DisuBroker.java \
+            disu/runtime/DisuModuleManager.java \
+            disu/runtime/DisuPty.java \
+            disu/runtime/DisuPtySmoke.java \
+            disu/runtime/DisuPtyStress.java \
+            disu/tests/DisuModuleArchiveTest.java \
+            disu/tests/DisuBrokerRequestQueueTest.java \
+            disu/tests/DisuBrokerRequestControlDeviceTest.java
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerRequestQueueTest
       - name: Build DEX broker and JNI PTY backend
         shell: bash
         run: |

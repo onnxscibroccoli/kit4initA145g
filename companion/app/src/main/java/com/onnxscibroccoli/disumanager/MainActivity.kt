@@ -31,6 +31,11 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var auditText: TextView
     private lateinit var moduleText: TextView
+    private var moduleBackendAvailable = false
+
+    private data class UiPendingRequest(
+        val id: String, val uid: Int, val gid: Int, val pid: Int, val createdAt: Long, val command: String
+    )
     private lateinit var repoText: TextView
     private lateinit var targetUid: EditText
 
@@ -71,6 +76,7 @@ class MainActivity : Activity() {
         }
         root.addView(targetUid)
         root.addView(button("Policy decision…") { showPolicyMenu() })
+        root.addView(button("Pending superuser requests") { showPendingRequests() })
         root.addView(button("List grants") {
             rpcAsync(JSONObject().put("op", "list"), statusText)
         })
@@ -117,6 +123,7 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 0)
         })
         setContentView(ScrollView(this).apply { addView(root) })
+        probeModuleBackend()
     }
 
     private fun sectionTitle(value: String): TextView =
@@ -132,6 +139,79 @@ class MainActivity : Activity() {
             isEnabled = enabled
             setOnClickListener { action() }
         }
+
+    private fun probeModuleBackend() {
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "module_list")) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            moduleBackendAvailable = result.optBoolean("ok", false)
+            runOnUiThread {
+                val state = if (moduleBackendAvailable) "inert package backend available"
+                    else "inert package backend unavailable; downloads remain review-only"
+                repoText.text = "${repoText.text}\nDISU module backend: $state"
+            }
+        }.start()
+    }
+
+    private fun showPendingRequests() {
+        statusText.text = "Checking pending superuser requests…"
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "request_list")) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            runOnUiThread {
+                val body = result.optString("result", "No response")
+                statusText.text = body
+                if (!result.optBoolean("ok", false)) {
+                    AlertDialog.Builder(this).setTitle("Request queue unavailable")
+                        .setMessage(body).setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                if (body == "no pending requests") {
+                    Toast.makeText(this, body, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val pattern = Regex("^id=([a-z0-9-]+) uid=(\\d+) gid=(\\d+) pid=(\\d+) created_at=(\\d+) command=(.*)$")
+                val requests = body.lineSequence().mapNotNull { line ->
+                    val match = pattern.matchEntire(line) ?: return@mapNotNull null
+                    UiPendingRequest(match.groupValues[1], match.groupValues[2].toInt(),
+                        match.groupValues[3].toInt(), match.groupValues[4].toInt(),
+                        match.groupValues[5].toLong(), match.groupValues[6])
+                }.toList()
+                if (requests.isEmpty()) {
+                    AlertDialog.Builder(this).setTitle("Pending requests")
+                        .setMessage("The broker returned an unrecognized request record.\n\n$body")
+                        .setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val labels = requests.map { request ->
+                    val packages = packageManager.getPackagesForUid(request.uid)?.joinToString() ?: "package not visible"
+                    "UID ${request.uid} ($packages)\n${request.command}"
+                }
+                AlertDialog.Builder(this).setTitle("Pending superuser requests (${requests.size})")
+                    .setItems(labels.toTypedArray()) { _, index -> showPendingRequestDecision(requests[index]) }
+                    .setNegativeButton("Close", null).show()
+            }
+        }.start()
+    }
+
+    private fun showPendingRequestDecision(request: UiPendingRequest) {
+        val packages = packageManager.getPackagesForUid(request.uid)?.joinToString() ?: "package not visible"
+        val created = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(request.createdAt * 1000L))
+        val message = "Package: $packages\nUID/GID: ${request.uid}/${request.gid}\nPID: ${request.pid}\n" +
+            "Time: $created\nCommand: ${request.command}\n\n" +
+            "Allow once resumes this waiting request only. A one-hour grant applies to subsequent requests too."
+        AlertDialog.Builder(this).setTitle("Approve request ${request.id}").setMessage(message)
+            .setPositiveButton("Allow once") { _, _ -> decidePendingRequest(request.id, "allow_once") }
+            .setNeutralButton("Grant 1 hour") { _, _ -> decidePendingRequest(request.id, "grant", 3600L) }
+            .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
+            .show()
+    }
+
+    private fun decidePendingRequest(id: String, decision: String, ttl: Long = 0L) {
+        val request = JSONObject().put("op", "request_decide").put("id", id).put("decision", decision)
+        if (decision == "grant") request.put("ttl", ttl)
+        rpcAsync(request, statusText)
+    }
 
     private fun showPolicyMenu() {
         val uid = targetUid.text.toString().toUIntOrNull()
@@ -341,45 +421,53 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 val digest = release.expectedSha256 ?: "Not supplied by repository"
-                val body = "${release.summary}\\n\\nAuthor: ${release.author}\\n" +
-                    "Version: ${release.version} (${release.versionCode})\\n" +
-                    "Source: ${release.sourceName}\\nRelease: ${release.releaseUrl ?: release.zipUrl}\\n" +
-                    "SHA-256: $digest\\nImmutable release: ${release.immutable}\\n\\n" +
+                val body = "${release.summary}\n\nAuthor: ${release.author}\n" +
+                    "Version: ${release.version} (${release.versionCode})\n" +
+                    "Source: ${release.sourceName}\nRelease: ${release.releaseUrl ?: release.zipUrl}\n" +
+                    "SHA-256: $digest\nImmutable release: ${release.immutable}\n\n" +
                     "A catalog digest proves byte integrity only, not that a module is safe. " +
                     "The DISU package store is inert: it does not run install.sh, service.sh, " +
                     "uninstall.sh, or boot hooks."
+                val actionLabel = if (moduleBackendAvailable) "Download and stage (inert)" else "Download for review only"
                 AlertDialog.Builder(this).setTitle(release.name).setMessage(body)
-                    .setPositiveButton("Download and stage") { _, _ ->
+                    .setPositiveButton(actionLabel) { _, _ ->
                         if (release.expectedSha256 == null) {
                             AlertDialog.Builder(this).setTitle("Unverified release")
                                 .setMessage("This repository did not provide a SHA-256 digest. The app can calculate a local digest, but it cannot authenticate the publisher's intended bytes. Continue only if you trust this source.")
-                                .setPositiveButton("Continue") { _, _ -> downloadAndStage(release) }
+                                .setPositiveButton("Continue") { _, _ -> downloadAndStage(release, moduleBackendAvailable) }
                                 .setNegativeButton("Cancel", null).show()
-                        } else downloadAndStage(release)
+                        } else downloadAndStage(release, moduleBackendAvailable)
                     }
                     .setNegativeButton("Cancel", null).show()
             }
         }.start()
     }
 
-    private fun downloadAndStage(module: CatalogModule) {
+    private fun downloadAndStage(module: CatalogModule, stage: Boolean) {
         moduleText.text = "Downloading ${module.name}…"
         Thread {
             val result = try {
                 val downloaded = ModuleRepositories.download(module, cacheDir)
-                val response = rpc(JSONObject().put("op", "module_install")
-                    .put("id", module.id).put("path", downloaded.file.absolutePath)
-                    .put("sha256", downloaded.sha256))
-                if (response.optBoolean("ok", false)) downloaded.file.delete()
-                Pair(downloaded, response)
+                if (!stage) {
+                    Pair(downloaded, JSONObject().put("ok", true)
+                        .put("result", "downloaded for review only; sha256=${downloaded.sha256}; path=${downloaded.file.absolutePath}"))
+                } else {
+                    val response = rpc(JSONObject().put("op", "module_install")
+                        .put("id", module.id).put("path", downloaded.file.absolutePath)
+                        .put("sha256", downloaded.sha256))
+                    if (response.optBoolean("ok", false)) downloaded.file.delete()
+                    Pair(downloaded, response)
+                }
             } catch (e: Exception) { null to JSONObject().put("ok", false)
                 .put("errno", -1).put("result", e.message ?: e.javaClass.simpleName) }
             runOnUiThread {
                 val response = result.second
                 val ok = response.optBoolean("ok", false)
                 val message = response.optString("result", "No broker response")
-                moduleText.text = (if (ok) "Staged (inert): " else "Stage failed: ") + message
-                if (ok) Toast.makeText(this, "Module stored; no scripts were executed", Toast.LENGTH_LONG).show()
+                moduleText.text = if (!ok) "Stage failed: $message"
+                    else (if (stage) "Staged (inert): " else "Downloaded for review: ") + message
+                if (ok && stage) Toast.makeText(this, "Module stored; no scripts were executed", Toast.LENGTH_LONG).show()
+                else if (ok) Toast.makeText(this, "Archive downloaded for review only", Toast.LENGTH_LONG).show()
                 else Toast.makeText(this, "Module staging failed: $message", Toast.LENGTH_LONG).show()
             }
         }.start()
@@ -402,7 +490,7 @@ class MainActivity : Activity() {
                     .setItems(adapters) { _, index ->
                         try {
                             ModuleRepositories.addCustom(this, name.text.toString(), url.text.toString(), ids[index])
-                            repoText.text = "Added ${name.text}; source disabled state is user-controlled."
+                            repoText.text = "Added ${name.text}; new sources are disabled by default. Enable it in Manage repositories."
                         } catch (e: Exception) {
                             Toast.makeText(this, e.message ?: "Repository rejected", Toast.LENGTH_LONG).show()
                         }
@@ -439,6 +527,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val body = result.optString("result", "No response")
                 moduleText.text = body
+                moduleBackendAvailable = result.optBoolean("ok", false)
                 if (!result.optBoolean("ok", false) || body == "no modules") return@runOnUiThread
                 val ids = Regex("(?:^|\\n)id=([A-Za-z0-9._-]+)").findAll(body).map { it.groupValues[1] }.toList()
                 if (ids.isNotEmpty()) AlertDialog.Builder(this).setTitle("Staged modules")
