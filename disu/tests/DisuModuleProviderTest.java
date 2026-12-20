@@ -40,10 +40,10 @@ public final class DisuModuleProviderTest {
 
             String m = DisuModuleProvider.install(base.getAbsolutePath(), "fixture.noop", "magisk", both, 5000L);
             check(m.contains("provider=magisk") && m.contains("installer_exit=0") &&
-                m.contains("magisk-called:--install-module"), "Magisk CLI delegation failed: " + m);
+                logContents(m).contains("magisk-called:--install-module"), "Magisk CLI delegation failed: " + m);
             String k = DisuModuleProvider.install(base.getAbsolutePath(), "fixture.noop", "kernelsu", both, 5000L);
             check(k.contains("provider=kernelsu") && k.contains("installer_exit=0") &&
-                k.contains("ksud-called:module install"), "KernelSU CLI delegation failed: " + k);
+                logContents(k).contains("ksud-called:module install"), "KernelSU CLI delegation failed: " + k);
 
             state.setProperty("sha256", repeat('0', 64));
             try (FileOutputStream out = new FileOutputStream(new File(module, "state.properties"))) {
@@ -66,6 +66,13 @@ public final class DisuModuleProviderTest {
         Files.write(file.toPath(), script.getBytes(StandardCharsets.UTF_8));
         if (!file.setExecutable(true)) throw new AssertionError("chmod failed: " + file);
         return file;
+    }
+
+    private static String logContents(String result) throws Exception {
+        int at = result.indexOf(";log=");
+        if (at < 0) throw new AssertionError("provider log path missing: " + result);
+        return new String(Files.readAllBytes(new File(result.substring(at + 5)).toPath()),
+            StandardCharsets.UTF_8);
     }
 
     private static String sha256(byte[] bytes) throws Exception {
