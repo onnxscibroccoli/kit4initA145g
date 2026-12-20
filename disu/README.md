@@ -334,7 +334,7 @@ Archive regression suite covers valid `module.prop`, valid `module.yaml`, dual-m
 
 The Manager source now includes adapters for the current KernelSU Modules API catalog, Magisk Modules Alt Repo JSON v2, custom JSON v1 indexes, and GitHub owner/repository sources with a root `disu-modules.json` index. It supports repository add/enable/disable/remove, catalog fetch/search, release metadata, source provenance, bounded HTTPS redirects/timeouts/response sizes, SHA-256 verification when the source provides a digest, and explicit confirmation when a digest is absent. User-added sources start disabled until the user enables them. It stages downloaded packages through the authenticated manager UID path. Installed staged packages can be listed, inspected, metadata-enabled/disabled, and removed.
 
-The Android manifest now requests INTERNET, and the Manager version is advanced to 0.2.0-phase2. APK build/lint and live UI/RPC checks are still pending for this exact source revision. The GUI Superuser Requests queue (pending peer requests with command context and deny/allow-once/bounded approval) is implemented. Live approval of a waiting EXEC_REQ is not yet device-verified; direct UID grant controls remain separately available.
+The Android manifest now requests INTERNET, and the Manager version is advanced to 0.3.0-phase3. APK build/lint and live UI/RPC checks are still pending for this exact source revision. The GUI Superuser Requests queue (pending peer requests with command context and deny/allow-once/bounded approval) is implemented. Live approval of a waiting EXEC_REQ is not yet device-verified; direct UID grant controls remain separately available.
 
 ### Current gate decision
 

@@ -153,6 +153,11 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun packageNamesForUid(uid: Int): String {
+        return try { packageManager.getPackagesForUid(uid)?.joinToString() ?: "package not visible" }
+        catch (_: SecurityException) { "package identity hidden by Android package visibility" }
+    }
+
     private fun showPendingRequests() {
         statusText.text = "Checking pending superuser requests…"
         Thread {
@@ -184,7 +189,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 val labels = requests.map { request ->
-                    val packages = packageManager.getPackagesForUid(request.uid)?.joinToString() ?: "package not visible"
+                    val packages = packageNamesForUid(request.uid)
                     "UID ${request.uid} ($packages)\n${request.command}"
                 }
                 AlertDialog.Builder(this).setTitle("Pending superuser requests (${requests.size})")
@@ -195,7 +200,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPendingRequestDecision(request: UiPendingRequest) {
-        val packages = packageManager.getPackagesForUid(request.uid)?.joinToString() ?: "package not visible"
+        val packages = packageNamesForUid(request.uid)
         val created = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(request.createdAt * 1000L))
         val message = "Package: $packages\nUID/GID: ${request.uid}/${request.gid}\nPID: ${request.pid}\n" +
             "Time: $created\nCommand: ${request.command}\n\n" +
@@ -475,7 +480,7 @@ class MainActivity : Activity() {
 
     private fun showAddRepositoryDialog() {
         val name = EditText(this).apply { hint = "Repository name" }
-        val url = EditText(this).apply { hint = "HTTPS index URL"; setSingleLine(true) }
+        val url = EditText(this).apply { hint = "HTTPS index URL or GitHub owner/repository URL"; setSingleLine(true) }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 8, 24, 0)
