@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-19T18:55:00Z",
+  "updated_at": "2026-12-20T01:35:00Z",
   "active_gate": "3",
   "gates": {
     "3": {
@@ -34,9 +34,10 @@
         "2026-12-19T05:49Z — Live production broker read-only status exit 0: `socket=/data/local/tmp/disu/su.sock;admin_uid=10347;manager_uid=0;allow_all_cli=false;grants=0;transport=app_process`; `disu-ctl list` exit 0: `no grants`. Read-only privileged `/proc` confirms PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`. No grant, signal, restart, or exec test was sent to production broker.",
         "2026-12-19T05:49Z — Re-inspected local working broker source. `DisuBroker.java` still explicitly returns EOPNOTSUPP (95) for login-shell argv[0], preserve-environment transport, mount namespace, and non-root target UID (including PTY-specific UID rejection). Pipe path remains Java ProcessBuilder; PTY JNI child path lacks unshare/setgroups/setgid/setuid. `parseExec` still rejects trailing payload bytes. No Gate 3 execution capability has been implemented.",
         "2026-12-19T05:49Z — Downloaded fresh native artifact ID 17294193527 for commit 7db90bd0b2997eca15108667ad7b12e7eda7e9af (artifact digest sha256:dfe0d0ab0b0825c84303a5e0033247c6017d58d41efe57b8ccecd7c07f833686). BUILD_COMMIT exactly matches 7db90bd0b2997eca15108667ad7b12e7eda7e9af. Independently verified all 11 SHA256SUMS entries against archive contents; every entry passed. This artifact is from the successful native workflow run 50450161885. Current remote HEAD 554c7257f793906cea079c0989da81daf68362a4 is a later documentation-only commit and has no commit-specific workflow run; the artifact must not be described as built from current HEAD.",
-        "2026-12-19T17:57Z — Current C shim, protocol, Java broker, DEX, JNI and Manager frame cap compile/CI pass. The broker still fails closed for login-shell argv0, preserve-env, mount namespace and non-root target UID; Gate 3 remains IN_PROGRESS."
+        "2026-12-19T17:57Z — Current C shim, protocol, Java broker, DEX, JNI and Manager frame cap compile/CI pass. The broker still fails closed for login-shell argv0, preserve-env, mount namespace and non-root target UID; Gate 3 remains IN_PROGRESS.",
+        "2026-12-20T01:35Z — Production Beta handoff: read-only GitHub source review completed for protocol, native daemon, shim, Makefile, Java broker, Manager Activity, CI workflow, and progress ledger. No implementation changes or device mutations made. Start-of-run RDC health command call ebc89cbf-1125-475a-b212-d6173720774f and session-list call 63818fdd-0f02-4641-b1ad-167e34f602ce remained pending on repeated result polls while device was listed Online. Host/mount/DNS state therefore not freshly verified; no health claims made. Run metadata appended to logs/agent-prompt-log.md (commit d3f8ad9ad6444623f61dd906515c119f240c0269). Hard blocker: RDC command-result channel unresponsive. Resume after command execution is responsive; do not bypass or infer state."
       ],
-      "remaining": "Implement and test broker-side login argv[0] semantics, bounded envp transport with broker allowlisting and dangerous-variable stripping, child-only mount namespace isolation, and checked target UID/GID transitions in both PTY and pipe paths. Must use isolated broker/socket or test harness before any production cutover. Device is now reachable, so live verification can resume after isolated implementation tests.",
+      "remaining": "Implement and isolate-test the specified su semantics (login argv0, bounded preserve-env payload, mount namespace, UID/GID transitions) in pipe and PTY paths; no production cutover until tests pass.",
       "blockers": [
         "Login-shell argv[0] semantics are explicitly rejected in DisuBroker.java; both execution transports need child argv[0] override.",
         "Preserve-environment data is absent from EXEC_REQ; a backward-compatible bounded extension must be parsed, allowlisted by the broker, and strip LD_*, IFS, ENV, BASH_ENV. Default environment must remain broker-controlled.",
@@ -55,7 +56,7 @@
     },
     "6": {
       "status": "PARTIAL",
-      "remaining": "Implement and test network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. Continue investigating EBUSY-safe overlay image snapshots; current bootstrap deliberately defers backups without copying live image.",
+      "remaining": "Implement and test network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. Continue investigating EBUSY-safe overlay image snapshots; current bootstrap deliberately defers backups without copying live image.\n2026-12-20 handoff: pending request queue, Manager approval UI, full catalog sync, module lifecycle, and Gate 4 deployment remain incomplete; implementation paused by RDC command-result control-plane blocker, not by a code-level blocker.",
       "evidence": [
         "2026-12-19T17:57Z — Companion workflow run 50519679353 built and linted the Manager APK for commit c6914741501cb29c3c03347d4cb1258b211b8424; artifact 17322681151. APK installed on Galaxy A14 as com.onnxscibroccoli.disumanager version 0.1.0-phase1, package UID 10410.",
         "2026-12-19T17:57Z — Registered manager_uid=10410 via production admin CLI. Manager app status RPC returned live socket/admin/manager/default-deny status; list-grants RPC returned no grants. Final policy allow_all_cli=false, grants=0.",
