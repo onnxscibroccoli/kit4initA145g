@@ -365,3 +365,13 @@ GitHub Actions for commit `fda3e0fc85e953c0988395f9d931ad58c2a63c7e` completed s
 - A direct write probe into /dev/.overlay/vendor/upper while OverlayFS was mounted hung. The DEXEC child was terminated; a subsequent read-only check confirmed no test file or directory residue. This is not evidence that the merged mount is unwritable; it means direct writes to the live upperdir are not an accepted method. Do not repeat direct upperdir mutation. A safe merged-path test and transactional rollback design are still required before a DISU-native static overlay backend can be implemented.
 - The Manager APK and DEX artifact are built and linted, but the updated APK has not been installed on-device or UI-validated. The provider adapter is compiled and exercised in isolated app_process; real Magisk/KernelSU module execution is blocked because no backend is installed on this device.
 - No third-party module, production broker restart, grant mutation, SELinux change, hosts/DNS change, or persistent overlay change was made.
+
+## 2026-12-20 — Production broker provider-RPC cutover
+
+- Staged the commit-bound DEX/JAR from artifact 17382454469 and verified SHA-256 c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1 before production replacement.
+- Backed up the prior production broker JAR, policy.json, PID file and launch script to /data/local/tmp/disu-update-pre-provider-24931. Prior JAR SHA-256: 1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9.
+- Atomically replaced /data/local/tmp/disu/disu-broker-pty.jar, stopped previous broker PID 19320, and relaunched using the existing launch-broker-pty.sh environment. New production broker PID 8854.
+- Verified production status RPC: admin_uid=10347, manager_uid=10411, allow_all_cli=false, grants=2, transport=app_process. module_list remains empty.
+- Verified new module_backend_status RPC on the production socket: Magisk and KernelSU unavailable; module root not detected; probe filesystem-only; runtime_install=not_verified. A confirmed Magisk provider install request failed closed with errno 5 because no Magisk provider exists.
+- No policy.json edit, grant change, manager UID change, module install, mount change, SELinux change, hosts/DNS change, or OverlayFS mutation occurred during cutover.
+- The matching Manager APK was built and linted in CI but has not yet been installed on-device; manual install may require uninstall/reinstall if its debug signing certificate differs from the currently installed APK. Preserve the existing Manager UID until the package update is completed and verified.

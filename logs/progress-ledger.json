@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T19:34:00Z",
+  "updated_at": "2026-12-20T19:36:00Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -273,7 +273,7 @@
     },
     "limitation": "The Galaxy A14 has no detected Magisk or KernelSU provider. The DISU adapter delegates to a real provider; it does not emulate either kernel/runtime. Full third-party module installation remains unavailable on this device. A restricted DISU-native static overlay backend is not implemented and is blocked pending safe write-path/rollback design; /system itself is not covered by the existing OverlayFS mounts.",
     "safety": "No third-party module installed; no production broker restart; no grant mutation; no SELinux, hosts/DNS or persistent OverlayFS changes. Synthetic fixture and isolated broker were cleaned up.",
-    "updated_at": "2026-12-20T19:34:00Z",
+    "updated_at": "2026-12-20T19:36:00Z",
     "documentation_commit": "5e81ad023d913337769d89cda9e9ff85284ec8d9",
     "artifacts": {
       "workflow_artifact_id": 17382454469,
@@ -294,6 +294,17 @@
       "upperdirs": "vendor/system_ext/product upperdirs empty",
       "system_partition": "no /system OverlayFS mount observed",
       "direct_upperdir_probe": "HUNG while attempting a temporary direct write into mounted OverlayFS upperdir; DEXEC child was terminated and read-only postcheck confirmed no file/directory residue. Do not write directly to upperdir; proper merged-mount write semantics remain unverified."
+    },
+    "production_deployment": {
+      "deployed_code_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+      "broker_jar_sha256": "c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1",
+      "previous_jar_sha256": "1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9",
+      "backup_directory": "/data/local/tmp/disu-update-pre-provider-24931",
+      "previous_pid": 19320,
+      "new_pid": 8854,
+      "new_rpc_test": "module_backend_status responds with Magisk and KernelSU unavailable; module_provider_install fails closed with EIO when Magisk is absent",
+      "production_status": "status responds; admin_uid=10347; manager_uid=10411; allow_all_cli=false; grants=2; module_list=no modules",
+      "policy": "unchanged; no grant or UID mutation"
     }
   }
 }
