@@ -36,6 +36,7 @@ public final class DisuBroker {
         System.getenv("DISU_BASE").length() == 0) ? "/data/local/tmp/disu" :
         System.getenv("DISU_BASE");
     private static final String SOCKET = BASE + "/su.sock";
+    private static final String DISU_BIN_DIR = resolveDisuBinDir();
     private static final String POLICY = BASE + "/policy.json";
     private static final String AUDIT = BASE + "/audit.log";
     private static final String PIDFILE = BASE + "/dirtyinit-sud.pid";
@@ -50,6 +51,20 @@ public final class DisuBroker {
     private static final int MAX_ENV = 128;
     private static final int MAX_ENV_BYTES = 32768;
     private static final String SAFE_PATH = "/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin";
+
+    private static String resolveDisuBinDir() {
+        String configured = System.getenv("DISU_BIN_DIR");
+        if (configured == null || configured.length() == 0)
+            return "/data/local/tmp/disu/bin";
+        if (!configured.startsWith("/") || configured.indexOf(':') >= 0 ||
+            configured.indexOf('\0') >= 0 || configured.length() > 1024)
+            throw new IllegalArgumentException("invalid DISU_BIN_DIR");
+        String[] parts = configured.split("/");
+        for (String part : parts) {
+            if ("..".equals(part)) throw new IllegalArgumentException("invalid DISU_BIN_DIR traversal");
+        }
+        return configured.endsWith("/") ? configured.substring(0, configured.length() - 1) : configured;
+    }
 
     private static final int EXEC_REQ = 0x01;
     private static final int EXEC_ACK = 0x02;
@@ -465,9 +480,10 @@ public final class DisuBroker {
         }
     }
 
-    private static ChildEnvironment buildChildEnvironment(ExecRequest request, String shellPath) {
+    private static ChildEnvironment buildChildEnvironment(ExecRequest request, String shellPath, boolean mountNamespace) {
         LinkedHashMap<String, String> values = new LinkedHashMap<String, String>();
-        values.put("PATH", SAFE_PATH);
+        values.put("PATH", (mountNamespace ? DISU_BIN_DIR + ":" : "") + SAFE_PATH);
+        values.put("DISU_SOCKET", SOCKET);
         values.put("HOME", "/");
         String shellName = new File(shellPath).getName();
         boolean isShell = "sh".equals(shellName) || "mksh".equals(shellName) ||
@@ -546,7 +562,7 @@ public final class DisuBroker {
         }
         String[] childArgv = request.argv.clone();
         if (login) childArgv[0] = "-" + new File(executable).getName();
-        ChildEnvironment childEnvironment = buildChildEnvironment(request, executable);
+        ChildEnvironment childEnvironment = buildChildEnvironment(request, executable, mountNamespace);
         int targetUid = request.targetUid == 0xffffffffL ? -1 : (int) request.targetUid;
         int targetGid = request.targetGid == 0xffffffffL ? -1 : (int) request.targetGid;
         int rows = pty ? request.rows : 0;
@@ -597,7 +613,8 @@ public final class DisuBroker {
         auditEvent(peer, "exec_start", request.argv[0] + " pid=" + childPid +
             " native=1 pty=" + pty + " target_uid=" + request.targetUid +
             " target_gid=" + request.targetGid + " mount_ns=" + mountNamespace +
-            " login=" + login + " env_kept=" + childEnvironment.accepted +
+            " login=" + login + " disu_path=" + (mountNamespace ? DISU_BIN_DIR : "disabled") +
+            " env_kept=" + childEnvironment.accepted +
             " env_filtered=" + childEnvironment.filtered, 0);
 
         final AtomicBoolean disconnected = new AtomicBoolean(false);

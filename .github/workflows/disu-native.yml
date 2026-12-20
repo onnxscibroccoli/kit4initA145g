@@ -116,6 +116,10 @@ jobs:
             -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
             -o "$RUNNER_TEMP/disu_pty_jni.plist" disu/runtime/disu_pty_jni.c
 
+      - name: Validate su staging helper syntax
+        shell: bash
+        run: bash -n scripts/stage-disu-su.sh
+
       - name: Run shim UID parser regression
         shell: bash
         run: bash disu/tests/test-shim-uid.sh

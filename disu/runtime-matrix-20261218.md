@@ -184,3 +184,17 @@ The on-device checkout was fast-forwarded to remote branch HEAD c0e7df6ac2ca5fd6
 | ART concurrency | PASS | Four workers, 40 PTY plus 40 native pipe children under concurrent allocation churn. |
 
 All above device tests used a distinct non-production broker under `/data/local/tmp/disu-gate3`. Final isolated test broker PID 5009 was stopped and its zero-grant policy and logs were preserved. Production PID 10531 was not restarted, signaled, or modified. The production broker has not received the Gate 3 code; isolated acceptance is not a production cutover.
+
+
+## Gate 4 runtime matrix — 2026-12-20T02:32:11Z
+
+| Check | Result | Evidence |
+|---|---|---|
+| Existing staged `su` preserved | PASS | `/data/local/tmp/disu/bin/su` hash `bcf58a...`; overwrite guard exit 73, hash unchanged. |
+| Namespace-scoped PATH | PASS | Non-`-mm` child did not resolve `su`; `-mm` child resolved `/data/local/tmp/disu/bin/su`. |
+| Broker socket injection | PASS | Child received `DISU_SOCKET=/data/local/tmp/disu-gate4/su.sock`; caller cannot override it. |
+| SO_PEERCRED default deny | PASS | Nested peer UID 65534 denied EACCES 13 / exit 126 without grant. |
+| SO_PEERCRED explicit grant | PASS | Grant UID 65534; nested `su -c id -u` returned UID 0. Audit logged peer UID 65534. |
+| No global PATH mutation | PASS | Termux PATH unchanged; no global shell/init hook installed. |
+
+Test broker PID 14848 was stopped and its policy returned to zero grants. Production PID 10531 and the existing staged `su` binary were not modified.

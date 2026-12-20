@@ -308,3 +308,19 @@
 - Final device build hashes: JAR `d64d280c89f8c1a4bbae13588ec8b1d62d86558311f4ac179866ef63c92beed3`; JNI `67c92220c3cbebb0ecccbc453ea43c97543b41d0a27599dc5d819bc04c43964f`; shim `f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b`.
 - Final `DisuPtySmoke` and `DisuPtyStress` reruns passed. The final integrated broker run also passed exported `BASH_FUNC_*` filtering, `-l -m -u 65534 -g 3003`, default pipe regression, and combined PTY resize.
 - Final isolated test broker PID 5009 was stopped; its policy remains default-deny with an empty grant set and its audit/smoke/stress evidence remains under `/data/local/tmp/disu-gate3`. Production PID 10531 remains live and untouched; production policy still has `allow_all_cli=false` and the pre-existing active UID-0 grant.
+
+
+## Gate 4 namespace-scoped su acceptance — 2026-12-20T02:32:11Z
+
+- Added broker-controlled `DISU_BIN_DIR` (default `/data/local/tmp/disu/bin`) and prepended it to child PATH only when `-mm`/`-M` successfully creates a private mount namespace. The broker injects its own `DISU_SOCKET`; client environment cannot redirect nested `su`.
+- Added `scripts/stage-disu-su.sh`: explicit destination under `/data/local/tmp`, root copy, mode 0755, remote SHA-256 readback, and fail-safe refusal to overwrite a different existing binary (exit 73).
+- Existing `/data/local/tmp/disu/bin/su` hash `bcf58a5481a921cc47a5a8bf65b17af064c0b31af3db1fd341fa54c9ee8cc866` was preserved. The overwrite-guard test returned 73 and confirmed the hash unchanged. A separate new test copy was staged under `/data/local/tmp/disu-gate4/bin/su` with SHA `f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b`.
+- Final Gate 4 test broker PID 14848 used the existing production staging path as its namespace-only PATH prefix. Non-`-mm` child could not resolve `su`; `-mm` child resolved `/data/local/tmp/disu/bin/su`.
+- SO_PEERCRED test: outer UID 10347 grant launched a child as UID 65534. Nested `su -c id -u` was denied with EACCES/exit126 while UID 65534 had no grant; after granting UID 65534, nested `su` succeeded and returned UID 0. Audit independently recorded peer UID 65534 for both cases.
+- Test broker PID 14848 was stopped and its policy returned to default-deny/zero grants. Termux PATH, production broker PID 10531, production policy, and existing staged `su` binary were untouched.
+- Gate 4 is PASSED at the isolated acceptance boundary. Gate 5 is now active; production cutover remains deferred.
+
+
+## Gate 3 CI verification — 2026-12-20T02:32:41Z
+
+GitHub Actions for commit `fda3e0fc85e953c0988395f9d931ad58c2a63c7e` completed successfully across all three returned workflow runs: `50570434640`, `50570434666`, and `50570434630`. The successful workflows include the XTE3 protocol smoke, UID/GID parser regression, native/JNI builds, and the Clang static-analysis step. Gate 4 changes are separate and will receive their own CI run after commit.

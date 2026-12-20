@@ -3,8 +3,8 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T02:26:59Z",
-  "active_gate": "4",
+  "updated_at": "2026-12-20T02:32:41Z",
+  "active_gate": "5",
   "gates": {
     "3": {
       "status": "PASSED",
@@ -46,15 +46,24 @@
         "2026-12-20T02:25:18Z \u2014 Final build hashes: DEX/JAR d64d280c89f8c1a4bbae13588ec8b1d62d86558311f4ac179866ef63c92beed3; JNI 67c92220c3cbebb0ecccbc453ea43c97543b41d0a27599dc5d819bc04c43964f; AArch64 shim f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b.",
         "2026-12-20T02:25:18Z \u2014 Clang static analysis completed with no warnings for both disu_shim.c and disu_pty_jni.c. The analyzer found an ACK-buffer lifetime issue in the shim; the freed pointer is now nulled and recv_frame initializes the output pointer before any early return.",
         "2026-12-20T02:25:18Z \u2014 Final device validation reran DisuPtySmoke and DisuPtyStress against the final artifacts. Smoke passed all legacy/generic PTY, pipe, login, UID/GID, namespace, resize, and child-error-channel checks. Stress passed four ART workers with 40 PTY and 40 generic pipe children.",
-        "2026-12-20T02:25:18Z \u2014 Final integrated broker run passed default-deny and grant/revoke, XTE3 login+env+UID/GID, broker filtering of exported BASH_FUNC_* entries, default pipe regression, and combined PTY resize. Final isolated test broker PID 5009 was stopped; policy file is allow_all_cli=false with an empty grants array."
+        "2026-12-20T02:25:18Z \u2014 Final integrated broker run passed default-deny and grant/revoke, XTE3 login+env+UID/GID, broker filtering of exported BASH_FUNC_* entries, default pipe regression, and combined PTY resize. Final isolated test broker PID 5009 was stopped; policy file is allow_all_cli=false with an empty grants array.",
+        "2026-12-20T02:32:41Z \u2014 GitHub Actions for Gate 3 commit fda3e0fc85e953c0988395f9d931ad58c2a63c7e completed successfully across all three returned workflow runs: 50570434640, 50570434666, and 50570434630. This includes the XTE3 protocol smoke, shim UID/GID regression, JNI build, and static-analysis step."
       ],
       "remaining": "Gate 3 semantics passed against an isolated non-production broker. Production cutover remains deliberately deferred; Gate 4 staging and namespace-scoped PATH exposure are next.",
       "blockers": []
     },
     "4": {
-      "status": "PENDING",
-      "remaining": "Stage the su client in /data/local/tmp/disu/bin and expose it only through a child/namespace-scoped PATH or mount view; verify unprivileged su -c id and SO_PEERCRED identity without a global PATH or production broker cutover.",
-      "evidence": []
+      "status": "PASSED",
+      "remaining": "Gate 4 passed on an isolated broker. Production cutover remains deferred; Gate 5 policy durability, audit rotation, and safe module lifecycle are next.",
+      "evidence": [
+        "2026-12-20T02:32:11Z \u2014 Implemented broker-controlled namespace-scoped PATH exposure. DISU_BIN_DIR defaults to /data/local/tmp/disu/bin; it is prepended only when the request has -mm/-M and a private mount namespace. A validated broker-process override supports isolated test bases. DISU_SOCKET is injected from the broker's own socket path; caller-provided socket values are not preserved.",
+        "2026-12-20T02:32:11Z \u2014 Added scripts/stage-disu-su.sh. It stages a compiled shim only to an explicit /data/local/tmp directory, applies mode 0755, verifies SHA-256, and refuses to overwrite a different existing binary with exit 73.",
+        "2026-12-20T02:32:11Z \u2014 Existing /data/local/tmp/disu/bin/su was root-owned mode 0755 with SHA-256 bcf58a5481a921cc47a5a8bf65b17af064c0b31af3db1fd341fa54c9ee8cc866. It was preserved. The staging script's overwrite guard returned 73 and the hash remained unchanged. A separate test copy at /data/local/tmp/disu-gate4/bin/su was root-owned mode 0755 with SHA-256 f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b.",
+        "2026-12-20T02:32:11Z \u2014 Final Gate 4 test broker PID 14848 used DISU_BIN_DIR=/data/local/tmp/disu/bin. Without -mm, command -v su did not resolve the staged binary; with -mm, it resolved /data/local/tmp/disu/bin/su. Broker injected DISU_SOCKET=/data/local/tmp/disu-gate4/su.sock into the child environment.",
+        "2026-12-20T02:32:11Z \u2014 Nested SO_PEERCRED acceptance: outer peer UID 10347 was granted and launched child UID 65534. Nested su -c id -u was denied with EACCES 13/exit126 while UID 65534 had no grant. After granting UID 65534, nested su succeeded and returned UID 0. Audit independently recorded peer UID 65534 on denial and success.",
+        "2026-12-20T02:32:11Z \u2014 Gate 4 test broker PID 14848 was stopped; test policy returned to allow_all_cli=false with zero grants. Termux PATH remained unchanged. Production broker PID 10531 and existing production su binary were not modified."
+      ],
+      "blockers": []
     },
     "5": {
       "status": "PENDING",
