@@ -403,3 +403,17 @@ The first commit-bound Gradle build caught a Kotlin call-site error in the catal
 The module compatibility plan is in ../docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md. First external package fixture should be KernelSU-Modules/example-module, which is explicitly a no-op example. Magisk-format parser coverage should use a DISU-owned synthetic no-op ZIP. BusyBox modules are deferred until a functioning provider backend and rollback path are verified.
 
 Current device evidence: DISU broker status is responding with default-deny enabled and two existing grants (UID 0 and Manager UID 10411); module_list is empty. Magisk/KernelSU backend availability is NOT_PROVEN. The privileged DEXEC preflight exited 137 before returning identity or filesystem evidence, so no module install/enablement was attempted. The production package store remains inert and does not execute scripts or install mounts.
+
+
+## Provider-delegated module installation — 2026-12-20
+
+A provider adapter now distinguishes DISU's inert private package store from actual Magisk/KernelSU module installation:
+
+- Read-only provider candidate probe checks fixed executable paths: Magisk /data/adb/magisk/magisk; KernelSU /data/adb/ksud with /data/adb/ksu/bin/ksud fallback; and writable /data/adb/modules.
+- The probe is filesystem-only. It reports runtime_install=not_verified; it does not claim a provider is healthy merely because a binary exists.
+- After a staged package is inspected, the Manager exposes a separate provider-install action only when the corresponding provider candidate is detected. The user must explicitly confirm that the provider's root installer/customization scripts may execute.
+- The broker rechecks the provider, module ID, package path containment and the staged ZIP SHA-256, then delegates without a shell to Magisk's documented magisk --install-module ZIP or KernelSU's documented ksud module install ZIP.
+- Provider output is captured to a root-private log under the DISU base; raw output is not copied into the control response or audit event. A successful CLI exit is reported as installer acceptance, not proof that boot-time mounting succeeded. Reboot may be required.
+- DISU does not emulate Magisk or KernelSU, execute their scripts itself, or silently mark an inert package as installed. Provider lifecycle and rollback remain the provider's responsibility.
+
+The provider adapter has a host-side regression test using fake executables. It covers absent/present provider detection, Magisk and KernelSU argument delegation, staged-package digest mismatch, invalid IDs and unknown providers. Device acceptance is still pending. Do not install BusyBox, Zygisk, LSPosed, hosts/DNS or mount-replacing modules until a real no-op fixture succeeds through a detected backend and the recovery path is verified.
