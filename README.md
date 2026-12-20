@@ -299,3 +299,8 @@ The module manager is an inert private package store. It supports repository bro
 The companion Activity is being refined around familiar superuser-manager workflows: broker health, pending requests, per-UID permissions, module catalogs, staged packages, and audit activity. The current UI remains a standard Activity/dialog flow; it is not a floating overlay. See the module compatibility and test matrix at docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md for backend boundaries and safe candidate modules.
 
 Important: the current production module package store validates and stages ZIPs but does not execute Magisk/KernelSU hooks or install systemless mounts. Device-side inspection from the unprivileged Termux context did not establish a Magisk or KernelSU backend. A subsequent privileged DEXEC preflight exited 137 before returning evidence; no module installation, broker mutation, or system change was attempted. Do not enable real modules until backend detection and isolated lifecycle gates pass.
+
+
+## DISU provider-delegated module install — 2026-12-20
+
+A separate provider adapter now performs a filesystem-only candidate probe for Magisk and KernelSU and, when a candidate is detected, exposes an explicit confirmed handoff to the provider's own installer CLI. Magisk uses magisk --install-module; KernelSU uses ksud module install. DISU rechecks staged package identity and SHA-256 before delegation, captures provider output in a root-private log, and does not execute provider scripts itself. The probe is not a runtime health check; the response explicitly says runtime_install=not_verified. No module has yet been installed on the Galaxy A14 through this adapter. See docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and disu/README.md.
