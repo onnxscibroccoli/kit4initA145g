@@ -293,3 +293,9 @@ The Galaxy A14 production broker now runs the commit-bound `425f866` DEX/JNI bui
 The production `su` client was exercised end-to-end: an ungranted UID 10347 request entered the pending queue; authenticated `allow_once` resumed `/system/bin/id` as UID 0 and returned exit 0; a second request was denied with EACCES/exit 126. The queue drained and no UID 10347 grant was created.
 
 The module manager is an inert private package store. It supports repository browsing and metadata-validated staging, but does not execute module scripts, install system overlays, or activate Magisk/KernelSU boot hooks. The Manager app should be reopened to refresh its module-backend probe. The current app is a standard Activity and does not request `SYSTEM_ALERT_WINDOW`; no display-overlay permission was granted or is required by its current UI.
+
+## DISU Manager UI and module compatibility — 2026-12-20
+
+The companion Activity is being refined around familiar superuser-manager workflows: broker health, pending requests, per-UID permissions, module catalogs, staged packages, and audit activity. The current UI remains a standard Activity/dialog flow; it is not a floating overlay. See the module compatibility and test matrix at docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md for backend boundaries and safe candidate modules.
+
+Important: the current production module package store validates and stages ZIPs but does not execute Magisk/KernelSU hooks or install systemless mounts. Device-side inspection from the unprivileged Termux context did not establish a Magisk or KernelSU backend. A subsequent privileged DEXEC preflight exited 137 before returning evidence; no module installation, broker mutation, or system change was attempted. Do not enable real modules until backend detection and isolated lifecycle gates pass.

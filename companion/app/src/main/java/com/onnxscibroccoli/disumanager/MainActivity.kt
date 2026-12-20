@@ -1,6 +1,8 @@
 package com.onnxscibroccoli.disumanager
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.LocalSocket
@@ -48,95 +50,197 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
+
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
+            setPadding(dp(18), dp(18), dp(18), dp(30))
+            setBackgroundColor(Color.rgb(244, 247, 250))
         }
-        root.addView(TextView(this).apply { text = "DISU Manager"; textSize = 26f })
-        root.addView(TextView(this).apply {
-            text = "Privileged actions require a broker grant. The broker authenticates this app " +
-                "using kernel SO_PEERCRED; unknown UIDs remain denied. Do not grant access to apps " +
-                "you do not trust."
-            textSize = 14f
-            setPadding(0, 14, 0, 18)
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(20))
+        }
+        hero.addView(TextView(this).apply {
+            text = "DISU"
+            textSize = 12f
+            letterSpacing = 0.18f
+            setTextColor(Color.rgb(23, 107, 97))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
+        hero.addView(TextView(this).apply {
+            text = "Superuser Manager"
+            textSize = 29f
+            setTextColor(Color.rgb(21, 34, 53))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(3), 0, dp(4))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Access requests, permissions, modules and activity."
+            textSize = 14f
+            setTextColor(Color.rgb(93, 108, 128))
+        })
+        page.addView(hero)
+
+        val connectionCard = card()
+        connectionCard.addView(sectionTitle("Broker connection"))
         statusText = TextView(this).apply {
-            text = "Backend status: not checked"
-            textSize = 15f
+            text = "Checking DISU broker status…"
+            textSize = 14f
+            setTextColor(Color.rgb(52, 65, 83))
+            setPadding(0, dp(4), 0, dp(10))
+            setTextIsSelectable(true)
         }
-        root.addView(statusText)
-        root.addView(button("Refresh status") {
+        connectionCard.addView(statusText)
+        connectionCard.addView(button("Refresh connection") {
             rpcAsync(JSONObject().put("op", "status"), statusText)
         })
-        root.addView(sectionTitle("Policy"))
+        page.addView(connectionCard)
+
+        val requestsCard = card()
+        requestsCard.addView(sectionTitle("Superuser requests"))
+        requestsCard.addView(bodyText(
+            "Review the requesting app, UID and command before approving. Unknown requests remain denied."
+        ))
+        requestsCard.addView(button("Review pending requests") { showPendingRequests() })
+        page.addView(requestsCard)
+
+        val policyCard = card()
+        policyCard.addView(sectionTitle("App permissions"))
+        policyCard.addView(bodyText(
+            "Grant access to a specific Android UID for a limited period, or revoke its access."
+        ))
         targetUid = EditText(this).apply {
-            hint = "Target Android UID"
+            hint = "Android app UID"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
+            textSize = 16f
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedBackground(Color.WHITE, Color.rgb(218, 226, 235), 10)
         }
-        root.addView(targetUid)
-        root.addView(button("Policy decision…") { showPolicyMenu() })
-        root.addView(button("Pending superuser requests") { showPendingRequests() })
-        root.addView(button("List grants") {
+        policyCard.addView(targetUid, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+        ).apply { bottomMargin = dp(8) })
+        policyCard.addView(button("Manage UID permission…") { showPolicyMenu() })
+        policyCard.addView(button("View active grants") {
             rpcAsync(JSONObject().put("op", "list"), statusText)
         })
-        root.addView(sectionTitle("Audit"))
+        page.addView(policyCard)
+
+        val modulesCard = card()
+        modulesCard.addView(sectionTitle("Module manager"))
+        val reposOk = verifyBundledRepos()
+        modulesCard.addView(bodyText(
+            if (reposOk) "Repository catalog integrity verified. Browse sources and inspect packages before staging."
+            else "Repository catalog integrity check failed. Catalog operations are unavailable until repaired."
+        ))
+        repoText = TextView(this).apply {
+            text = "Checking DISU package backend…"
+            textSize = 13f
+            setTextColor(Color.rgb(23, 107, 97))
+            setPadding(0, dp(8), 0, dp(8))
+            setTextIsSelectable(true)
+        }
+        modulesCard.addView(repoText)
+        modulesCard.addView(button("Browse module catalogs") { showRepositoryPicker() }, enabled = reposOk)
+        modulesCard.addView(button("Add custom repository") { showAddRepositoryDialog() })
+        modulesCard.addView(button("Manage repositories") { showManageRepositoriesDialog() })
+        moduleText = TextView(this).apply {
+            text = "Staged packages: not loaded"
+            textSize = 13f
+            setTextColor(Color.rgb(52, 65, 83))
+            setPadding(0, dp(10), 0, dp(6))
+            setTextIsSelectable(true)
+        }
+        modulesCard.addView(moduleText)
+        modulesCard.addView(button("Refresh staged packages") { showInstalledModules() })
+        modulesCard.addView(button("Inspect module ZIP") { selectModuleZip() })
+        modulesCard.addView(bodyText(
+            "Compatibility status: DISU currently validates and stores packages without executing module hooks or changing system mounts. Magisk/KernelSU installation is not yet enabled."
+        ))
+        page.addView(modulesCard)
+
+        val auditCard = card()
+        auditCard.addView(sectionTitle("Security activity"))
         auditText = TextView(this).apply {
             text = "Audit log: not loaded"
             textSize = 12f
+            setTextColor(Color.rgb(72, 84, 102))
             setTextIsSelectable(true)
-            setPadding(0, 8, 0, 8)
+            setPadding(0, dp(8), 0, dp(8))
         }
-        root.addView(auditText)
-        root.addView(button("Refresh audit tail") {
+        auditCard.addView(auditText)
+        auditCard.addView(button("Refresh audit log") {
             rpcAsync(JSONObject().put("op", "log").put("tail", 50), auditText)
         })
-        root.addView(sectionTitle("Modules"))
-        val reposOk = verifyBundledRepos()
-        root.addView(TextView(this).apply {
-            text = if (reposOk) "Repository source manifest: SHA-256 verified"
-                else "Repository source manifest: INTEGRITY CHECK FAILED"
-            textSize = 13f
-            setPadding(0, 4, 0, 8)
-        })
-        repoText = TextView(this).apply {
-            text = if (reposOk) "Bundled repository adapters available" else "Repository sources unavailable"
-            textSize = 13f
-            setTextIsSelectable(true)
-        }
-        root.addView(repoText)
-        root.addView(button("Browse module catalogs") { showRepositoryPicker() })
-        root.addView(button("Add custom HTTPS repository") { showAddRepositoryDialog() })
-        root.addView(button("Manage repositories") { showManageRepositoriesDialog() })
-        moduleText = TextView(this).apply {
-            text = "Installed staged modules: not loaded"
-            textSize = 13f
-            setTextIsSelectable(true)
-            setPadding(0, 8, 0, 8)
-        }
-        root.addView(moduleText)
-        root.addView(button("Refresh staged modules") { showInstalledModules() })
-        root.addView(button("Inspect local module ZIP") { selectModuleZip() })
-        root.addView(TextView(this).apply {
-            text = "Safety boundary: downloaded archives are digest-checked when the source provides a SHA-256, inspected, and staged privately. DISU does not execute module scripts or install Magisk/KernelSU boot hooks; Enable/Disable only changes inert DISU metadata."
+        page.addView(auditCard)
+
+        val footer = TextView(this).apply {
+            text = "Default-deny is enforced by the broker. UI state is never treated as authorization."
             textSize = 12f
-            setPadding(0, 8, 0, 0)
+            setTextColor(Color.rgb(104, 116, 133))
+            setPadding(dp(4), dp(8), dp(4), 0)
+        }
+        page.addView(footer)
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(244, 247, 250))
+            addView(page)
         })
-        setContentView(ScrollView(this).apply { addView(root) })
+
+        rpcAsync(JSONObject().put("op", "status"), statusText)
         probeModuleBackend()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun roundedBackground(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(16))
+        background = roundedBackground(Color.WHITE, Color.rgb(229, 235, 242), 16)
+        elevation = dp(1).toFloat()
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = dp(12)
+        layoutParams = params
+    }
+
+    private fun bodyText(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(Color.rgb(93, 108, 128))
+        setPadding(0, 0, 0, dp(10))
     }
 
     private fun sectionTitle(value: String): TextView =
         TextView(this).apply {
             text = value
-            textSize = 19f
-            setPadding(0, 22, 0, 8)
+            textSize = 18f
+            setTextColor(Color.rgb(21, 34, 53))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
         }
 
     private fun button(label: String, enabled: Boolean = true, action: () -> Unit): Button =
         Button(this).apply {
             text = label
             isEnabled = enabled
+            isAllCaps = false
+            textSize = 14f
+            minHeight = dp(48)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (enabled) Color.rgb(23, 107, 97) else Color.rgb(177, 188, 198)
+            )
+            setTextColor(Color.WHITE)
             setOnClickListener { action() }
         }
 
