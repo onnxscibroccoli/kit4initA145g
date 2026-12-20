@@ -24,6 +24,7 @@ public final class DisuModuleProvider {
     private static final String MODULE_ROOT = "/data/adb/modules";
     private static final String MAGISK_DEFAULT = "/data/adb/magisk/magisk";
     private static final String KSU_DEFAULT = "/data/adb/ksud";
+    private static final String KSU_FALLBACK = "/data/adb/ksu/bin/ksud";
 
     private DisuModuleProvider() {}
 
@@ -46,16 +47,14 @@ public final class DisuModuleProvider {
                 ";kernelsu=" + (kernelSuAvailable ? "available" : "unavailable") +
                 ";kernelsu_path=" + kernelSuPath +
                 ";module_root=" + moduleRoot +
-                ";install_delegation=" + ((magiskAvailable || kernelSuAvailable) ? "supported" : "unavailable") +
-                ";disu_store=inert";
+                ";install_delegation=" + ((magiskAvailable || kernelSuAvailable) ? "candidate" : "unavailable") +
+                ";probe=filesystem_only;runtime_install=not_verified;disu_store=inert";
         }
     }
 
     public static Probe probe() {
-        String magisk = envOr("DISU_MAGISK_BIN", MAGISK_DEFAULT);
-        String ksu = envOr("DISU_KSUD_BIN", KSU_DEFAULT);
-        String root = envOr("DISU_PROVIDER_MODULE_ROOT", MODULE_ROOT);
-        return probe(magisk, ksu, root);
+        String ksu = executable(KSU_DEFAULT) ? KSU_DEFAULT : KSU_FALLBACK;
+        return probe(MAGISK_DEFAULT, ksu, MODULE_ROOT);
     }
 
     static Probe probe(String magisk, String ksu, String root) {
@@ -207,8 +206,4 @@ public final class DisuModuleProvider {
         catch (IOException e) { return path; }
     }
 
-    private static String envOr(String key, String fallback) {
-        String value = System.getenv(key);
-        return value == null || value.length() == 0 ? fallback : value;
-    }
 }
