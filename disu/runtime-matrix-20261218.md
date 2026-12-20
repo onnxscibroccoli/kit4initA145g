@@ -216,3 +216,13 @@ Test broker PID 14848 was stopped and its policy returned to zero grants. Produc
 - The requesting client waits up to 45 seconds. Authenticated admin/Manager control can allow the current request once, deny it, or add a bounded grant (60 seconds to one year); the Manager UI exposes allow-once, deny, and one-hour grant. Allow-once does not create a persistent grant.
 - Added JVM queue regression coverage for command redaction, list visibility, waiter wakeup/removal, and capacity enforcement. Added and executed an Android `app_process` control-plane test harness for manager/admin authorization, allow-once, deny, grant persistence, unauthorized-peer EACCES, and queue drain. Evidence is retained under `/data/local/tmp/disu-gate6-requests-test/` (`audit.log`, `policy.json`).
 - A live `EXEC_REQ` waiting for a human decision was not exercised because the device execution safety gate blocked that command. The queue therefore remains unverified end-to-end at the live command boundary. Requests are in-memory and expire/default-deny after 45 seconds or broker restart.
+
+
+## Final CI and delivery status — 2026-12-19
+
+- Exact branch HEAD: `425f86660c7cda30c08101a1ad65d5e5841a880a` (`feat/dirtyinit-sud-shim`).
+- GitHub Actions passed: DISU Android companion run `50576944532`; Manager build/checksum run `50576944670`; native/AArch64 + regression + Manager build run `50576944584`.
+- Commit-bound native artifact: `disu-aarch64-manager-425f866.zip`, SHA-256 `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`. `SHA256SUMS` and `BUILD_COMMIT` both verified.
+- Extracted Manager APK SHA-256: `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`.
+- Final `425f866` APK is checksum-verified and staged at `/data/local/tmp/disu-manager-debug-425f866.apk`. A prior `ca801b3` APK install attempt was killed by the RDC execution guard (SIGKILL); no retry or bypass was attempted. The final app remains staged but not installed. The production Manager package remains UID 10410 and the production broker PID 10531 was not restarted.
+- No production DISU cutover, live EXEC_REQ approval, reboot, or module hook execution was performed. Gate 5 remains PASS (isolated); Gate 6 remains PARTIAL pending on-device Manager install/UI/RPC and live request-resume acceptance.
