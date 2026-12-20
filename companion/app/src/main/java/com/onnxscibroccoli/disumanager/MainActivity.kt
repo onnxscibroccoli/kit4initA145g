@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private lateinit var auditText: TextView
     private lateinit var moduleText: TextView
     private var moduleBackendAvailable = false
+    private var magiskProviderAvailable = false
+    private var kernelSuProviderAvailable = false
 
     private data class UiPendingRequest(
         val id: String, val uid: Int, val gid: Int, val pid: Int, val createdAt: Long, val command: String
@@ -155,8 +157,9 @@ class MainActivity : Activity() {
         modulesCard.addView(moduleText)
         modulesCard.addView(button("Refresh staged packages") { showInstalledModules() })
         modulesCard.addView(button("Inspect module ZIP") { selectModuleZip() })
+        modulesCard.addView(button("Refresh provider status") { probeModuleBackend() })
         modulesCard.addView(bodyText(
-            "Compatibility status: DISU currently validates and stores packages without executing module hooks or changing system mounts. Magisk/KernelSU installation is not yet enabled."
+            "DISU staging is inert. If a real Magisk or KernelSU backend is detected, installation is explicitly delegated to that provider after a separate warning and confirmation. Provider installers may execute arbitrary module code as root."
         ))
         page.addView(modulesCard)
 
@@ -245,14 +248,24 @@ class MainActivity : Activity() {
         }
 
     private fun probeModuleBackend() {
+        repoText.text = "Checking DISU store and installed module providers…"
         Thread {
-            val result = try { rpc(JSONObject().put("op", "module_list")) }
+            val store = try { rpc(JSONObject().put("op", "module_list")) }
             catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
-            moduleBackendAvailable = result.optBoolean("ok", false)
+            val providers = try { rpc(JSONObject().put("op", "module_backend_status")) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            val providerState = providers.optString("result", "")
+            moduleBackendAvailable = store.optBoolean("ok", false)
+            magiskProviderAvailable = providers.optBoolean("ok", false) &&
+                providerState.contains("magisk=available")
+            kernelSuProviderAvailable = providers.optBoolean("ok", false) &&
+                providerState.contains("kernelsu=available")
             runOnUiThread {
-                val state = if (moduleBackendAvailable) "inert package backend available"
-                    else "inert package backend unavailable; downloads remain review-only"
-                repoText.text = "${repoText.text}\nDISU module backend: $state"
+                repoText.text = "DISU package store: " +
+                    (if (moduleBackendAvailable) "available (inert staging)" else "unavailable") +
+                    "\nMagisk provider: " + (if (magiskProviderAvailable) "detected" else "not detected") +
+                    "\nKernelSU provider: " + (if (kernelSuProviderAvailable) "detected" else "not detected") +
+                    "\n" + providerState
             }
         }.start()
     }
@@ -657,13 +670,28 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 val enabled = state.contains("enabled=true")
-                val actions = arrayOf(if (enabled) "Disable (metadata only)" else "Enable (metadata only)", "Remove")
+                val actions = mutableListOf(
+                    if (enabled) "Disable (DISU metadata only)" else "Enable (DISU metadata only)"
+                )
+                val providers = mutableListOf<String>()
+                if (magiskProviderAvailable) {
+                    actions.add("Install using Magisk (executes module installer)")
+                    providers.add("magisk")
+                }
+                if (kernelSuProviderAvailable) {
+                    actions.add("Install using KernelSU (executes module installer)")
+                    providers.add("kernelsu")
+                }
+                actions.add("Remove staged package")
                 AlertDialog.Builder(this).setTitle(id).setMessage(state)
-                    .setItems(actions) { _, action ->
-                        if (action == 0) {
-                            rpcAsync(JSONObject().put("op", if (enabled) "module_disable" else "module_enable").put("id", id), moduleText)
-                        } else {
-                            AlertDialog.Builder(this).setTitle("Remove staged package?")
+                    .setItems(actions.toTypedArray()) { _, action ->
+                        when {
+                            action == 0 -> rpcAsync(JSONObject()
+                                .put("op", if (enabled) "module_disable" else "module_enable")
+                                .put("id", id), moduleText)
+                            action > 0 && action <= providers.size ->
+                                confirmProviderInstall(id, providers[action - 1])
+                            else -> AlertDialog.Builder(this).setTitle("Remove staged package?")
                                 .setMessage("This removes the inert private package and metadata. No module uninstall script will run.")
                                 .setPositiveButton("Remove") { _, _ ->
                                     rpcAsync(JSONObject().put("op", "module_remove").put("id", id), moduleText)
@@ -672,6 +700,22 @@ class MainActivity : Activity() {
                     }.setNegativeButton("Close", null).show()
             }
         }.start()
+    }
+
+    private fun confirmProviderInstall(id: String, provider: String) {
+        val label = if (provider == "magisk") "Magisk" else "KernelSU"
+        AlertDialog.Builder(this).setTitle("Install with $label?")
+            .setMessage(
+                "This hands the staged ZIP to the real $label installer. Its installer/customization scripts may execute with root privileges, alter /data/adb, change systemless mounts, install boot hooks, or require a reboot. DISU cannot roll back arbitrary provider scripts. Install only modules from sources you independently trust."
+            )
+            .setPositiveButton("I understand — install") { _, _ ->
+                moduleText.text = "Delegating $id to $label…"
+                rpcAsync(JSONObject().put("op", "module_provider_install")
+                    .put("id", id).put("provider", provider)
+                    .put("confirm", "INSTALL_MODULE_WITH_PROVIDER"), moduleText)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun selectModuleZip() {
