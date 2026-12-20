@@ -226,3 +226,19 @@ Test broker PID 14848 was stopped and its policy returned to zero grants. Produc
 - Extracted Manager APK SHA-256: `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`.
 - Final `425f866` APK is checksum-verified and staged at `/data/local/tmp/disu-manager-debug-425f866.apk`. A prior `ca801b3` APK install attempt was killed by the RDC execution guard (SIGKILL); no retry or bypass was attempted. The final app remains staged but not installed. The production Manager package remains UID 10410 and the production broker PID 10531 was not restarted.
 - No production DISU cutover, live EXEC_REQ approval, reboot, or module hook execution was performed. Gate 5 remains PASS (isolated); Gate 6 remains PARTIAL pending on-device Manager install/UI/RPC and live request-resume acceptance.
+
+
+## Production Manager/broker cutover and request acceptance — 2026-12-20
+
+Target: Galaxy A14 5G SM-A146U, Android 15. Branch: `feat/dirtyinit-sud-shim`.
+
+- Phone download `disu-aarch64-manager-425f866.zip` SHA-256: `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; all internal `SHA256SUMS` entries and `BUILD_COMMIT=425f86660c7cda30c08101a1ad65d5e5841a880a` verified.
+- Installed APK SHA-256: `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`; package UID `10411`. Reinstall changed UID from `10410`, so the admin updated broker `manager_uid` to `10411`.
+- Production artifacts now match the bundle: DEX `1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9`; JNI `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`; `su` `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`; `disu-ctl` `f0675fc8fde6c1cd97edb426b1242dfa14b60ce9ed234d4619bfc5cd2406b461`. Prior versions are backed up under `/data/local/tmp/disu-update-425f866/`.
+- New production broker PID `19320`, PPID 1, UID/GID 0:0, listening on `/data/local/tmp/disu/su.sock`. `status`: admin UID 10347, manager UID 10411, `allow_all_cli=false`, one pre-existing UID-0 grant.
+- Production control RPC `module_list` returned `no modules`; `request_list` returned `no pending requests`. The package backend is an inert private store, not a Magisk/KernelSU system loader. No module was installed or activated.
+- Live `su` request from UID 10347 queued. `allow_once` resumed `/system/bin/id` as UID 0 in `u:r:toolbox:s0`, exit 0. A second request was denied with EACCES 13 / exit 126. Queue drained; no UID-10347 grant was added.
+- Manager package UID is registered, but its direct app-process RPC was not independently captured after re-registration. Reopen the app to refresh its startup module-backend probe.
+- Manifest requests INTERNET only; no `SYSTEM_ALERT_WINDOW` permission is declared. The current UI uses an Activity/dialog flow, so no overlay permission was granted.
+- Remote Desktop Commander process remains Termux UID 10347. Privileged operations used the stable DirtyInit relay and verified root context `u:r:init:s0`; no global PATH hook, boot hook, reboot, OverlayFS, hosts, DNS, or DirtyInit binary changes were made.
+- Gate 6 remains PARTIAL until the Manager app's own post-reinstall UI/RPC refresh is observed. Boot/reboot persistence and real Magisk/KernelSU activation remain unverified/out of scope for the inert package store.

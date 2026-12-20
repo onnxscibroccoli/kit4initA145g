@@ -1,6 +1,6 @@
 # DISU — DirtyInit Superuser Interface
 
-DISU is an experimental local superuser broker for the DirtyInit environment. The tested runtime path is a Java/Dalvik broker launched by Android's /system/bin/app_process entrypoint. C clients speak the shared framed protocol. The native broker ELF remains a build artifact only: the target device kills standalone custom ELFs launched through DEXEC with SIGKILL (137).
+DISU is an experimental local superuser broker for the DirtyInit environment. The runtime path is a Java/Dalvik broker launched by Android's `/system/bin/app_process` entrypoint; C clients speak the shared framed protocol. As of 2026-12-20, the production broker runs the `425f866` DEX/JNI build (PID 19320), and the reinstalled Manager package UID 10411 is registered in broker policy. The native broker ELF remains a build artifact only: the target device kills standalone custom ELFs launched through DEXEC with SIGKILL (137).
 
 Do not add a global PATH or init hook. Gate 4 is limited to staged, child/namespace-scoped `su` exposure; reboot recovery and the remaining acceptance gates are still separate requirements.
 
@@ -14,7 +14,7 @@ Do not add a global PATH or init hook. Gate 4 is limited to staged, child/namesp
 - `disu_shim.c`: `su` argument parser and framed stream client.
 - `disu-ctl.c`: policy/status/audit CLI.
 - `disu_proto.h`: protocol v1 frame and EXEC payload contract, including the optional XTE3 extension.
-- `companion/`: Android Manager client. Module lifecycle remains disabled until Gate 5 backend acceptance.
+- `companion/`: Android Manager client with repository adapters, pending superuser-request UI, local ZIP inspection, and inert package staging. The broker package store does not activate Magisk/KernelSU hooks.
 
 ## Wire contract
 
@@ -47,9 +47,9 @@ Supported Gate 3 semantics:
 
 Limits and deployment boundary:
 
-- Module RPC (`0x0B`/`0x0C`) and privileged ZIP install/enable/disable/remove remain unimplemented and fail closed with `EOPNOTSUPP` (95).
+- Module opcodes `0x0B`/`0x0C` remain reserved. Module package actions use authenticated control RPC `0x09`/`0x0A` and the inert `DisuModuleManager` private package store; no module script, service hook, boot hook, or system overlay is executed or installed.
 - Supplementary group selection (`-G`) is not implemented; explicit credential changes clear supplementary groups.
-- Gates 3 and 4 have passed on isolated non-production brokers. The updated source has **not** been cut over to production PID 10531. Do not infer production support from isolated test results.
+- Gates 3 and 4 passed isolated acceptance. The `425f866` DEX/JNI source is now cut over to production broker PID 19320. Live pending-request allow-once/resume and deny behavior passed on production; the Manager UID is registered as 10411. Boot/reboot survival remains unverified.
 - The detached broker process is running, but boot-time restoration/reboot survival remains unverified. No global PATH hook or init hook is installed; Gate 4 exposes `su` only in child environments that requested a private mount namespace.
 
 ## Policy and audit
@@ -126,7 +126,7 @@ Phase 2 foreground DEX broker:
 - Rebuilt C clients compile cleanly with the 65,536-byte cap. Oversized argv is rejected client-side.
 - -p and -mm are explicitly rejected with EOPNOTSUPP (95).
 
-The current listener is a foreground app_process instance attached to its DEXEC invocation. A detached daemon bootstrap, reboot restoration, and clean shutdown lifecycle are not complete. Do not treat this foreground test as a boot-persistent service.
+Historical Gate 2A foreground-test checkpoint (2026-12-18): the isolated listener was attached to its DEXEC invocation. This was superseded by the detached production app_process broker deployed on 2026-12-20 (PID 19320). Boot/reboot restoration and clean shutdown lifecycle acceptance remain incomplete; do not infer reboot persistence.
 
 ## Remaining gates
 
@@ -136,12 +136,12 @@ The current listener is a foreground app_process instance attached to its DEXEC 
 | Gate 2B — pipe/PTY transport | PASS | Signal, disconnect cleanup, JNI PTY, concurrent ART stress |
 | Gate 3 — su compatibility semantics | PASS (isolated) | Login argv0, filtered env, mount namespace, UID/GID, pipe + PTY |
 | Gate 4 — staged su/PATH exposure | PASS (isolated) | Existing staged su exercised only through `-mm` child PATH; nested SO_PEERCRED deny/grant verified |
-| Gate 5 — policy/module lifecycle | PENDING | Atomic policy/audit hardening and safe module lifecycle remain |
-| Gate 6 — Manager/module integration | PARTIAL | Manager is installed and RPC-registered; module lifecycle remains disabled |
+| Gate 5 — policy/module lifecycle | PASS (isolated; backend deployed) | Inert package store passed archive/security/lifecycle tests; production module_list returns no modules |
+| Gate 6 — Manager/module integration | PARTIAL | APK installed; package UID 10411 registered; production request queue passed allow-once/resume and deny; direct Manager UI RPC refresh pending |
 | Boot restoration/reboot survival | NOT VERIFIED | No reboot lifecycle acceptance test |
-| CI artifact integrity | PENDING | Must run against the Gate 3 implementation commit |
+| CI artifact integrity | PASS (code commit 425f866) | Native, Android companion, and Manager checksum workflows passed; docs-only follow-up runs are tracked separately |
 
-CI run 50232582154 is bound to the pinned pre-continuation commit and is not evidence for these uncommitted changes. A new commit and CI run are required before release claims.
+Historical CI note for the pre-continuation checkpoint; superseded by the successful 425f866 code-commit workflows and the 2026-12-20 production artifact verification below.
 
 ## Gate 2B PTY integration — 2026-12-19
 
@@ -248,7 +248,9 @@ The Manager APK from companion workflow run 50519679353 (commit c6914741501cb29c
 
 CI run 50519679396 passed the native AArch64, UID parser regression, DEX/JNI, Manager APK/lint, checksum, and artifact steps. Artifact 17322611836 is bound to commit c6914741501cb29c3c03347d4cb1258b211b8424; BUILD_COMMIT matched and all 11 SHA256SUMS entries independently verified. The installed companion APK came from companion workflow artifact 17322681151, also bound to the same commit.
 
-Important remaining limits:
+Historical pre-cutover checkpoint — 2026-12-19 (superseded by the production acceptance section below):
+
+Important remaining limits at that checkpoint:
 
 - Gate 3 is still IN_PROGRESS: login-shell argv0, filtered caller environment transport, mount namespace isolation, and non-root group/UID transition remain explicitly unsupported (EOPNOTSUPP 95).
 - Gate 4 is still PENDING: no global PATH hook or staged su install was made.
@@ -259,7 +261,7 @@ Important remaining limits:
 
 ## Gate 3 implementation and isolated acceptance — 2026-12-19
 
-This section supersedes earlier Gate 3 snapshots above that describe these capabilities as unsupported. The production broker was deliberately not restarted or replaced.
+At the 2026-12-19 checkpoint, this section superseded earlier Gate 3 snapshots and the production broker was deliberately not restarted. The later 2026-12-20 production cutover is recorded in the final acceptance section below.
 
 ### Implementation
 
@@ -357,3 +359,37 @@ The broker now keeps a bounded in-memory queue of up to 32 default-denied execut
 The Manager's `Pending superuser requests` view lists waiting requests with package names when Android's PackageManager exposes them, UID/GID/PID, timestamp, and command summary. The operator can allow the current waiting request once, deny it, or grant the UID for one hour (which also resumes the waiting request). One-shot approval does not create a persistent grant. The queue is in-memory and is cleared on broker restart; request decisions are available through the authenticated 0x09/0x0A control RPC (`request_list`, `request_decide`). Opcodes 0x0B/0x0C remain reserved.
 
 The request queue has a JVM regression test for bounded capacity, sanitized command summaries, queue listing, waiter notification, and removal after decision. An Android `app_process` control-plane harness was also executed on-device: Manager UID 10410 successfully listed and allowed once; admin UID 10347 denied and granted; UID 9999 was rejected with EACCES; and the queue drained. The test evidence is retained under `/data/local/tmp/disu-gate6-requests-test/`. A live `EXEC_REQ` waiting for a human decision was not exercised because the execution safety gate blocked that command, so the end-to-end client resume path remains unverified. The JVM queue test passed in CI; the native/AArch64 workflow passed for commit `425f866`. The live EXEC_REQ resume path and installed-app runtime remain separate acceptance gates.
+
+
+## Production Manager/broker connection acceptance — 2026-12-20
+
+### Deployment identity
+
+- Repository branch: `feat/dirtyinit-sud-shim`; source artifact commit: `425f86660c7cda30c08101a1ad65d5e5841a880a`; documentation/CI branch HEAD at handoff: `5ed2a13b9dd2b96cde9999649fafae4c5f099cef`.
+- Phone download bundle SHA-256: `e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce`; internal `SHA256SUMS` and `BUILD_COMMIT` verified on-device.
+- Installed Manager APK SHA-256: `8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe`; installed package UID is `10411`.
+- Reinstall changed the package UID from the previous registration (`10410`) to `10411`. Authenticated admin UID `10347` updated `manager_uid=10411` through control RPC.
+- Production broker is listening on `/data/local/tmp/disu/su.sock`, PID `19320`, PPID `1`, UID/GID `0:0`. `allow_all_cli=false`; the pre-existing UID-0 grant was preserved.
+
+### Production artifact hashes
+
+- `disu-broker-pty.jar`: `1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9`
+- `libdisu_pty.so`: `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`
+- `/data/local/tmp/disu/bin/su`: `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`
+- `/data/local/tmp/disu/bin/disu-ctl`: `f0675fc8fde6c1cd97edb426b1242dfa14b60ce9ed234d4619bfc5cd2406b461`
+- Rollback copies of the prior DEX, JNI library, `su`, and `disu-ctl` are retained under `/data/local/tmp/disu-update-425f866/`; the original files were not discarded.
+
+### Live acceptance
+
+- Production control RPC: `status` returned `admin_uid=10347;manager_uid=10411;allow_all_cli=false`; `module_list` returned `no modules`; `request_list` returned `no pending requests`.
+- A real `/data/local/tmp/disu/bin/su -c 'id'` request from UID `10347` entered the broker's pending queue. An authenticated `allow_once` decision resumed the request; `/system/bin/id` returned UID 0 in `u:r:toolbox:s0`, exit 0. The request queue then drained.
+- A second request was denied; the shim returned EACCES (13), exit 126. Final policy still has `allow_all_cli=false`, no UID-10347 grant, and only the pre-existing UID-0 grant.
+- The module package backend is active in the production DEX and returns an empty list. No module was installed or enabled during this acceptance. The package store remains inert: enable/disable changes metadata only; module scripts and boot hooks are never executed.
+
+### Remaining Gate 6 boundary
+
+The Manager APK is installed and its UID is authorized. The Manager's direct app-process RPC was not independently captured after the UID update; reopen DISU Manager so its startup `module_list` probe refreshes against the new broker. Repository adapters support KernelSU Modules, Magisk MMRL JSON v2, custom JSON v1, and GitHub `disu-modules.json`; manual ZIP inspection is available, and catalog downloads can be staged inertly. Do not describe this as active Magisk/KernelSU module loading.
+
+The app manifest requests `INTERNET` but does not request `SYSTEM_ALERT_WINDOW`; its current grant UI is a normal Activity/dialog flow, not a floating overlay. Overlay permission was not granted because the current app does not use or request it. A floating approval overlay would be a separate feature requiring explicit implementation and special-access flow.
+
+Remote Desktop Commander itself remains a Termux process (UID 10347); its blocked-command list is empty. Privileged deployment/test operations were executed through the existing stable DirtyInit relay, which verified `uid=0 gid=0 context=u:r:init:s0`. The relay, not the RDC process identity, supplied root.

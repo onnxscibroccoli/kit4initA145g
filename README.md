@@ -16,7 +16,7 @@ See **[agent.md](agent.md)** for the approved hosts-file source set and updater 
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- DISU Gates 2B–4: transport, su semantics, and namespace-scoped su exposure passed against isolated non-production brokers; production broker PID 10531 was not cut over. See [DISU engineering status](disu/README.md).
+- DISU production broker updated to the `425f866` DEX/JNI build on 2026-12-20 (PID 19320); Manager package UID 10411 is registered. Gate 5 inert package-store backend is deployed; the live request queue passed allow-once/resume and deny tests. Gate 6 remains partial pending a fresh Manager UI/RPC refresh. No Magisk/KernelSU hooks or boot-time module activation are performed. See [DISU engineering status](disu/README.md).
 - Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
@@ -283,4 +283,13 @@ See [DISU implementation and gate evidence](disu/README.md), [runtime matrix](di
 
 ### DISU request-queue continuation — 2026-12-19
 
-The Manager now includes a manual pending-superuser-request queue UI. The broker queues up to 32 default-denied requests, captures peer credentials and sanitized command context, waits up to 45 seconds for an authenticated manager/admin decision, and supports allow-once, deny, or a bounded one-hour grant. Allow-once resumes only the waiting command and does not persist a grant. The request queue is in-memory and is cleared on broker restart. The live execution/approval path remains unverified on-device; a device command to exercise privileged execution was blocked by the execution safety gate. See `disu/README.md` for the exact boundary and tests.
+At the 2026-12-19 checkpoint, the Manager queue UI and broker request queue were implemented, but the live execution/approval path had not yet been verified. This historical checkpoint is superseded by the 2026-12-20 production acceptance below: allow-once/resume and deny both passed against the production broker. See `disu/README.md` for exact evidence and remaining UI-refresh limits.
+
+
+## DISU production connection — 2026-12-20
+
+The Galaxy A14 production broker now runs the commit-bound `425f866` DEX/JNI build. The installed Manager APK checksum matches the same artifact; uninstall/reinstall changed the Android package UID from 10410 to 10411, so the broker's registered `manager_uid` was updated to 10411. The broker is listening at `/data/local/tmp/disu/su.sock` (PID 19320, root, PPID 1). `allow_all_cli=false`; the pre-existing UID-0 grant was preserved.
+
+The production `su` client was exercised end-to-end: an ungranted UID 10347 request entered the pending queue; authenticated `allow_once` resumed `/system/bin/id` as UID 0 and returned exit 0; a second request was denied with EACCES/exit 126. The queue drained and no UID 10347 grant was created.
+
+The module manager is an inert private package store. It supports repository browsing and metadata-validated staging, but does not execute module scripts, install system overlays, or activate Magisk/KernelSU boot hooks. The Manager app should be reopened to refresh its module-backend probe. The current app is a standard Activity and does not request `SYSTEM_ALERT_WINDOW`; no display-overlay permission was granted or is required by its current UI.

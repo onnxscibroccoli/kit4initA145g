@@ -3,8 +3,8 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T02:32:41Z",
-  "active_gate": "5",
+  "updated_at": "2026-12-20T05:10:03Z",
+  "active_gate": "6",
   "gates": {
     "3": {
       "status": "PASSED",
@@ -66,13 +66,17 @@
       "blockers": []
     },
     "5": {
-      "status": "PENDING",
-      "remaining": "Complete atomic policy persistence with parent-directory fsync, TTL pruning, audit rotation, and safe module lifecycle install/disable/remove with SHA-256 and traversal/symlink rejection.",
-      "evidence": []
+      "status": "PASSED (isolated)",
+      "remaining": "Production inert package backend is deployed and empty. No active Magisk/KernelSU loader is intended; manual package staging from the Manager UI remains to be refreshed/verified after reopening the app.",
+      "evidence": [
+        "2026-12-19 \u2014 DisuModuleManager inert package store passed isolated archive, manifest, SHA-256, path/link/decompression-bomb, compatibility, conflict, owner-authentication, and metadata lifecycle tests. Module scripts and service/boot hooks were never executed.",
+        "2026-12-20 \u2014 Production `425f866` broker deployed with the module control handlers; authenticated `module_list` returned `no modules`. No package was installed or activated during production cutover.",
+        "Module opcodes 0x0B/0x0C remain reserved; module operations use authenticated CTL_REQ/CTL_RESP 0x09/0x0A. The store is inert and is not a Magisk/KernelSU loader."
+      ]
     },
     "6": {
       "status": "PARTIAL",
-      "remaining": "Implement and test network sync adapters for KernelSU catalog and Magisk MMRL JSON v2 plus custom HTTPS/GitHub repositories; add repository management and safe ZIP quarantine/validation; implement pending superuser request queue and Manager approval UI with SO_PEERCRED-derived identity; implement isolated module lifecycle backend and enable UI only after acceptance tests. Continue investigating EBUSY-safe overlay image snapshots; current bootstrap deliberately defers backups without copying live image.",
+      "remaining": "Reopen DISU Manager and verify its own post-reinstall UID 10411 RPC refresh (module_list and pending requests). Verify repository add/sync and local ZIP inspection/staging from the installed UI. Keep module packages inert; no system hooks or boot activation. Boot/reboot persistence remains unverified.",
       "evidence": [
         "2026-12-19T17:57Z \u2014 Companion workflow run 50519679353 built and linted the Manager APK for commit c6914741501cb29c3c03347d4cb1258b211b8424; artifact 17322681151. APK installed on Galaxy A14 as com.onnxscibroccoli.disumanager version 0.1.0-phase1, package UID 10410.",
         "2026-12-19T17:57Z \u2014 Registered manager_uid=10410 via production admin CLI. Manager app status RPC returned live socket/admin/manager/default-deny status; list-grants RPC returned no grants. Final policy allow_all_cli=false, grants=0.",
@@ -91,7 +95,15 @@
         "2026-12-19T18:55Z \u2014 First startup run surfaced stale dnsmasq instance that had loaded stock hosts before the bind. Diagnosed namespace and logs, stopped only dnsmasq via its controlled TERM script (dnsproxy/firewall/broker untouched), relaunched it after binding approved hosts, and re-ran functional tests successfully.",
         "2026-12-19T18:55Z \u2014 LKG backup attempt failed safely: fsfreeze --freeze /dev/.overlay returned EBUSY while OverlayFS upper/work mounts are active; no copy, format, e2fsck, or source-image mutation was attempted. Updated init to defer LKG backup on freeze failure, preserve previous LKG, and return successful filtering-startup status. Rerun completed exit 0 with BOOTSTRAP COMPLETE (SD backup deferred).",
         "2026-12-19T18:55Z \u2014 Updated README/instructions to remove obsolete --disable-hosts guidance and document safe LKG deferral; the mandatory filtering regression test is in CI. Final local Git sync to README/instructions/progress ledger changes remains to be done.",
-        "2026-12-20T01:35Z \u2014 Historical handoff note (later superseded by recovered RDC command execution): 2026-12-20 handoff: pending request queue, Manager approval UI, full catalog sync, module lifecycle, and Gate 4 deployment remain incomplete; implementation paused by RDC command-result control-plane blocker, not by a code-level blocker."
+        "2026-12-20T01:35Z \u2014 Historical handoff note (later superseded by recovered RDC command execution): 2026-12-20 handoff: pending request queue, Manager approval UI, full catalog sync, module lifecycle, and Gate 4 deployment remain incomplete; implementation paused by RDC command-result control-plane blocker, not by a code-level blocker.",
+        "2026-12-20 \u2014 On-device downloaded native bundle SHA-256 e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce; BUILD_COMMIT and every SHA256SUMS entry verified. Installed Manager APK SHA-256 8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe.",
+        "2026-12-20 \u2014 Uninstall/reinstall changed Manager package UID from 10410 to 10411. Authenticated admin UID 10347 updated manager_uid=10411. Policy remains allow_all_cli=false; pre-existing UID-0 grant was preserved.",
+        "2026-12-20 \u2014 Production DEX/JNI/shim/control binaries updated to commit 425f866; old DEX/JNI/su/disu-ctl preserved under /data/local/tmp/disu-update-425f866. New production broker PID 19320, PPID 1, UID/GID 0:0, socket /data/local/tmp/disu/su.sock.",
+        "2026-12-20 \u2014 Production status/module_list/request_list RPC passed: admin_uid=10347, manager_uid=10411, allow_all_cli=false; module_list=no modules; request_list=no pending requests.",
+        "2026-12-20 \u2014 Live production EXEC_REQ acceptance passed. UID 10347 su request queued; authenticated allow_once resumed /system/bin/id as UID 0 (u:r:toolbox:s0), exit 0. A second request was denied with EACCES 13 / exit 126. Queue drained; no UID-10347 grant was created.",
+        "2026-12-20 \u2014 Gate 6 remains PARTIAL: installed Manager package UID is registered and broker control plane is deployed, but the app process direct RPC/UI refresh after re-registration was not independently captured. Reopen DISU Manager to refresh module_list probe. No module was installed or activated.",
+        "2026-12-20 \u2014 Manager manifest requests INTERNET only; it does not request SYSTEM_ALERT_WINDOW. Current UI is a standard Activity/dialog flow; overlay permission was not granted because no overlay feature exists.",
+        "2026-12-20 \u2014 Remote Desktop Commander process remains Termux UID 10347; privileged deployment/test operations used stable DirtyInit relay and verified uid=0, context u:r:init:s0. RDC blockedCommands list was empty."
       ]
     },
     "2A": {
@@ -195,6 +207,28 @@
       }
     }
   },
-  "frozen_infrastructure": "Device /dev/.overlay ext4 scratch filesystem and OverlayFS mounts on /vendor, /system_ext, /product remained intact. The approved hosts candidate is now actively bound at /system/etc/hosts and Broccoli DNS is enabled and functionally verified. No scratch image format/recreation, DirtyInit binary change, Private DNS change, or production broker restart was performed. Termux $HOME/init updated to mandatory default-on branch code.",
-  "regressions": "Filtering defaults now ACTIVE and verified on Galaxy A14: approved hosts bind SHA 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954; dnsmasq PID 8301; dnsproxy PID 5848; blocked-domain and ordinary upstream DNS tests pass; IPv4 REDIRECT active. Overlay mounts healthy. LKG snapshot deferred on fsfreeze EBUSY, previous LKG preserved, bootstrap exit 0. DISU production broker not restarted; policy state remains admin_uid=10347, manager_uid=10410, allow_all_cli=false, grants=1 (pre-existing root grant). Gate3 IN_PROGRESS; Gate4/5 PENDING; Gate6 PARTIAL."
+  "frozen_infrastructure": "DISU production broker was intentionally restarted once for the 425f866 DEX/JNI cutover (PID 10531 replaced by PID 19320). The approved hosts bind, Broccoli DNS, OverlayFS mounts, scratch image, DirtyInit binaries, and init/bootstrap files were not modified. Existing root UID grant was preserved; manager_uid updated from 10410 to 10411 after Manager reinstall.",
+  "regressions": "Filtering defaults remain active and were not changed. DISU production: manager_uid=10411; allow_all_cli=false; pre-existing UID-0 grant only; module_list=no modules; pending request queue empty after tests. Live allow_once/resume and deny paths passed; no UID-10347 persistent grant was created. Module package store remains inert; no scripts/hooks/system overlays are executed.",
+  "production_runtime": {
+    "artifact_commit": "425f86660c7cda30c08101a1ad65d5e5841a880a",
+    "broker_pid": 19320,
+    "socket": "/data/local/tmp/disu/su.sock",
+    "admin_uid": 10347,
+    "manager_uid": 10411,
+    "manager_package": "com.onnxscibroccoli.disumanager",
+    "manager_package_uid": 10411,
+    "manager_apk_sha256": "8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe",
+    "broker_jar_sha256": "1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9",
+    "jni_sha256": "f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869",
+    "su_shim_sha256": "c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b",
+    "disu_ctl_sha256": "f0675fc8fde6c1cd97edb426b1242dfa14b60ce9ed234d4619bfc5cd2406b461",
+    "allow_all_cli": false,
+    "preexisting_uid0_grant_preserved": true,
+    "module_store": "inert; empty",
+    "live_request_allow_once": "PASS",
+    "live_request_deny": "PASS",
+    "manager_ui_rpc_refresh": "PENDING",
+    "overlay_permission": "not requested; not granted",
+    "boot_persistence": "NOT VERIFIED"
+  }
 }
