@@ -123,6 +123,15 @@ jobs:
       - name: Run shim UID parser regression
         shell: bash
         run: bash disu/tests/test-shim-uid.sh
+      - name: Run module archive safety regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/disu-module-test"
+          javac --release 8 -Xlint:all,-options -Werror \
+            -d "$RUNNER_TEMP/disu-module-test" \
+            disu/runtime/DisuModuleManager.java disu/tests/DisuModuleArchiveTest.java
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
       - name: Build DEX broker and JNI PTY backend
         shell: bash
         run: |
@@ -131,6 +140,7 @@ jobs:
           javac --release 8 -Xlint:all,-options -Werror \
             -d dist/classes \
             disu/runtime/DisuBroker.java \
+            disu/runtime/DisuModuleManager.java \
             disu/runtime/DisuPty.java \
             disu/runtime/DisuPtySmoke.java \
             disu/runtime/DisuPtyStress.java

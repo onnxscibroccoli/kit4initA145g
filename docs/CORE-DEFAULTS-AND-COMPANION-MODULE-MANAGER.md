@@ -53,7 +53,7 @@ The Manager is provider-agnostic across Magisk and KernelSU module formats. It m
 
 - KernelSU Modules catalog: `https://modules.kernelsu.org/`. The current catalog indexes author-owned public GitHub repositories and immutable GitHub Releases; module metadata is read from `module.yaml`, while ZIP assets are downloaded from the author's release. The catalog validates structure and records SHA-256, but a matching hash is provenance/integrity evidence, not a malware-safety guarantee.
 - Magisk Modules Alt Repo JSON v2: `https://magisk-modules-alt-repo.github.io/json-v2/`; machine-readable module index: `https://magisk-modules-alt-repo.github.io/json-v2/json/modules.json`.
-- Custom repositories: allow users to add any explicitly supported HTTPS repository/index URL or GitHub owner/repository. Each source must declare its adapter/format; never assume all repositories share one JSON schema.
+- Custom repositories: allow users to add any explicitly supported HTTPS repository/index URL or GitHub owner/repository. The Manager's custom JSON v1 format is a JSON object with `schema_version: 1` and a `modules` array; each module declares `id`, `name`, `version`, `versionCode`, `zipUrl`, and may include `description`, `author`, `sha256`, `releaseUrl`, and `immutable`. GitHub owner/repository sources use a `disu-modules.json` file at the repository root. Each source must declare its adapter/format; never assume all repositories share one JSON schema.
 
 The legacy `KernelSU-Modules-Repo` GitHub organization is not a current source of truth; the current catalog is the separate `KernelSU-Modules` project. The old official Magisk modules repository is not the same as the active community Alt Repo. Do not seed suspended, archived, or stale catalogs as active without checking their current status.
 
@@ -86,7 +86,7 @@ The companion app must provide a first-class Superuser Requests screen:
 6. Record request, decision, grant, revoke, expiry, and execution outcome in append-only audit data. The UI exposes active grants and revoke actions.
 7. If the Manager is unavailable, locked, or unregistered, requests remain denied; no fallback to permissive behavior.
 
-The current DISU protocol's 0x09/0x0A control plane supports status/policy/list operations. Module opcodes 0x0B/0x0C are currently reserved and return EOPNOTSUPP. A pending-request event/queue and the full Manager approval UI are not yet implemented. Design a backward-compatible, bounded protocol extension and test it with an isolated broker before any production cutover.
+The current DISU protocol's 0x09/0x0A control plane supports status/policy/audit and the bounded module-package RPCs (`module_install`, `module_enable`, `module_disable`, `module_remove`, `module_list`, `module_inspect`, and `modules_disable_all`). The package store is inert: enable/disable only changes DISU metadata; no module script, service hook, boot hook, or system overlay is executed or installed. Module opcodes 0x0B/0x0C remain reserved. The Manager now contains KernelSU Modules and Magisk Modules Alt Repo JSON v2 adapters, a custom JSON v1 adapter, repository management, catalog browsing, release provenance/digest display, bounded HTTPS download, and inert package staging. A pending-request event/queue and the full Manager approval UI are still not implemented; current policy UI manages UID grants directly. Do not claim active Magisk/KernelSU module loading or a complete Superuser Requests experience.
 
 ## 6. Delivery sequence
 

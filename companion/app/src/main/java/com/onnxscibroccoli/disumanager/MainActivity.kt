@@ -8,9 +8,11 @@ import android.net.Uri
 import android.net.LocalSocketAddress
 import android.os.Bundle
 import android.view.Gravity
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -86,57 +88,31 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("Modules"))
         val reposOk = verifyBundledRepos()
         root.addView(TextView(this).apply {
-            text = if (reposOk) "Repository catalog: SHA-256 verified"
-                else "Repository catalog: INTEGRITY CHECK FAILED"
+            text = if (reposOk) "Repository source manifest: SHA-256 verified"
+                else "Repository source manifest: INTEGRITY CHECK FAILED"
             textSize = 13f
             setPadding(0, 4, 0, 8)
         })
         repoText = TextView(this).apply {
-            text = if (reposOk) "Loading bundled repository sources…" else "Repository sources unavailable"
+            text = if (reposOk) "Bundled repository adapters available" else "Repository sources unavailable"
             textSize = 13f
             setTextIsSelectable(true)
         }
         root.addView(repoText)
-        if (reposOk) {
-            val sources = loadBundledRepos()
-            for (i in 0 until sources.length()) {
-                val source = sources.optJSONObject(i) ?: continue
-                val name = source.optString("name", "Unnamed source")
-                val ecosystem = source.optString("ecosystem", "custom")
-                val catalogUrl = source.optString("catalog_url")
-                val description = source.optString("description")
-                root.addView(TextView(this).apply {
-                    text = "$name [$ecosystem]\\n$description\\n$catalogUrl"
-                    textSize = 13f
-                    setPadding(0, 8, 0, 4)
-                    setTextIsSelectable(true)
-                })
-                if (catalogUrl.startsWith("https://")) {
-                    root.addView(button("Open $name") {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(catalogUrl)))
-                    })
-                }
-            }
-            repoText.text = "Bundled sources are browseable references. Catalog synchronization, custom-source adapters, and module installation remain staged work."
-        }
+        root.addView(button("Browse module catalogs") { showRepositoryPicker() })
+        root.addView(button("Add custom HTTPS repository") { showAddRepositoryDialog() })
+        root.addView(button("Manage repositories") { showManageRepositoriesDialog() })
         moduleText = TextView(this).apply {
-            text = "No module archive inspected"
+            text = "Installed staged modules: not loaded"
             textSize = 13f
             setTextIsSelectable(true)
+            setPadding(0, 8, 0, 8)
         }
         root.addView(moduleText)
-        root.addView(button("Inspect module ZIP") { selectModuleZip() })
-        val moduleActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        moduleActions.addView(button("Enable", enabled = false) {})
-        moduleActions.addView(button("Disable", enabled = false) {})
-        moduleActions.addView(button("Remove", enabled = false) {})
-        root.addView(moduleActions)
+        root.addView(button("Refresh staged modules") { showInstalledModules() })
+        root.addView(button("Inspect local module ZIP") { selectModuleZip() })
         root.addView(TextView(this).apply {
-            text = "Module lifecycle actions are disabled: the privileged module RPC/install backend " +
-                "has not passed its broker execution gate. ZIP inspection does not install or execute code."
+            text = "Safety boundary: downloaded archives are digest-checked when the source provides a SHA-256, inspected, and staged privately. DISU does not execute module scripts or install Magisk/KernelSU boot hooks; Enable/Disable only changes inert DISU metadata."
             textSize = 12f
             setPadding(0, 8, 0, 0)
         })
@@ -282,6 +258,223 @@ class MainActivity : Activity() {
         JSONObject(
             String(assets.open("repos.json").use { it.readBytes() }, StandardCharsets.UTF_8)
         ).optJSONArray("repositories") ?: JSONArray()
+
+    private fun showRepositoryPicker() {
+        val sources = ModuleRepositories.sources(this).filter { it.enabled }
+        if (sources.isEmpty()) {
+            Toast.makeText(this, "No enabled repositories", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Select module repository")
+            .setItems(sources.map { "${it.name} [${it.ecosystem}]" }.toTypedArray()) { _, which ->
+                browseRepository(sources[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun browseRepository(source: RepositorySource) {
+        repoText.text = "Fetching ${source.name}…"
+        Thread {
+            val result = try { ModuleRepositories.fetchCatalog(this, source) to null }
+            catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
+            runOnUiThread {
+                val modules = result.first
+                if (modules == null) {
+                    repoText.text = "${source.name}: catalog refresh failed — ${result.second}"
+                    return@runOnUiThread
+                }
+                repoText.text = "${source.name}: ${modules.size} modules; source ${source.catalogUrl}"
+                showModuleCatalog(source, modules)
+            }
+        }.start()
+    }
+
+    private fun showModuleCatalog(source: RepositorySource, modules: List<CatalogModule>) {
+        val search = EditText(this).apply { hint = "Filter modules"; setSingleLine(true) }
+        val list = ListView(this)
+        val filtered = modules.toMutableList()
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
+            filtered.map { "${it.name}  ·  ${it.version}\n${it.author}" })
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ -> showModuleDetails(filtered[position]) }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim()?.lowercase().orEmpty()
+                filtered.clear()
+                filtered.addAll(modules.filter {
+                    it.name.lowercase().contains(query) || it.id.lowercase().contains(query) ||
+                        it.summary.lowercase().contains(query) || it.author.lowercase().contains(query)
+                })
+                adapter.clear()
+                adapter.addAll(filtered.map { "${it.name}  ·  ${it.version}\n${it.author}" })
+                adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 8, 16, 8)
+            addView(search)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("${source.name} (${modules.size})")
+            .setView(layout)
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showModuleDetails(module: CatalogModule) {
+        moduleText.text = "Loading release metadata for ${module.name}…"
+        Thread {
+            val resolved = try { ModuleRepositories.resolveRelease(module) to null }
+            catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
+            runOnUiThread {
+                val release = resolved.first
+                if (release == null) {
+                    AlertDialog.Builder(this).setTitle(module.name)
+                        .setMessage("Release metadata unavailable: ${resolved.second}")
+                        .setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val digest = release.expectedSha256 ?: "Not supplied by repository"
+                val body = "${release.summary}\\n\\nAuthor: ${release.author}\\n" +
+                    "Version: ${release.version} (${release.versionCode})\\n" +
+                    "Source: ${release.sourceName}\\nRelease: ${release.releaseUrl ?: release.zipUrl}\\n" +
+                    "SHA-256: $digest\\nImmutable release: ${release.immutable}\\n\\n" +
+                    "A catalog digest proves byte integrity only, not that a module is safe. " +
+                    "The DISU package store is inert: it does not run install.sh, service.sh, " +
+                    "uninstall.sh, or boot hooks."
+                AlertDialog.Builder(this).setTitle(release.name).setMessage(body)
+                    .setPositiveButton("Download and stage") { _, _ ->
+                        if (release.expectedSha256 == null) {
+                            AlertDialog.Builder(this).setTitle("Unverified release")
+                                .setMessage("This repository did not provide a SHA-256 digest. The app can calculate a local digest, but it cannot authenticate the publisher's intended bytes. Continue only if you trust this source.")
+                                .setPositiveButton("Continue") { _, _ -> downloadAndStage(release) }
+                                .setNegativeButton("Cancel", null).show()
+                        } else downloadAndStage(release)
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }.start()
+    }
+
+    private fun downloadAndStage(module: CatalogModule) {
+        moduleText.text = "Downloading ${module.name}…"
+        Thread {
+            val result = try {
+                val downloaded = ModuleRepositories.download(module, cacheDir)
+                val response = rpc(JSONObject().put("op", "module_install")
+                    .put("id", module.id).put("path", downloaded.file.absolutePath)
+                    .put("sha256", downloaded.sha256))
+                if (response.optBoolean("ok", false)) downloaded.file.delete()
+                Pair(downloaded, response)
+            } catch (e: Exception) { null to JSONObject().put("ok", false)
+                .put("errno", -1).put("result", e.message ?: e.javaClass.simpleName) }
+            runOnUiThread {
+                val response = result.second
+                val ok = response.optBoolean("ok", false)
+                val message = response.optString("result", "No broker response")
+                moduleText.text = (if (ok) "Staged (inert): " else "Stage failed: ") + message
+                if (ok) Toast.makeText(this, "Module stored; no scripts were executed", Toast.LENGTH_LONG).show()
+                else Toast.makeText(this, "Module staging failed: $message", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun showAddRepositoryDialog() {
+        val name = EditText(this).apply { hint = "Repository name" }
+        val url = EditText(this).apply { hint = "HTTPS index URL"; setSingleLine(true) }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+            addView(name); addView(url)
+        }
+        AlertDialog.Builder(this).setTitle("Add repository")
+            .setView(layout)
+            .setPositiveButton("Choose adapter") { _, _ ->
+                val adapters = arrayOf("Custom JSON v1", "GitHub owner/repository (disu-modules.json)", "Magisk MMRL JSON v2", "KernelSU catalog")
+                val ids = arrayOf("custom-json-v1", "github-repo-json-v1", "magisk-mmrl-json-v2", "kernelsu-catalog")
+                AlertDialog.Builder(this).setTitle("Repository format")
+                    .setItems(adapters) { _, index ->
+                        try {
+                            ModuleRepositories.addCustom(this, name.text.toString(), url.text.toString(), ids[index])
+                            repoText.text = "Added ${name.text}; source disabled state is user-controlled."
+                        } catch (e: Exception) {
+                            Toast.makeText(this, e.message ?: "Repository rejected", Toast.LENGTH_LONG).show()
+                        }
+                    }.show()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showManageRepositoriesDialog() {
+        val sources = ModuleRepositories.sources(this)
+        AlertDialog.Builder(this).setTitle("Repository settings")
+            .setItems(sources.map { "${if (it.enabled) "[ON]" else "[OFF]"} ${it.name} ${if (it.bundled) "(bundled)" else ""}" }.toTypedArray()) { _, index ->
+                val source = sources[index]
+                val sync = if (source.lastSuccessfulSyncMillis == 0L) "Never synced"
+                    else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(source.lastSuccessfulSyncMillis))
+                val detail = "${source.catalogUrl}\nAdapter: ${source.adapter}\nTrust: ${source.trustLabel}\nLast successful sync: $sync\nPinned index SHA-256: ${source.pinnedIndexSha256 ?: "not synced"}"
+                val actions = if (source.bundled) arrayOf(if (source.enabled) "Disable" else "Enable")
+                    else arrayOf(if (source.enabled) "Disable" else "Enable", "Remove")
+                AlertDialog.Builder(this).setTitle(source.name).setMessage(detail).setItems(actions) { _, action ->
+                    if (action == 1 && !source.bundled) {
+                        try { ModuleRepositories.remove(this, source) }
+                        catch (e: Exception) { Toast.makeText(this, e.message, Toast.LENGTH_LONG).show() }
+                    } else ModuleRepositories.setEnabled(this, source, !source.enabled)
+                    showManageRepositoriesDialog()
+                }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showInstalledModules() {
+        moduleText.text = "Reading staged module registry…"
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "module_list")) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            runOnUiThread {
+                val body = result.optString("result", "No response")
+                moduleText.text = body
+                if (!result.optBoolean("ok", false) || body == "no modules") return@runOnUiThread
+                val ids = Regex("(?:^|\\n)id=([A-Za-z0-9._-]+)").findAll(body).map { it.groupValues[1] }.toList()
+                if (ids.isNotEmpty()) AlertDialog.Builder(this).setTitle("Staged modules")
+                    .setItems(ids.toTypedArray()) { _, index -> showInstalledModuleActions(ids[index]) }
+                    .setNegativeButton("Close", null).show()
+            }
+        }.start()
+    }
+
+    private fun showInstalledModuleActions(id: String) {
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "module_inspect").put("id", id)) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            runOnUiThread {
+                val state = result.optString("result", "No response")
+                if (!result.optBoolean("ok", false)) {
+                    AlertDialog.Builder(this).setMessage(state).setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val enabled = state.contains("enabled=true")
+                val actions = arrayOf(if (enabled) "Disable (metadata only)" else "Enable (metadata only)", "Remove")
+                AlertDialog.Builder(this).setTitle(id).setMessage(state)
+                    .setItems(actions) { _, action ->
+                        if (action == 0) {
+                            rpcAsync(JSONObject().put("op", if (enabled) "module_disable" else "module_enable").put("id", id), moduleText)
+                        } else {
+                            AlertDialog.Builder(this).setTitle("Remove staged package?")
+                                .setMessage("This removes the inert private package and metadata. No module uninstall script will run.")
+                                .setPositiveButton("Remove") { _, _ ->
+                                    rpcAsync(JSONObject().put("op", "module_remove").put("id", id), moduleText)
+                                }.setNegativeButton("Cancel", null).show()
+                        }
+                    }.setNegativeButton("Close", null).show()
+            }
+        }.start()
+    }
 
     private fun selectModuleZip() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {

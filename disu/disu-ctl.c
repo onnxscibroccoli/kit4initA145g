@@ -20,12 +20,39 @@ static int frame(int fd,uint16_t type,const void *data,uint32_t len,int wr){
     if(disu_get_le32(h)!=DISU_MAGIC||disu_get_le16(h+4)!=DISU_VERSION){errno=EPROTO;return -1;}
     return 0;
 }
+static int valid_module_id(const char *s){
+    if(!s||!*s||strlen(s)>64)return 0;
+    if(!((*s>='a'&&*s<='z')||(*s>='A'&&*s<='Z')||(*s>='0'&&*s<='9')))return 0;
+    for(const unsigned char *p=(const unsigned char *)s;*p;p++)
+        if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||*p=='.'||*p=='_'||*p=='-'))return 0;
+    return 1;
+}
+static int valid_sha256(const char *s){
+    if(!s||strlen(s)!=64)return 0;
+    for(const unsigned char *p=(const unsigned char *)s;*p;p++)
+        if(!((*p>='0'&&*p<='9')||(*p>='a'&&*p<='f')))return 0;
+    return 1;
+}
+static int valid_module_path(const char *path,const char *base){
+    char prefix[768];
+    if(!path||!base||snprintf(prefix,sizeof(prefix),"%s/quarantine/",base)>=(int)sizeof(prefix))return 0;
+    size_t n=strlen(prefix);
+    if(strncmp(path,prefix,n)||!path[n]||strlen(path)>1024)return 0;
+    const char *name=path+n;
+    if(!strcmp(name,".")||!strcmp(name,"..")||strstr(name,"..")||strchr(name,'/'))return 0;
+    for(const unsigned char *p=(const unsigned char *)name;*p;p++)
+        if(!((*p>='a'&&*p<='z')||(*p>='A'&&*p<='Z')||(*p>='0'&&*p<='9')||*p=='.'||*p=='_'||*p=='-'))return 0;
+    return 1;
+}
 static void usage(const char *p){
     fprintf(stderr,"Usage: %s [--socket PATH] status|list|log [--tail N]\n"
       "       %s [--socket PATH] grant --uid UID --ttl SECONDS\n"
       "       %s [--socket PATH] deny --uid UID\n"
       "       %s [--socket PATH] manager-uid --uid UID\n"
-      "       %s [--socket PATH] allow-all-cli --confirm I_ACCEPT_ROOT_RISK\n",p,p,p,p,p);
+      "       %s [--socket PATH] allow-all-cli --confirm I_ACCEPT_ROOT_RISK\n"
+      "       %s [--socket PATH] module-install --id ID --path QUARANTINE_FILE --sha256 SHA256\n"
+      "       %s [--socket PATH] module-enable|module-disable|module-remove|module-inspect --id ID\n"
+      "       %s [--socket PATH] module-list|modules-disable-all\n",p,p,p,p,p,p,p,p);
 }
 int main(int argc,char **argv){
     const char *path=getenv("DISU_SOCKET");if(!path||!*path)path=DEFAULT_SOCKET;
@@ -51,6 +78,29 @@ int main(int argc,char **argv){
         if(i+2!=argc||strcmp(argv[i],"--confirm")||strcmp(argv[i+1],"I_ACCEPT_ROOT_RISK")){usage(argv[0]);return 64;}
         fprintf(stderr,"WARNING: this grants root execution only to the configured admin UID.\n");
         snprintf(req,sizeof(req),"{\"op\":\"allow_all_cli\",\"confirm\":\"I_ACCEPT_ROOT_RISK\"}");
+    } else if(!strcmp(op,"module-list")){
+        if(i!=argc)return 64;
+        snprintf(req,sizeof(req),"{\"op\":\"module_list\"}");
+    } else if(!strcmp(op,"module-install")){
+        const char *id=NULL,*module_path=NULL,*sha=NULL;
+        while(i<argc){
+            if(!strcmp(argv[i],"--id")&&i+1<argc){id=argv[i+1];i+=2;}
+            else if(!strcmp(argv[i],"--path")&&i+1<argc){module_path=argv[i+1];i+=2;}
+            else if(!strcmp(argv[i],"--sha256")&&i+1<argc){sha=argv[i+1];i+=2;}
+            else{usage(argv[0]);return 64;}
+        }
+        const char *base=getenv("DISU_BASE");if(!base||!*base)base="/data/local/tmp/disu";
+        if(!valid_module_id(id)||!valid_sha256(sha)||!valid_module_path(module_path,base))return 64;
+        if(snprintf(req,sizeof(req),"{\"op\":\"module_install\",\"id\":\"%s\",\"path\":\"%s\",\"sha256\":\"%s\"}",id,module_path,sha)>=(int)sizeof(req))return 64;
+    } else if(!strcmp(op,"module-enable")||!strcmp(op,"module-disable")||!strcmp(op,"module-remove")||!strcmp(op,"module-inspect")){
+        const char *id=NULL;
+        if(i+2!=argc||strcmp(argv[i],"--id"))return 64;
+        id=argv[i+1];if(!valid_module_id(id))return 64;
+        const char *rpc=!strcmp(op,"module-enable")?"module_enable":!strcmp(op,"module-disable")?"module_disable":!strcmp(op,"module-remove")?"module_remove":"module_inspect";
+        snprintf(req,sizeof(req),"{\"op\":\"%s\",\"id\":\"%s\"}",rpc,id);
+    } else if(!strcmp(op,"modules-disable-all")){
+        if(i!=argc)return 64;
+        snprintf(req,sizeof(req),"{\"op\":\"modules_disable_all\"}");
     } else {usage(argv[0]);return 64;}
 
     int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);if(fd<0){perror("socket");return 1;}

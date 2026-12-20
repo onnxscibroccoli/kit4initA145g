@@ -21,6 +21,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,8 @@ public final class DisuBroker {
     private static final String DISU_BIN_DIR = resolveDisuBinDir();
     private static final String POLICY = BASE + "/policy.json";
     private static final String AUDIT = BASE + "/audit.log";
+    private static final long AUDIT_MAX_BYTES = resolveAuditMaxBytes();
+    private static final int MAX_AUDIT_ROTATIONS = 3;
     private static final String PIDFILE = BASE + "/dirtyinit-sud.pid";
     private static final String DAEMON_LOG = BASE + "/daemon.log";
     private static final int MAGIC = 0x44495355;
@@ -51,6 +55,19 @@ public final class DisuBroker {
     private static final int MAX_ENV = 128;
     private static final int MAX_ENV_BYTES = 32768;
     private static final String SAFE_PATH = "/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin";
+
+    private static long resolveAuditMaxBytes() {
+        String configured = System.getenv("DISU_AUDIT_MAX_BYTES");
+        if (configured == null || configured.length() == 0) return 4L * 1024L * 1024L;
+        try {
+            long value = Long.parseLong(configured);
+            if (value < 1024L || value > 16L * 1024L * 1024L)
+                throw new IllegalArgumentException("DISU_AUDIT_MAX_BYTES outside 1KiB..16MiB");
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid DISU_AUDIT_MAX_BYTES", e);
+        }
+    }
 
     private static String resolveDisuBinDir() {
         String configured = System.getenv("DISU_BIN_DIR");
@@ -88,6 +105,7 @@ public final class DisuBroker {
     private static final int EINVAL = 22;
     private static final int EIO = 5;
     private static final int ENOENT = 2;
+    private static final int EEXIST = 17;
     private static final int ENOSPC = 28;
     private static final int EOPNOTSUPP = 95;
     private static final Object POLICY_LOCK = new Object();
@@ -339,11 +357,18 @@ public final class DisuBroker {
             sendCtl(output, false, EINVAL, "missing op");
             return;
         }
+        if (op.startsWith("module_") || "modules_disable_all".equals(op)) {
+            handleModuleControl(peer, request, op, output);
+            return;
+        }
 
         int err = 0;
+        int expiredGrants = 0;
         String result = "ok";
         synchronized (POLICY_LOCK) {
             Policy p = loadPolicy(peer.uid);
+            expiredGrants = pruneExpiredGrants(p);
+            if (expiredGrants > 0) savePolicyLocked(p);
             boolean admin = peer.uid == 0 || peer.uid == p.adminUid;
             boolean manager = p.managerUid > 0 && peer.uid == p.managerUid;
             boolean controller = admin || manager;
@@ -419,7 +444,7 @@ public final class DisuBroker {
                         if (b.length() > 0) b.append('\n');
                         b.append("uid=").append(g.uid)
                             .append(" expires_at=").append(g.expiresAt)
-                            .append(" active=").append(g.expiresAt > nowSeconds());
+                            .append(" active=").append(g.expiresAt == 0 || g.expiresAt > nowSeconds());
                     }
                     result = b.length() == 0 ? "no grants" : b.toString();
                 }
@@ -430,20 +455,77 @@ public final class DisuBroker {
                     if (tail < 1 || tail > 200) err = EINVAL;
                     else result = readAuditTail((int) tail);
                 }
-            } else if ("modules_disable_all".equals(op)) {
-                if (!admin) err = EACCES;
-                else err = EOPNOTSUPP;
-                result = "module lifecycle backend is not implemented";
             } else {
                 err = EOPNOTSUPP;
                 result = "unsupported control operation: " + op;
             }
         }
 
+        if (expiredGrants > 0) auditEvent(peer, "grant_expired", "count=" + expiredGrants, 0);
         if (err != 0) auditEvent(peer, "control_denied", op, err);
         else if (!"status".equals(op) && !"list".equals(op) && !"log".equals(op))
             auditEvent(peer, "control", op, 0);
         sendCtl(output, err == 0, err, err == 0 ? result : strerror(err));
+    }
+
+    private static void handleModuleControl(Peer peer, String request, String op,
+            OutputStream output) throws Exception {
+        Policy policy;
+        synchronized (POLICY_LOCK) { policy = loadPolicy(peer.uid); }
+        boolean admin = peer.uid == 0 || peer.uid == policy.adminUid;
+        boolean manager = policy.managerUid > 0 && peer.uid == policy.managerUid;
+        boolean controller = admin || manager;
+        int err = 0;
+        String result = "ok";
+        try {
+            if (!controller) {
+                err = EACCES;
+            } else if ("module_install".equals(op)) {
+                String id = jsonString(request, "id");
+                String path = jsonString(request, "path");
+                String sha = jsonString(request, "sha256");
+                if (id == null || path == null || sha == null) err = EINVAL;
+                else result = DisuModuleManager.install(BASE, id, path, sha, peer.uid);
+            } else if ("module_enable".equals(op) || "module_disable".equals(op)) {
+                String id = jsonString(request, "id");
+                if (id == null) err = EINVAL;
+                else result = DisuModuleManager.setEnabled(BASE, id, "module_enable".equals(op));
+            } else if ("module_remove".equals(op)) {
+                String id = jsonString(request, "id");
+                if (!controller) err = EACCES;
+                else if (id == null) err = EINVAL;
+                else result = DisuModuleManager.remove(BASE, id);
+            } else if ("module_list".equals(op)) {
+                result = DisuModuleManager.list(BASE);
+            } else if ("module_inspect".equals(op)) {
+                String id = jsonString(request, "id");
+                if (id == null) err = EINVAL;
+                else result = DisuModuleManager.inspect(BASE, id);
+            } else if ("modules_disable_all".equals(op)) {
+                if (!admin) err = EACCES;
+                else result = DisuModuleManager.disableAll(BASE);
+            } else {
+                err = EOPNOTSUPP;
+                result = "unsupported module operation";
+            }
+        } catch (SecurityException e) {
+            err = EACCES;
+            result = e.getMessage() == null ? "module security validation failed" : e.getMessage();
+        } catch (IllegalArgumentException e) {
+            err = EINVAL;
+            result = e.getMessage() == null ? "invalid module request" : e.getMessage();
+        } catch (Throwable e) {
+            String message = e.getMessage() == null ? e.toString() : e.getMessage();
+            if (message.contains("not found")) err = ENOENT;
+            else if (message.contains("already installed")) err = EEXIST;
+            else if (message.contains("ZIP") || message.contains("manifest") || message.contains("module") ||
+                     message.contains("architecture") || message.contains("Android API")) err = EINVAL;
+            else err = EIO;
+            result = message;
+        }
+        if (err != 0) auditEvent(peer, "module_control_denied", op + ":" + result, err);
+        else auditEvent(peer, "module_control", op + ":" + result, 0);
+        sendCtl(output, err == 0, err, err == 0 ? result : result);
     }
 
     private static boolean safeEnvironmentName(String name) {
@@ -767,7 +849,14 @@ public final class DisuBroker {
             return;
         }
 
-        Policy policy = loadPolicy(peer.uid);
+        Policy policy;
+        int expiredGrants;
+        synchronized (POLICY_LOCK) {
+            policy = loadPolicy(peer.uid);
+            expiredGrants = pruneExpiredGrants(policy);
+            if (expiredGrants > 0) savePolicyLocked(policy);
+        }
+        if (expiredGrants > 0) auditEvent(peer, "grant_expired", "count=" + expiredGrants, 0);
         boolean allowed = hasGrant(policy, peer.uid) ||
             (policy.allowAllCli && peer.uid == policy.adminUid);
         if (!allowed) {
@@ -1342,6 +1431,19 @@ public final class DisuBroker {
         }
     }
 
+    private static void fsyncDirectory(String path) throws Exception {
+        FileDescriptor fd = (FileDescriptor) callStatic("android.system.Os", "open",
+            new Class<?>[] { String.class, int.class, int.class }, path,
+            Integer.valueOf(0), Integer.valueOf(0));
+        try {
+            callStatic("android.system.Os", "fsync",
+                new Class<?>[] { FileDescriptor.class }, fd);
+        } finally {
+            callStatic("android.system.Os", "close",
+                new Class<?>[] { FileDescriptor.class }, fd);
+        }
+    }
+
     private static void savePolicyLocked(Policy p) throws Exception {
         StringBuilder b = new StringBuilder();
         b.append("{\"version\":1,\"admin_uid\":").append(p.adminUid)
@@ -1356,20 +1458,27 @@ public final class DisuBroker {
         }
         b.append("]}\n");
         String tmp = POLICY + ".tmp." + System.nanoTime();
-        FileOutputStream out = new FileOutputStream(tmp, false);
+        boolean renamed = false;
         try {
-            out.write(b.toString().getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            out.getFD().sync();
+            FileOutputStream out = new FileOutputStream(tmp, false);
+            try {
+                out.write(b.toString().getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+            chown(tmp, 0, 0);
+            chmod(tmp, 0600);
+            FileOutputStream metadataSync = new FileOutputStream(tmp, true);
+            try { metadataSync.getFD().sync(); } finally { metadataSync.close(); }
+            callStatic("android.system.Os", "rename",
+                new Class<?>[] { String.class, String.class }, tmp, POLICY);
+            renamed = true;
+            fsyncDirectory(BASE);
         } finally {
-            out.close();
+            if (!renamed) new File(tmp).delete();
         }
-        chown(tmp, 0, 0);
-        chmod(tmp, 0600);
-        callStatic("android.system.Os", "rename",
-            new Class<?>[] { String.class, String.class }, tmp, POLICY);
-        chown(POLICY, 0, 0);
-        chmod(POLICY, 0600);
     }
 
     private static void ensureDirectory() throws Exception {
@@ -1381,27 +1490,83 @@ public final class DisuBroker {
         chmod(BASE, 0711);
     }
 
+    private static void validateAuditFile(File file) throws Exception {
+        Object st = callStatic("android.system.Os", "lstat",
+            new Class<?>[] { String.class }, file.getAbsolutePath());
+        int owner = intField(st, "st_uid");
+        int mode = intField(st, "st_mode");
+        if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
+            throw new IOException("unsafe audit file owner/type/mode: " + file.getName());
+    }
+
     private static void ensureAuditFile() throws Exception {
         File f = new File(AUDIT);
         if (f.exists()) {
-            Object st = callStatic("android.system.Os", "lstat",
-                new Class<?>[] { String.class }, AUDIT);
-            int owner = intField(st, "st_uid");
-            int mode = intField(st, "st_mode");
-            if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
-                throw new IOException("unsafe audit file owner/type/mode");
+            validateAuditFile(f);
         } else {
-            FileOutputStream out = new FileOutputStream(f, true);
-            out.getFD().sync();
-            out.close();
+            FileOutputStream out = new FileOutputStream(f, false);
+            try { out.getFD().sync(); } finally { out.close(); }
             chown(AUDIT, 0, 0);
             chmod(AUDIT, 0600);
+            FileOutputStream metadataSync = new FileOutputStream(AUDIT, true);
+            try { metadataSync.getFD().sync(); } finally { metadataSync.close(); }
+            fsyncDirectory(BASE);
         }
+    }
+
+    private static void pruneAuditRotationsLocked() throws Exception {
+        File dir = new File(BASE);
+        File[] rotated = dir.listFiles(new java.io.FilenameFilter() {
+            @Override public boolean accept(File parent, String name) {
+                return name.startsWith("audit.log.");
+            }
+        });
+        if (rotated == null || rotated.length <= MAX_AUDIT_ROTATIONS) return;
+        Arrays.sort(rotated, new Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                return a.getName().compareTo(b.getName());
+            }
+        });
+        int remove = rotated.length - MAX_AUDIT_ROTATIONS;
+        for (int i = 0; i < remove; i++) {
+            validateAuditFile(rotated[i]);
+            if (!rotated[i].delete()) throw new IOException("cannot prune " + rotated[i].getName());
+        }
+        fsyncDirectory(BASE);
+    }
+
+    private static void rotateAuditIfNeededLocked(long incomingBytes) throws Exception {
+        File current = new File(AUDIT);
+        if (!current.isFile() || current.length() + incomingBytes <= AUDIT_MAX_BYTES) return;
+        validateAuditFile(current);
+        String rotated = AUDIT + "." + String.format(Locale.US, "%010d-%020d",
+            nowSeconds(), Long.valueOf(System.nanoTime() & Long.MAX_VALUE));
+        callStatic("android.system.Os", "rename",
+            new Class<?>[] { String.class, String.class }, AUDIT, rotated);
+        fsyncDirectory(BASE);
+        boolean created = false;
+        try {
+            FileOutputStream out = new FileOutputStream(AUDIT, false);
+            try { out.getFD().sync(); } finally { out.close(); }
+            chown(AUDIT, 0, 0);
+            chmod(AUDIT, 0600);
+            FileOutputStream metadataSync = new FileOutputStream(AUDIT, true);
+            try { metadataSync.getFD().sync(); } finally { metadataSync.close(); }
+            fsyncDirectory(BASE);
+            created = true;
+        } finally {
+            if (!created) {
+                new File(AUDIT).delete();
+                callStatic("android.system.Os", "rename",
+                    new Class<?>[] { String.class, String.class }, rotated, AUDIT);
+                fsyncDirectory(BASE);
+            }
+        }
+        pruneAuditRotationsLocked();
     }
 
     private static void auditEvent(Peer peer, String event, String detail, int error) {
         try {
-            ensureAuditFile();
             String line = "{\"ts\":" + nowSeconds() +
                 ",\"event\":\"" + jsonEscape(event) +
                 "\",\"uid\":" + peer.uid +
@@ -1409,10 +1574,13 @@ public final class DisuBroker {
                 ",\"pid\":" + peer.pid +
                 ",\"detail\":\"" + jsonEscape(detail) +
                 "\",\"errno\":" + error + "}\n";
+            byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
             synchronized (AUDIT) {
+                ensureAuditFile();
+                rotateAuditIfNeededLocked(bytes.length);
                 FileOutputStream out = new FileOutputStream(AUDIT, true);
                 try {
-                    out.write(line.getBytes(StandardCharsets.UTF_8));
+                    out.write(bytes);
                     out.flush();
                     out.getFD().sync();
                 } finally {
@@ -1424,27 +1592,60 @@ public final class DisuBroker {
         }
     }
 
-    private static String readAuditTail(int count) throws IOException {
-        File file = new File(AUDIT);
-        if (!file.isFile()) return "audit unavailable";
-        Deque<String> tail = new ArrayDeque<String>(count);
-        BufferedReader r = new BufferedReader(new InputStreamReader(
-            new FileInputStream(file), StandardCharsets.UTF_8));
-        try {
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (tail.size() == count) tail.removeFirst();
-                tail.addLast(line);
+    private static String readAuditTail(int count) throws Exception {
+        synchronized (AUDIT) {
+            File dir = new File(BASE);
+            File[] rotated = dir.listFiles(new java.io.FilenameFilter() {
+                @Override public boolean accept(File parent, String name) {
+                    return name.startsWith("audit.log.");
+                }
+            });
+            if (rotated == null) rotated = new File[0];
+            Arrays.sort(rotated, new Comparator<File>() {
+                @Override public int compare(File a, File b) {
+                    return a.getName().compareTo(b.getName());
+                }
+            });
+            List<File> files = new ArrayList<File>(Arrays.asList(rotated));
+            File current = new File(AUDIT);
+            if (current.exists()) files.add(current);
+            if (files.isEmpty()) return "audit unavailable";
+            Deque<String> tail = new ArrayDeque<String>(count);
+            for (File file : files) {
+                validateAuditFile(file);
+                BufferedReader r = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(file), StandardCharsets.UTF_8));
+                try {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (tail.size() == count) tail.removeFirst();
+                        tail.addLast(line);
+                    }
+                } finally {
+                    r.close();
+                }
             }
-        } finally {
-            r.close();
+            StringBuilder b = new StringBuilder();
+            for (String line : tail) {
+                if (b.length() > 0) b.append('\n');
+                b.append(line);
+            }
+            return b.toString();
         }
-        StringBuilder b = new StringBuilder();
-        for (String line : tail) {
-            if (b.length() > 0) b.append('\n');
-            b.append(line);
+    }
+
+    private static int pruneExpiredGrants(Policy p) {
+        long now = nowSeconds();
+        int removed = 0;
+        java.util.Iterator<Grant> it = p.grants.iterator();
+        while (it.hasNext()) {
+            Grant grant = it.next();
+            if (grant.expiresAt > 0 && grant.expiresAt <= now) {
+                it.remove();
+                removed++;
+            }
         }
-        return b.toString();
+        return removed;
     }
 
     private static boolean hasGrant(Policy p, int uid) {
@@ -1475,6 +1676,7 @@ public final class DisuBroker {
         chmod(tmp, 0600);
         callStatic("android.system.Os", "rename",
             new Class<?>[] { String.class, String.class }, tmp, PIDFILE);
+        fsyncDirectory(BASE);
     }
 
     private static long readPid() throws IOException {

@@ -198,3 +198,13 @@ All above device tests used a distinct non-production broker under `/data/local/
 | No global PATH mutation | PASS | Termux PATH unchanged; no global shell/init hook installed. |
 
 Test broker PID 14848 was stopped and its policy returned to zero grants. Production PID 10531 and the existing staged `su` binary were not modified.
+
+
+## Gate 5/6 implementation delta — 2026-12-19
+
+- Added `DisuModuleManager` inert package store with bounded ZIP validation, `module.prop`/`module.yaml` parsing, Android/kernel/architecture constraints, conflict metadata, copied-archive SHA recheck, atomic private staging, and metadata-only lifecycle operations.
+- Added broker control handlers for `module_install`, `module_enable`, `module_disable`, `module_remove`, `module_list`, `module_inspect`, and `modules_disable_all`; authorization is based on authenticated peer UID and the registered admin/Manager UID.
+- Added a manager-private source path under `/data/user/0/com.onnxscibroccoli.disumanager/cache/disu-quarantine`; source directory and archive owner/mode/type/link-count checks bind the upload to the broker-authenticated peer UID. Root-owned CLI quarantine remains supported.
+- Added archive regression tests for valid property/YAML manifests, dual-manifest mismatch, traversal/absolute paths, path conflicts, symlink/link metadata, and decompression bombs. On-device archive suite output ended with `DISU_MODULE_ARCHIVE_TEST_PASS`.
+- Added Manager repository adapters and UI for KernelSU Modules, Magisk MMRL JSON v2, custom JSON v1, repository settings, catalog search, release metadata, bounded HTTPS downloads, digest checks, and inert staging.
+- Gate 5 passed isolated runtime acceptance: the authenticated manager-cache path was accepted only when the archive owner matched the peer UID; a mismatched owner returned EACCES; module conflict, Android API, and kernel incompatibilities were rejected; install/list/inspect/enable/disable/remove passed; and embedded install/service scripts were never executed. The isolated test broker was stopped. Gate 6 remains PARTIAL pending exact APK build/lint and installed-app catalog/RPC checks; the pending superuser-request queue is not implemented. Production broker PID 10531 remains untouched.
