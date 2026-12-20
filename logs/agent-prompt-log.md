@@ -324,3 +324,15 @@
 ## Gate 3 CI verification — 2026-12-20T02:32:41Z
 
 GitHub Actions for commit `fda3e0fc85e953c0988395f9d931ad58c2a63c7e` completed successfully across all three returned workflow runs: `50570434640`, `50570434666`, and `50570434630`. The successful workflows include the XTE3 protocol smoke, UID/GID parser regression, native/JNI builds, and the Clang static-analysis step. Gate 4 changes are separate and will receive their own CI run after commit.
+
+## 2026-12-20 — DISU Manager dashboard and module compatibility continuation
+
+- Device: Galaxy A14 5G SM-A146U, Android 15 / SDK 35 / arm64-v8a. Repository branch feat/dirtyinit-sud-shim was clean at start, local HEAD matched remote f0fa62519a1c2f8ff59f733f4d7ab46fa09144ca.
+- Refined companion/app/src/main/java/com/onnxscibroccoli/disumanager/MainActivity.kt into a dashboard layout: broker connection, pending superuser requests, UID permissions, module catalogs/staged packages, and security activity. Existing RPC operations and default-deny policy were retained. This is a native Activity/card treatment; no Chainfire/Sui code or assets were copied.
+- Added docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md, documenting independent DISU/Magisk/KernelSU backend capability probes, explicit staged-vs-installed states, acceptance gates M0–M6, and a safe module candidate order.
+- Local Java archive regression passed: valid module.prop, module.yaml and uppercase IDs accepted; dual-manifest mismatch, traversal, absolute paths, file/directory conflict, symlink, Unix link metadata and compression bomb rejected. git diff --check passed.
+- Commit b78034ea9fdf56a92acbcb267772aa420bea9092 pushed to the existing feature branch. Local and remote refs matched after push; no force push or history rewrite.
+- CI started on exact commit: Manager workflow run 50666238593 (queued at check); native workflow run 50666238587 (in progress; mandatory hosts/DNS invariant check passed, module archive regression and APK build pending).
+- Live read-only broker status returned allow_all_cli=false; grants=2; list showed UID 0 and Manager UID 10411. These two grants are existing live policy state; this continuation did not create, revoke or extend them.
+- A privileged read-only preflight through scripts/dexec-safe.sh exited 137 after the child started, before id or filesystem evidence was returned. Per fail-closed policy, no retry was attempted. No module install, broker mutation/restart, mount, hosts, DNS, or SELinux action was performed.
+- Magisk/KernelSU backend presence is therefore NOT_PROVEN. The current DISU module store remains inert: ZIP validation/staging and metadata lifecycle only; no hooks, boot scripts, or system mounts execute.

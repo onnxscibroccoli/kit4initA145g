@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T05:10:03Z",
+  "updated_at": "2026-12-20T18:56:21Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -232,5 +232,39 @@
     "overlay_permission": "not requested; not granted",
     "boot_persistence": "NOT VERIFIED",
     "docs_commit": "0410eee7f2453b94dccbb149c703d772c006fb60"
+  },
+  "latest_continuation": {
+    "commit": "b78034ea9fdf56a92acbcb267772aa420bea9092",
+    "timestamp": "2026-12-20T18:56:21Z",
+    "ui_refinement": "MainActivity reorganized into dashboard cards for broker health, superuser requests, UID permissions, module management, and audit activity; no broker protocol or policy changes.",
+    "documentation": "Added docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and README pointer.",
+    "local_validation": {
+      "git_diff_check": "PASS",
+      "DisuModuleArchiveTest": "PASS; valid module.prop/module.yaml and uppercase ID accepted; dual-manifest mismatch, traversal, absolute path, file/directory conflict, symlink, Unix link metadata, and compression bomb rejected."
+    },
+    "ci": {
+      "manager_workflow_run": 50666238593,
+      "manager_workflow_status": "QUEUED at ledger update",
+      "native_workflow_run": 50666238587,
+      "native_workflow_status": "IN_PROGRESS at ledger update; hosts/DNS invariant step passed; module archive regression pending"
+    },
+    "device_preflight": {
+      "model": "SM-A146U",
+      "android_sdk": 35,
+      "abi": "arm64-v8a",
+      "broker_status": "Responding; allow_all_cli=false; grants=2 (UID 0 and registered Manager UID 10411)",
+      "module_list": "no modules",
+      "magisk_kernelsu_backend": "NOT_PROVEN; unprivileged path inspection was inconclusive",
+      "privileged_probe": "BLOCKED; DEXEC toolbox child exited 137 before producing identity/path evidence; no retry after child start"
+    },
+    "module_runtime": "NOT_ENABLED; production package store remains inert and no module hooks/system mounts were executed.",
+    "candidate_order": [
+      "Synthetic DISU no-op ZIP fixture",
+      "KernelSU-Modules/example-module (no-op external format fixture)",
+      "Synthetic Magisk-format no-op fixture",
+      "BusyBox for Android NDK (deferred functional module)",
+      "Magisk Built-in BusyBox (deferred functional module)"
+    ],
+    "safety": "No production broker restart, grant mutation, module import, module enablement, mount change, hosts change, DNS change, or SELinux change was performed."
   }
 }
