@@ -166,7 +166,10 @@ public final class DisuModuleProvider {
         logs.setExecutable(false, false);
         logs.setReadable(true, true);
         logs.setWritable(true, true);
-        File target = new File(logs, "module-install-" + id + "-" +
+        logs.setExecutable(true, true);
+        if (!logs.canRead() || !logs.canWrite() || !logs.canExecute())
+            throw new IOException("cannot establish private provider log directory permissions");
+        File target = new File(logs, "module-install-" + id + "-"
             Long.toString(System.currentTimeMillis()) + ".log");
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
             out.write(bytes);
