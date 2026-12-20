@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T18:56:21Z",
+  "updated_at": "2026-12-20T18:57:55Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -234,7 +234,7 @@
     "docs_commit": "0410eee7f2453b94dccbb149c703d772c006fb60"
   },
   "latest_continuation": {
-    "commit": "b78034ea9fdf56a92acbcb267772aa420bea9092",
+    "commit": "5c6e8c16915a4758c48353fd841aadbeed04289c",
     "timestamp": "2026-12-20T18:56:21Z",
     "ui_refinement": "MainActivity reorganized into dashboard cards for broker health, superuser requests, UID permissions, module management, and audit activity; no broker protocol or policy changes.",
     "documentation": "Added docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and README pointer.",
@@ -243,10 +243,9 @@
       "DisuModuleArchiveTest": "PASS; valid module.prop/module.yaml and uppercase ID accepted; dual-manifest mismatch, traversal, absolute path, file/directory conflict, symlink, Unix link metadata, and compression bomb rejected."
     },
     "ci": {
-      "manager_workflow_run": 50666238593,
-      "manager_workflow_status": "QUEUED at ledger update",
-      "native_workflow_run": 50666238587,
-      "native_workflow_status": "IN_PROGRESS at ledger update; hosts/DNS invariant step passed; module archive regression pending"
+      "initial_manager_run_50666238658": "FAILED on b78034e due to the invalid addView named argument; fix committed",
+      "corrected_manager_run_50666325711": "IN_PROGRESS at ledger update",
+      "native_run_50666238587": "IN_PROGRESS at ledger update; module archive safety regression and DEX/JNI build passed; Manager APK build pending"
     },
     "device_preflight": {
       "model": "SM-A146U",
@@ -265,6 +264,7 @@
       "BusyBox for Android NDK (deferred functional module)",
       "Magisk Built-in BusyBox (deferred functional module)"
     ],
-    "safety": "No production broker restart, grant mutation, module import, module enablement, mount change, hosts change, DNS change, or SELinux change was performed."
+    "safety": "No production broker restart, grant mutation, module import, module enablement, mount change, hosts change, DNS change, or SELinux change was performed.",
+    "build_fix": "First Gradle build caught invalid addView named argument at MainActivity.kt:145; corrected in commit 5c6e8c1. Corrected Manager build run 50666325711 pending."
   }
 }

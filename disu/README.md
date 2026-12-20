@@ -393,3 +393,13 @@ The Manager APK is installed and its UID is authorized. The Manager's direct app
 The app manifest requests `INTERNET` but does not request `SYSTEM_ALERT_WINDOW`; its current grant UI is a normal Activity/dialog flow, not a floating overlay. Overlay permission was not granted because the current app does not use or request it. A floating approval overlay would be a separate feature requiring explicit implementation and special-access flow.
 
 Remote Desktop Commander itself remains a Termux process (UID 10347); its blocked-command list is empty. Privileged deployment/test operations were executed through the existing stable DirtyInit relay, which verified `uid=0 gid=0 context=u:r:init:s0`. The relay, not the RDC process identity, supplied root.
+
+## Manager dashboard refinement and module compatibility gates — 2026-12-20
+
+The Manager Activity now has a dashboard-style layout with separate broker connection, pending superuser request, per-UID permission, module manager, and security activity cards. The change preserves the existing authenticated RPC and default-deny semantics. This is an initial native Android UI pass; visual/device acceptance is still pending.
+
+The first commit-bound Gradle build caught a Kotlin call-site error in the catalog action button. It was corrected in commit 5c6e8c16915a4758c48353fd841aadbeed04289c. The corrected Manager build is tracked by Actions run 50666325711; do not treat it as passed until APK assembly and lint complete.
+
+The module compatibility plan is in ../docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md. First external package fixture should be KernelSU-Modules/example-module, which is explicitly a no-op example. Magisk-format parser coverage should use a DISU-owned synthetic no-op ZIP. BusyBox modules are deferred until a functioning provider backend and rollback path are verified.
+
+Current device evidence: DISU broker status is responding with default-deny enabled and two existing grants (UID 0 and Manager UID 10411); module_list is empty. Magisk/KernelSU backend availability is NOT_PROVEN. The privileged DEXEC preflight exited 137 before returning identity or filesystem evidence, so no module install/enablement was attempted. The production package store remains inert and does not execute scripts or install mounts.
