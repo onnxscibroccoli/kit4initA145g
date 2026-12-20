@@ -278,3 +278,13 @@
 - A test UI tap unexpectedly issued two grants for UID 1; both were detected in the audit tail and UID 1 was immediately revoked. Final production status: manager_uid=10410, allow_all_cli=false, grants=0. A subsequent ungranted su -c id remained denied with EACCES 13. No execution was issued while UID 1 was temporarily granted.
 - Gate 2B remains PASSED, with new concurrent ART stress evidence. Gate 3 remains IN_PROGRESS; Gate 4 and Gate 5 remain PENDING. Gate 6 is PARTIAL: Manager installed and RPC configured, but module import/enable/disable/remove is still unimplemented and the UI keeps lifecycle buttons disabled. Do not claim module loading works.
 - No production broker cutover, PATH hook, init hook, OverlayFS/hosts/DNS change, or frozen DirtyInit modification was made.
+
+## 2026-12-20 — DISU Production Beta handoff attempt
+
+- Baseline requested: `58f547ede0186a2a1e57ffa97a0b98a420a10d40`; branch: `feat/dirtyinit-sud-shim`.
+- Repository inspection: read `logs/progress-ledger.json`, `disu/disu_proto.h`, `disu/disu_shim.c`, `disu/dirtyinit-sud.c`, `disu/Makefile`, `disu/runtime/DisuBroker.java`, `companion/app/src/main/java/com/onnxscibroccoli/disumanager/MainActivity.kt`, and `.github/workflows/build-disu-manager.yml`.
+- Existing protocol remains 12-byte little-endian framing, magic `0x44495355`, version 1, 64 KiB payload cap, opcodes `0x01`–`0x0C`. Existing broker Java source and native daemon are present; module opcodes and pending-queue RPC implementation need code-level confirmation and isolated tests before enabling.
+- Start-of-run device health check was submitted through RDC as call `ebc89cbf-1125-475a-b212-d6173720774f`, but the remote call remained pending on repeated result polls. A separate RDC session-list request also remained pending (`63818fdd-0f02-4641-b1ad-167e34f602ce`). Device reports Online, but command execution is currently unresponsive. Therefore no new device command output, exit code, hosts checksum, mount state, or DNS health is claimed for this run.
+- No `~/init` invocation, source edit, compile, broker restart, socket cutover, grant mutation, overlay operation, or DNS change was performed. Production broker and active mounts were not intentionally touched.
+- GitHub source reads succeeded; current ledger timestamp at inspection was `2026-12-19T18:55:00Z`. No source implementation or CI-triggering commit was made in this attempt.
+- Blocker: RDC remote execution/control plane is not returning command results despite the device being listed Online. Resume only after `start_process`/session result retrieval works; first execute the read-only start-of-run health command, then Stage 0. Do not bypass RDC or infer device state.
