@@ -142,7 +142,7 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
         }
         modulesCard.addView(repoText)
-        modulesCard.addView(button("Browse module catalogs") { showRepositoryPicker() }, enabled = reposOk)
+        modulesCard.addView(button("Browse module catalogs", enabled = reposOk) { showRepositoryPicker() })
         modulesCard.addView(button("Add custom repository") { showAddRepositoryDialog() })
         modulesCard.addView(button("Manage repositories") { showManageRepositoriesDialog() })
         moduleText = TextView(this).apply {
