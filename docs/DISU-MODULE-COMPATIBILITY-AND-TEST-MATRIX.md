@@ -1,6 +1,6 @@
 # DISU Module Compatibility and Test Matrix
 
-Status: engineering plan; no Magisk or KernelSU module execution is currently enabled.
+Status: provider delegation implemented behind a read-only filesystem probe and explicit install confirmation; device runtime remains NOT_PROVEN.
 
 ## Product direction
 
@@ -23,8 +23,8 @@ The Manager must select a backend only after a capability probe. It must never i
 | Backend | Required evidence | Permitted operations |
 |---|---|---|
 | DISU private package store | Authenticated DISU module RPCs | Validate, stage, inspect, metadata enable/disable, remove. Hooks remain unexecuted. |
-| Magisk compatibility backend | Verified Magisk daemon/CLI, module root, supported Magisk API and mount lifecycle | Only the tested Magisk subset; no silent fallback to DISU inert metadata. |
-| KernelSU compatibility backend | Verified KernelSU daemon/manager interface and supported module lifecycle API | Only the tested KernelSU subset; no silent fallback to DISU inert metadata. |
+| Magisk compatibility backend | Magisk executable at the pinned system path plus writable /data/adb/modules; runtime health still requires a real test | DISU delegates to the documented magisk --install-module command only after explicit UI confirmation; no silent fallback. |
+| KernelSU compatibility backend | ksud at /data/adb/ksud (fallback /data/adb/ksu/bin/ksud) plus writable /data/adb/modules; runtime health still requires a real test | DISU delegates to the documented ksud module install command only after explicit UI confirmation; no silent fallback. |
 | DirtyInit-native backend | Explicitly implemented DISU mount/hook runtime and tested rollback contract | Only the declared DISU-native module subset. |
 
 A provider adapter must expose capabilities, not just a boolean available flag. At minimum: package format, install mechanism, mount implementation, boot-stage hooks, property service, SELinux policy handling, disable/rollback, and uninstall semantics.
@@ -68,4 +68,4 @@ Magisk and KernelSU ZIPs are not interchangeable runtime contracts. Magisk modul
 | M5 — boot lifecycle | Crash-safe transaction, persistent state reconciliation, boot-stage ordering, disable-all recovery and uninstall rollback pass on a disposable test target. |
 | M6 — production eligibility | Independent review, CI, device acceptance, audit evidence, and verified recovery path all pass before production enablement. |
 
-No real third-party module should be installed or enabled on the Galaxy A14 until M2 identifies a working backend and M3–M5 pass. A green APK build or successful ZIP inspection does not establish module execution compatibility.
+The Manager now probes for Magisk and KernelSU executables at fixed system paths and requires a writable /data/adb/modules directory. This is a filesystem-only candidate probe, not proof that provider runtime installation works. If a candidate is detected, the Manager exposes a separate provider install action with an explicit root-code warning and confirmation. The broker rechecks the provider and the staged ZIP's SHA-256 before delegating to the provider's own documented installer CLI. Installer output is captured in a root-private DISU log; raw output is not placed in the UI/audit response. DISU does not execute module scripts itself and does not silently treat inert metadata as provider installation. No real third-party module should be installed on the Galaxy A14 until provider detection is followed by an explicit no-op fixture test and recovery/rollback evidence. A green APK build or successful ZIP inspection does not establish module execution compatibility.
