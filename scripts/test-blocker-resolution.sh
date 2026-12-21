@@ -109,8 +109,7 @@ if bash $MG "$T/hosts" >/dev/null 2>&1; then fail "hosts override must block"; f
 if bash $MG "$T/missing" >/dev/null 2>&1; then fail "missing status must block"; fi; ok
 
 # --- read-only reporters ---
-out=$(DISU_BASE="$T/disu" DISU_CTL="$T/no-such" bash scripts/disu-broker-health)
-[[ "$out" == *'action=none'* ]] && ok || fail "health read-only"
+if DISU_BASE="$T/disu" DISU_CTL="$T/no-such" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "missing broker socket/CLI must fail health gate"; fi; ok
 out=$(bash scripts/dns-ipv6-capability)
 [[ "$out" == *'changes_made=none'* ]] && ok || fail "ipv6 read-only"
 
