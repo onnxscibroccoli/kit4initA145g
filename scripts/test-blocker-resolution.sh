@@ -12,6 +12,7 @@ trap 'rm -rf "$T"' EXIT
 
 # --- kit-nethunter ---
 export KIT_NH_HOME="$T/nh"
+export KIT_NH_ROOTFS="$KIT_NH_HOME/kali-arm64"
 mkdir -p "$KIT_NH_HOME"
 NH=scripts/kit-nethunter
 out=$(bash $NH status)

@@ -16,7 +16,7 @@ BASE="${DISU_BASE:-/data/local/tmp/disu}"
 SOCK="$BASE/su.sock"
 CTL="${DISU_CTL:-disu-ctl}"
 
-echo "status=THEORIZED_NOT_DEVICE_VERIFIED"
+echo "status=READ_ONLY_PROBE"
 echo "base=$BASE"
 if [ -S "$SOCK" ]; then echo "socket=present"; else echo "socket=absent"; fi
 if [ -f "$BASE/persistent-grants.json" ]; then

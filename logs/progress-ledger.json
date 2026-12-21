@@ -320,8 +320,8 @@
     "changes": [
       "Manager foreground approval pop-up: polls authenticated request_list while resumed; atomic in-flight guard prevents overlapping polls; UI lifecycle and request identity are rechecked before display.",
       "Persistent allow-always requires the exact confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK, displayed in the final Manager confirmation dialog; root-private grants remain bound to current boot and revocable.",
-      "kit-nethunter is preflight/dry-run only; execute fails closed with exit 78 until a tested scoped bind-mount, mount-namespace and cleanup transaction exists.",
-      "Read-only device check: default Kali rootfs/archive absent at configured paths; DISU socket visible but disu-ctl unavailable in Termux PATH; protected sidecar/policy not visible, so broker health and grants NOT VERIFIED."
+      "kit-nethunter selects the existing Kali 2025.4 rootfs candidate and passes read-only preflight; --execute fails closed with exit 78 until a tested scoped bind-mount, mount-namespace and cleanup transaction exists.",
+      "Read-only DISU status/list verified allow_all_cli=false, three active grants including Termux UID 10347; su -c id returned UID 0. True-root Kali launch remains blocked by chroot/PRoot execution failures."
     ],
     "safety": [
       "default-deny unchanged; 45 s pending timeout unchanged",
@@ -330,7 +330,7 @@
       "inspection never executes installer/rootfs content",
       "frozen infrastructure and mandatory hosts/DNS defaults unchanged"
     ],
-    "device_verification": "NOT PERFORMED"
+    "device_verification": "PARTIAL READ-ONLY/EXECUTION PROBES: DISU status/list and Termux su -c id verified; Manager UI, persistent grant, and true-root Kali execution not accepted."
   },
   "agentic_blocker_followup": {
     "timestamp": "2026-12-21T01:10:00Z",
@@ -340,7 +340,9 @@
       "Aligned persistent-grant confirmation token to I_ACCEPT_PERSISTENT_ROOT_RISK and displayed it in the Manager confirmation dialog.",
       "Added an AtomicBoolean in-flight guard to Manager foreground request polling and UI-thread lifecycle/request rechecks.",
       "Changed kit-nethunter execute to fail closed (exit 78) because scoped bind mounts and reverse-order cleanup were not implemented; stale stop markers are no longer silently removed.",
-      "Changed broker-health sidecar reporting to not_visible_or_absent when an unprivileged caller cannot inspect the protected DISU directory."
+      "Detected existing Kali 2025.4 rootfs and PRoot under /data/local/tmp/kali; kit-nethunter selects it and read-only preflight passes.",
+      "Read-only broker status/list verified three active grants including Termux UID 10347; su -c id returned UID 0. No grant mutation was performed.",
+      "True-root Kali execution remains blocked: direct chroot was killed, PRoot under DISU root returned 137, and direct PRoot under Termux returned Function not implemented."
     ],
     "local_termux_tests": {
       "shell_syntax": "PASS",
@@ -350,14 +352,29 @@
     },
     "read_only_device_observations": {
       "device": "SM-A146U / Android 15 / Termux user context",
-      "nethunter_rootfs_default": "NOT_PRESENT",
       "nethunter_archive_default": "NOT_PRESENT",
       "disu_socket": "VISIBLE",
-      "disu_ctl_in_termux_path": "NOT_FOUND",
-      "persistent_sidecar": "NOT_VISIBLE_OR_ABSENT",
-      "broker_policy_health": "NOT_VERIFIED"
+      "disu_ctl_in_termux_path": "PRESENT: /data/local/tmp/disu/bin/disu-ctl",
+      "persistent_sidecar": "NOT_VISIBLE_TO_TERMUX_FILESYSTEM_CHECK",
+      "broker_policy_health": "READ_ONLY_STATUS_AND_LIST_VERIFIED",
+      "nethunter_home_default": "NOT_PRESENT",
+      "existing_kali_rootfs": "PRESENT: /data/local/tmp/kali/rootfs; Kali GNU/Linux Rolling 2025.4",
+      "existing_proot_binary": "PRESENT: /data/local/tmp/kali/bin/proot",
+      "legacy_nh_wrapper": "PRoot -0 via rish; binds Android / at /android; UID 0 emulated, host permissions remain Shizuku shell",
+      "kit_nethunter_preflight": "PASS using existing rootfs candidate; execution still blocked",
+      "disu_broker_status": "READ_ONLY_VERIFIED: admin_uid=10347;manager_uid=10411;allow_all_cli=false;grants=3;transport=app_process",
+      "active_grant_uids": [
+        0,
+        10411,
+        10347
+      ],
+      "termux_uid_10347_grant": "ACTIVE; expires 2027-12-20T19:49:14Z; no new grant added",
+      "direct_chroot_probe": "KILLED; no chroot shell launched",
+      "proot_via_disu_root": "EXIT_137",
+      "proot_direct_termux": "FUNCTION_NOT_IMPLEMENTED",
+      "termux_su_probe": "PASS: su -c id returned uid=0 gid=0 context=u:r:toolbox:s0"
     },
-    "device_mutations": "NONE; no broker restart, grant mutation, mount, chroot, module install, rootfs extraction or ~/init modification",
-    "status": "HOST_TESTED / NOT DEVICE-ACCEPTED"
+    "device_mutations": "No broker/grant/mount/chroot/module/rootfs/~/init state changed; temporary diagnostic files were removed.",
+    "status": "PARTIAL DEVICE PROBES / NOT DEVICE-ACCEPTED"
   }
 }

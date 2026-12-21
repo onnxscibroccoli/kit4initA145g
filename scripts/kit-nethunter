@@ -21,7 +21,13 @@
 set -euo pipefail
 
 NH_HOME="${KIT_NH_HOME:-$HOME}"
-ROOTFS="${KIT_NH_ROOTFS:-$NH_HOME/kali-arm64}"
+DEFAULT_ROOTFS="$NH_HOME/kali-arm64"
+# Reuse the already-present Kali rootfs used by the legacy PRoot wrapper when available.
+# This is only a chroot candidate; PRoot's emulated UID 0 is not DISU root acceptance.
+if [ -d /data/local/tmp/kali/rootfs ] && [ -e /data/local/tmp/kali/rootfs/bin/sh ]; then
+  DEFAULT_ROOTFS="/data/local/tmp/kali/rootfs"
+fi
+ROOTFS="${KIT_NH_ROOTFS:-$DEFAULT_ROOTFS}"
 ARCHIVE="${KIT_NH_ARCHIVE:-$NH_HOME/kali-nethunter-rootfs-full-arm64.tar.xz}"
 INSTALLER="${KIT_NH_INSTALLER:-$NH_HOME/install-nethunter-termux}"
 RUNTIME_DIR="${KIT_NH_RUNTIME:-$NH_HOME/.kit-nethunter}"
