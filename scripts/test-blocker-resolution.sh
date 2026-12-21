@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host regression for theorized blocker-resolution helpers.
-# THEORIZED / NOT YET DEVICE-VERIFIED. Uses temporary fixture directories only.
+# PARTIALLY DEVICE-VERIFIED. Uses temporary fixture directories only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 pass=0
@@ -16,7 +16,7 @@ export KIT_NH_ROOTFS="$KIT_NH_HOME/kali-arm64"
 mkdir -p "$KIT_NH_HOME"
 NH=scripts/kit-nethunter
 out=$(bash $NH status)
-[[ "$out" == *'status=THEORIZED_NOT_DEVICE_VERIFIED'* ]] && ok || fail "status label"
+[[ "$out" == *'status=PARTIAL_DEVICE_VERIFIED'* ]] && ok || fail "status label"
 if bash $NH check >/dev/null 2>&1; then fail "check should fail without rootfs"; fi; ok
 mkdir -p "$KIT_NH_HOME/kali-arm64/bin"
 # A sentinel "installer" that would create a marker if executed.
@@ -139,4 +139,5 @@ if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-b
 if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="admin_uid=10347 manager_uid=10411 allow_all_cli=true grants=3" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "allow_all_cli=true must fail"; fi; ok
 if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/no-socket" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "missing broker socket must fail"; fi; ok
 bash scripts/test-disu-broker-start.sh
+bash scripts/test-disu-proot-mode.sh
 echo "BLOCKER_RESOLUTION_SHELL_TEST_PASS checks=$pass"

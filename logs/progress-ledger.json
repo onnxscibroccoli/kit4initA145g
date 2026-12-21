@@ -320,8 +320,8 @@
     "changes": [
       "Manager foreground approval pop-up: polls authenticated request_list while resumed; atomic in-flight guard prevents overlapping polls; UI lifecycle and request identity are rechecked before display.",
       "Persistent allow-always requires the exact confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK, displayed in the final Manager confirmation dialog; root-private grants remain bound to current boot and revocable.",
-      "kit-nethunter selects the existing Kali 2025.4 rootfs candidate and passes read-only preflight; --execute fails closed with exit 78 until a tested scoped bind-mount, mount-namespace and cleanup transaction exists.",
-      "Read-only DISU status/list verified allow_all_cli=false, three active grants including Termux UID 10347; su -c id returned UID 0. True-root Kali launch remains blocked by chroot/PRoot execution failures."
+      "kit-nethunter supports device-verified disu-proot mode (PRoot guest UID0 emulation + DISU su bridge); true disu-root chroot still fails closed pending mount namespace and cleanup acceptance.",
+      "DISU status/list verified allow_all_cli=false; Kali disu-proot test shows emulated UID0 and su -c id actual UID0 in toolbox context. True chroot remains blocked."
     ],
     "safety": [
       "default-deny unchanged; 45 s pending timeout unchanged",
@@ -340,23 +340,26 @@
       "Aligned persistent-grant confirmation token to I_ACCEPT_PERSISTENT_ROOT_RISK and displayed it in the Manager confirmation dialog.",
       "Added an AtomicBoolean in-flight guard to Manager foreground request polling and UI-thread lifecycle/request rechecks.",
       "Changed kit-nethunter execute to fail closed (exit 78) because scoped bind mounts and reverse-order cleanup were not implemented; stale stop markers are no longer silently removed.",
-      "Detected existing Kali 2025.4 rootfs and PRoot under /data/local/tmp/kali; kit-nethunter selects it and read-only preflight passes.",
+      "Detected Kali 2025.4 rootfs and PRoot; kit-nethunter disu-proot mode now passes preflight and device execution.",
       "Read-only broker status/list verified three active grants including Termux UID 10347; su -c id returned UID 0. No grant mutation was performed.",
-      "True-root Kali execution remains blocked: direct chroot was killed, PRoot under DISU root returned 137, and direct PRoot under Termux returned Function not implemented.",
+      "True chroot remains blocked (direct chroot killed; PRoot under DISU root returned 137); direct Termux PRoot Function-not-implemented was resolved by unsetting LD_PRELOAD and staging libtalloc privately.",
       "Integrated a read-only DISU health gate into init immediately after manual relay verification; it requires matching admin UID and allow_all_cli=false, and fails before overlay/DNS changes if unhealthy.",
       "Automatic broker startup remains disabled: two app_process brokers were observed (PID 8854 admin_uid=0; PID 30330 admin_uid=10347) while the PID file contains 8854; a DirtyInit DEXEC toolbox no-op probe returned 0. No broker or PID file was changed.",
       "Added scripts/launch-disu-broker-daemon.sh and scripts/disu-broker-start; init now invokes the idempotent reconcile helper after manual relay verification.",
       "The helper no-ops on a healthy broker; otherwise it requires no socket/no live broker, verifies stale PID death and pinned JAR/JNI hashes, stages a daemon launcher, runs DEXEC in toolbox domain, and polls default-deny health.",
       "Added fake-relay tests for healthy no-op, missing-broker start, stale socket, orphan process, and live PID fail-closed paths. The device exercised only the healthy no-op path; post-reboot start remains unaccepted.",
       "DirtyInit DEXEC toolbox no-op probe passed; launcher copy/chmod/hash/cleanup passed; DirtyInit ps -eAT correctly identified broker processes (pgrep pattern did not).",
-      "Staged launcher was parsed with Android /system/bin/sh -n under toolbox DEXEC, hash-checked, and removed; no broker start was attempted."
+      "Staged launcher was parsed with Android /system/bin/sh -n under toolbox DEXEC, hash-checked, and removed; no broker start was attempted.",
+      "Resolved direct Termux PRoot Function-not-implemented failure by unsetting LD_PRELOAD and providing a Termux-private libtalloc copy; PRoot -0 now runs with / mapped to /android and DISU su shim available.",
+      "Device verified inside Kali: id reports emulated UID 0; su -c id returns actual UID 0 in u:r:toolbox:s0. Installed ~/bin/nh-disu and added scripts/kit-nethunter disu-proot mode."
     ],
     "local_termux_tests": {
       "shell_syntax": "PASS",
-      "blocker_resolution_shell": "42 checks after broker-health tests",
+      "blocker_resolution_shell": "PASS: 42 checks + broker-start 7 + disu-proot 8",
       "filtering_defaults": "PASS",
       "java_regressions": "PASS: approval policy (28), request queue, module archive, provider adapter; Android-only control harness not run",
-      "broker_start_test": "PASS: 7 fake-relay cases"
+      "broker_start_test": "PASS: 7 fake-relay cases",
+      "disu_proot_mode": "PASS: 8 fake-proot checks"
     },
     "read_only_device_observations": {
       "device": "SM-A146U / Android 15 / Termux user context",
@@ -404,9 +407,21 @@
       "live_init_sha256": "28ef4ec52e8ed9d2d59e5e8c5a1ea3436285ef1e931933cb57bf9560fcdfb692",
       "live_init_matches_repo": "YES",
       "live_init_backup_path": "~/init.pre-agentic-broker-reconcile-20261220.bak",
-      "live_init_backup_sha256": "87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3"
+      "live_init_backup_sha256": "87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3",
+      "kali_proot_termux": "PASS after unset LD_PRELOAD and Termux-private libtalloc copy",
+      "kali_guest_id": "uid=0 (PRoot emulation)",
+      "kali_disu_su": "PASS: su -c id returned uid=0 context=u:r:toolbox:s0",
+      "kali_android_root_view": "PASS: /android exposes Android /; host access remains Termux UID unless explicit su -c",
+      "proot_binary_sha256": "f25ac0a0258e18671c699154cdc88001fbd1cbe09df75c960a1ee8dad29d88ae",
+      "proot_libtalloc_path": "~/.local/lib/kali-proot/libtalloc.so.2",
+      "proot_libtalloc_sha256": "368262b345120a4e09ae961f4bda92e0cdfc18004145317f923abe403df6facf",
+      "nh_disu_wrapper": "~/bin/nh-disu installed; SHA-256 c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "nh_disu_wrapper_installed": "YES: ~/bin/nh-disu; hash c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "kali_proot_exec": "PASS: nh-disu /bin/sh -c id; su -c id",
+      "kali_android_root_access": "PASS: /android, /android/system and DISU shim visible; su -c listed host /data, /system, /data/local/tmp/disu",
+      "proot_ld_preload_fix": "PASS: unset LD_PRELOAD; PRoot launches"
     },
-    "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3.",
-    "status": "SOURCE-IMPLEMENTED / HOST-TESTED / DEVICE NO-OP VERIFIED / POST-REBOOT START NOT ACCEPTED"
+    "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Termux-private libtalloc copy and ~/.cache/kali-proot directory created; ~/bin/nh-disu installed. No Kali rootfs, broker, grant, mount, or module state changed.",
+    "status": "DEVICE VERIFIED HYBRID DISU-PROOT ROOT BRIDGE / TRUE CHROOT NOT ACCEPTED"
   }
 }

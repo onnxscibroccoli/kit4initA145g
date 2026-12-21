@@ -10,7 +10,7 @@
 
 1. **Gate 6 UI incomplete:** Manager uses standard Activity; no floating overlay / SYSTEM_ALERT_WINDOW for timely GUI pop-up on superuser requests. Pending queue is in-memory, 45s default-deny.
 2. **No "Allow always" path without heavy confirmation:** Grants are time-bounded; persistent allow requires explicit `I_ACCEPT_ROOT_RISK` and admin identity. Blocks fluid Kali/dev workflows.
-3. **Kali NetHunter not integrated:** Historical artifacts exist; no launcher, no scoped full-root path under DISU. Docs mark NOT YET INTEGRATED.
+3. **Kali NetHunter partially integrated:** the DISU-backed PRoot hybrid mode and CLI wrapper are device-verified; true chroot and unrestricted kernel capabilities remain unimplemented.
 4. **Broker not restored by `~/init`:** Manual post-reboot start required; one-command restoration incomplete.
 5. **Inert package store / no safe module activation:** Blocks real Magisk/KernelSU or DISU-native modules.
 6. **Full `/system` OverlayFS prohibited** by MS_PRIVATE failure; only file-level hosts bind.
@@ -79,12 +79,12 @@ All implementation in this branch is for testing the resolution path. Do not dep
 
 ## Implementation boundary update — 2026-12-21
 
-The current `scripts/kit-nethunter` is a read-only preflight and dry-run planner. Its `--execute` option fails closed with exit 78 because scoped bind-mount setup, mount-namespace isolation, ownership tracking, and reverse-order cleanup are not implemented. The `--grant-id` value is an audit reference only; it is not a broker-issued credential. No Kali chroot launch or Android-wide root bind is currently available through this script.
+The true `disu-root` chroot path remains read-only and fails closed with exit 78 because scoped bind-mount setup, mount-namespace isolation, ownership tracking, and reverse-order cleanup are not implemented. A separate `disu-proot` mode now runs PRoot under the Termux UID with emulated guest UID 0, binds Android `/` at `/android`, and exposes the DISU `su` shim for explicit host-root commands. The `--grant-id` value remains an audit reference only; it is not a broker-issued credential.
 
 
 ## Current device discovery — 2026-12-21
 
-The device already contains a Kali GNU/Linux Rolling 2025.4 rootfs at `/data/local/tmp/kali/rootfs` and a PRoot binary at `/data/local/tmp/kali/bin/proot`. The existing `~/bin/nh` wrapper runs PRoot `-0` through `rish` and binds Android `/` at `/android`; PRoot UID 0 is emulated, and host access follows the Shizuku shell identity. The `kit-nethunter` preflight now prefers this existing rootfs as a candidate. A direct chroot smoke test was killed; PRoot under DISU root returned 137; direct PRoot under Termux returned Function not implemented. The PRoot rootfs therefore is not yet running with true Android root privileges.
+The device contains Kali GNU/Linux Rolling 2025.4 at `/data/local/tmp/kali/rootfs` and PRoot at `/data/local/tmp/kali/bin/proot`. The legacy `~/bin/nh` wrapper still provides rish-based PRoot with emulated UID 0. The new `~/bin/nh-disu` wrapper runs PRoot under Termux with `LD_PRELOAD` unset, maps Android `/` at `/android`, and exposes the DISU `su` shim. Device verification inside Kali showed emulated UID 0 and `su -c id` returning actual UID 0 in `u:r:toolbox:s0`. The PRoot process itself remains Termux UID; explicit `su -c` is required for actual Android-root operations. Direct chroot was killed and PRoot under DISU root returned 137, so true chroot and unrestricted kernel capabilities remain unavailable.
 
 The requested true-root chroot design still requires DISU authorization and a private mount namespace. Android `/` access should be an explicit, separately confirmed bind into the chroot at `/android`; it must not be mounted by default. No such true-root bind or chroot launch is implemented yet, and `--execute` remains blocked.
 
@@ -95,4 +95,9 @@ A source-built Termux `disu-ctl` successfully queried the current broker: admin 
 
 The Termux `su` shim is present at `/data/local/tmp/disu/bin/su` (SHA-256 `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`). A read-only `su -c id` probe returned `uid=0(root) gid=0(root)` in `u:r:toolbox:s0`. Broker status/list report `allow_all_cli=false`, three active UID grants (0, 10411, 10347), and an active grant for Termux UID 10347 expiring 2027-12-20T19:49:14Z. No new grant was created.
 
-Kali execution remains unresolved: a direct chroot smoke test was killed; PRoot launched through DISU root returned 137; PRoot launched directly as Termux returned `Function not implemented`. The legacy rish/PRoot wrapper does start and displays emulated UID 0 plus an `/android` view, but it is not true Android root. Do not describe this as a full-root Kali environment.
+Kali hybrid execution is now device-verified: PRoot runs under Termux with emulated UID 0, Android `/` at `/android`, and explicit DISU `su -c` returning real UID 0. Do not describe this as unrestricted root inside Kali: the PRoot process remains Termux UID and raw kernel capabilities are not inherited. True chroot remains unresolved.
+
+
+## Implementation update — 2026-12-20: Kali DISU PRoot bridge
+
+The earlier direct-Termux PRoot failure (Function not implemented) was resolved by unsetting Termux LD_PRELOAD and copying the matching libtalloc.so.2 into Termux-private storage. scripts/kit-nethunter now has a device-tested disu-proot mode and scripts/nh-disu is installed as ~/bin/nh-disu. The mode runs PRoot under the Termux UID, emulates guest UID 0, binds Android / at /android, and exposes the DISU su shim with DISU_SOCKET configured. Device verification: Kali id reports emulated UID 0; su -c id returns actual UID 0 in u:r:toolbox:s0. This is a hybrid root bridge, not unrestricted root inside the PRoot process: host permissions remain Termux UID unless an explicit su -c command is issued, and raw kernel capabilities/mount namespaces are not inherited. The true disu-root chroot path remains fail-closed because direct chroot was killed and PRoot under DISU root returned 137.

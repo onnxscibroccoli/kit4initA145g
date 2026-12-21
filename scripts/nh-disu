@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+KIT="$HOME/kit4initA145g/scripts/kit-nethunter"
+[ -f "$KIT" ] || { echo "nh-disu: missing $KIT" >&2; exit 69; }
+exec bash "$KIT" start --mode disu-proot --execute -- "$@"
