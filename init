@@ -32,6 +32,14 @@ printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "relay is not uid=0"
 printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "relay context mismatch"
 status_class initialized "manual relay verified"
 
+# Require a healthy, default-deny DISU broker after the operator initializes
+# the manual DirtyInit relay. This is a read-only gate; it never restarts or
+# replaces a broker. Broker auto-start remains a separate, not-yet-verified step.
+DISU_HEALTH_HELPER="$HOME/kit4initA145g/scripts/disu-broker-health"
+[ -f "$DISU_HEALTH_HELPER" ] || fail "DISU broker health helper missing"
+DISU_EXPECTED_ADMIN_UID="$(id -u)" bash "$DISU_HEALTH_HELPER" || fail "DISU broker unhealthy; start it manually after relay initialization"
+status_class already-healthy "DISU broker and default-deny policy verified"
+
 # Recovery helper checks mount state first and never fscks a mounted image.
 RECOVER_HELPER="$HOME/kit4initA145g/scripts/overlay-image-recover"
 [ -x "$RECOVER_HELPER" ] || fail "overlay recovery helper missing/not executable"

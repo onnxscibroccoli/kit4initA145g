@@ -117,4 +117,26 @@ out=$(bash scripts/dns-ipv6-capability)
 # Filtering defaults regression still holds.
 bash scripts/test-filtering-defaults.sh >/dev/null && ok || fail "filtering defaults"
 
+
+# --- DISU broker health gate ---
+mkdir -p "$T/disu-base" "$T/fake-bin"
+python3 - "$T/disu-base/su.sock" <<'PY'
+import socket, sys
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.bind(sys.argv[1])
+sock.close()
+PY
+cat > "$T/fake-bin/disu-ctl" <<'EOF'
+#!/bin/sh
+[ "$1" = status ] || exit 64
+printf '%s\\n' "$FAKE_STATUS"
+exit 0
+EOF
+chmod +x "$T/fake-bin/disu-ctl"
+GOOD_STATUS="admin_uid=10347 manager_uid=10411 allow_all_cli=false grants=3 transport=app_process"
+out=$(PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health)
+[[ "$out" == *'admin_uid=10347'* ]] && ok || fail "healthy broker status must pass"
+if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=9999 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "wrong broker admin UID must fail"; fi; ok
+if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="admin_uid=10347 manager_uid=10411 allow_all_cli=true grants=3" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "allow_all_cli=true must fail"; fi; ok
+if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/no-socket" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "missing broker socket must fail"; fi; ok
 echo "BLOCKER_RESOLUTION_SHELL_TEST_PASS checks=$pass"
