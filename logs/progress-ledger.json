@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/disu-kali-production-rc1",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-21T04:44:32Z",
+  "updated_at": "2026-12-21T05:08:19Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -425,7 +425,7 @@
     "status": "DEVICE VERIFIED HYBRID DISU-PROOT ROOT BRIDGE / TRUE CHROOT NOT ACCEPTED"
   },
   "integration_work": {
-    "status": "LOCAL_INTEGRATION_READY_PENDING_CI_AND_DEVICE_ACCEPTANCE",
+    "status": "FOREGROUND_MONITOR_IMPLEMENTED_HOST_TESTS_PASS_CI_PENDING_DEVICE_ACCEPTANCE",
     "branch": "feat/disu-kali-production-rc1",
     "base_branch": "feat/agentic-blocker-resolution",
     "base_tip": "644973436f9f01a8d7d0b42830d6047aab77feb6",
@@ -438,7 +438,7 @@
       "persistent_grants": "Single root-owned policy.json; expires_at=0 permanent until revoked; boot-scoped sidecar not authoritative",
       "approval": "Allow Once request-scoped; Allow Always requires explicit confirmation; Deny removes UID grant; Manager can revoke one tap",
       "identity": "SO_PEERCRED authoritative; Intent carries only broker-generated request ID; PackageManager maps peer UID",
-      "prompt": "Non-blocking am start for user 0 with NEW_TASK/EXCLUDE_FROM_RECENTS; overlay permission user-controlled; Android 15 BAL presentation not proven",
+      "prompt": "Broker never force-starts a background Activity. A user-started specialUse foreground service polls authenticated request_list RPC and presents TYPE_APPLICATION_OVERLAY only after explicit SYSTEM_ALERT_WINDOW grant. SuPromptActivity is non-exported. Missing monitor/permission remains default-deny.",
       "nethunter": "scripts/kit-nethunter unified --mode root and --mode proot; root helper tracks owned mounts and reverse-unwinds; PRoot remains emulated UID 0",
       "init": "After DNS checks: verify staged SHA256SUMS, stage DEX/JNI/disu-ctl by DirtyInit, invoke safe broker-start helper, register Manager UID; healthy broker is no-op",
       "constraints": "No stock-hosts fallback, no /system/etc directory bind, no full /system overlay, no IPv6 transparent DNS claim, no stale-socket unlink"
@@ -458,10 +458,12 @@
       "DisuModuleArchiveTest": "PASS",
       "DisuModuleProviderTest": "PASS",
       "C syntax": "PASS (clang -std=c11 -Wall -Wextra -Werror -fsyntax-only disu/disu-ctl.c)",
-      "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)"
+      "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)",
+      "scripts/test-manager-prompt-monitor.sh": "PASS",
+      "full_foreground_monitor_matrix": "PASS (all listed shell tests, Java 8 strict compile/tests, and C syntax check completed in one set -e run)"
     },
     "ci": {
-      "status": "FIRST_RUN_FAILED_ANDROID_LINT_QUERY_ALL_PACKAGES; FIX_APPLIED_AND_RERUN_PENDING",
+      "status": "ORIGINAL_RC1_GREEN; FOREGROUND_MONITOR_FOLLOWUP_CI_PENDING",
       "workflow": ".github/workflows/disu-native.yml",
       "expected_artifact": "disu-aarch64-manager-<commit>",
       "required_outputs": [
@@ -475,27 +477,41 @@
       ],
       "first_run_id": 50729802516,
       "first_run_failure": "Android Lint QueryAllPackagesPermission on Manager manifest. The permission is required for arbitrary UID-to-package identity display in a superuser prompt; added a narrowly scoped tools:ignore with manifest justification.",
-      "rerun_status": "PENDING_AFTER_LINT_FIX"
+      "rerun_status": "PENDING_AFTER_LINT_FIX",
+      "last_green_commit": "dfea8b5cd604f7f979bc517be4c29cd41916f197",
+      "last_green_run_id": 50730219366,
+      "followup_required": "Run Android Gradle assembleDebug/lintDebug and native DEX/JNI build on foreground-monitor follow-up commit; verify commit-bound artifact checksums."
     },
     "device": {
-      "status": "TARGET_IDENTITY_VERIFIED_RUNTIME_ACCEPTANCE_NOT_PROVEN",
+      "status": "TARGET_AND_MANAGER_UID_VERIFIED_OVERLAY_PERMISSION_NOT_GRANTED_RUNTIME_PROMPT_NOT_ACCEPTED",
       "VERIFIED_ON_DEVICE": {
         "model": "SM-A146U",
         "sdk": "35",
         "abi": "arm64-v8a",
         "kernel": "6.6.127-android15-8-abA146USQUKEZJ3-4k",
         "termux_uid": "10347",
-        "termux_context": "u:r:untrusted_app_27:s0"
+        "termux_context": "u:r:untrusted_app_27:s0",
+        "manager_package": "com.onnxscibroccoli.disumanager",
+        "manager_uid": "10411",
+        "manager_installed_version": "0.3.0-phase3 (installed build predates foreground-monitor follow-up)",
+        "broker_policy_read_via_dirtyinit": "admin_uid=10347; manager_uid=10411; allow_all_cli=false",
+        "broker_pidfile": "8854",
+        "overlay_permission": "NOT_GRANTED (cmd appops reports SYSTEM_ALERT_WINDOW default mode)",
+        "dirtyinit_relay": "uid=0(root), context=u:r:init:s0",
+        "production_broker_pid": "8854 (PID file and /proc/net/unix inode confirm /data/local/tmp/disu/su.sock listener)",
+        "isolated_gate5_test_broker_pid": "30330 (listens on /data/local/tmp/disu-gate5-mod/su.sock; not the production endpoint)",
+        "production_broker_status": "admin_uid=10347; manager_uid=10411; allow_all_cli=false; grants=3; transport=app_process"
       },
       "NOT_PROVEN": [
-        "Android 15 / One UI prompt presentation",
-        "post-reboot init artifact staging/start",
-        "Manager UID registration after reinstall",
-        "device broker restart policy persistence",
-        "direct chroot UID/GID/capabilities",
-        "Kali DNS in root and PRoot modes",
-        "Android bind visibility",
-        "zero leaked root-mode mounts"
+        "Foreground monitor APK build/install and specialUse FGS startup",
+        "User grant of SYSTEM_ALERT_WINDOW and One UI overlay presentation",
+        "Live Allow Once / confirmed Allow Always / Deny via overlay",
+        "Persistent grant after controlled actual broker restart",
+        "Post-reboot ~/init execution and idempotency",
+        "Direct Kali chroot real UID/GID/capability masks",
+        "PRoot bridge runtime verification in this acceptance pass",
+        "Kali DNS, Android bind visibility, and zero leaked root-mode mounts",
+        "Production broker DEX cutover to the no-BAL Activity implementation; requires controlled restart after new APK/service is installed and enabled"
       ]
     },
     "evidence_labels": {
@@ -506,10 +522,24 @@
       "NOT_PROVEN": "Prompt display, restart, root capability and mount/DNS runtime",
       "UNAVAILABLE": "Transparent external IPv6 DNS interception"
     },
-    "execution_safety": "No root commands, ~/init invocation, broker restart, overlay mutation, mount operation, or production artifact replacement was performed during this integration session.",
+    "execution_safety": "Read-only device inspection confirmed SM-A146U, Termux UID 10347, Manager UID 10411, Manager policy registration, and overlay permission default/not granted. No production broker restart, grant mutation, overlay mutation, mount, DNS change, or ~/init invocation was performed. Foreground monitor implementation is source-only until its commit-bound CI build and operator-granted overlay permission.",
     "merge_commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
     "source_branch_tips_unchanged": true,
     "target_branch": "feat/dirtyinit-sud-shim",
-    "target_base_at_integration": "ca689c36fd732af6ace6e81bee8967b617b36cce"
+    "target_base_at_integration": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "foreground_monitor_followup": {
+      "implementation": "SuPromptMonitorService specialUse foreground service; authenticated 900ms request_list polling; TYPE_APPLICATION_OVERLAY; package identity from PackageManager; obscured-touch filtering; notification; explicit overlay permission; Start/Stop UI; SuPromptActivity non-exported; broker no longer force-starts Activity",
+      "host_test": "scripts/test-manager-prompt-monitor.sh PASS",
+      "full_host_matrix": "PASS",
+      "device_observations": {
+        "manager_uid": "10411",
+        "termux_uid": "10347",
+        "manager_overlay_appop": "default (not granted)",
+        "manager_service": "not yet installed from follow-up build",
+        "production_broker_changed": false,
+        "overlay_or_dns_or_mount_state_changed": false
+      },
+      "ci_status": "PENDING_NEW_COMMIT"
+    }
   }
 }

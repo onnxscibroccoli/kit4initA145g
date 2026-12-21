@@ -139,6 +139,7 @@ jobs:
           bash scripts/test-disu-broker-start.sh
           bash scripts/test-disu-proot-mode.sh
           bash scripts/test-kit-nethunter.sh
+          bash scripts/test-manager-prompt-monitor.sh
           bash scripts/test-blocker-resolution.sh
       - name: Run module archive safety regression
         shell: bash

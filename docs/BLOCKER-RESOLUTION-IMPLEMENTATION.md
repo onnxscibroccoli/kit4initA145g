@@ -9,13 +9,13 @@
 
 ## Evidence and delivery state
 
-This document is the source of truth for the integration branch. This is source implementation plus local Termux-host testing. It is not a claim that the production broker, GUI prompt, OverlayFS bootstrap or Kali root session has passed a new device acceptance run.
+This document is the source of truth for the integration branch. The original RC1 commit passed exact-commit host CI and artifact checksum verification. A follow-up now replaces broker-originated background Activity launch with a user-started foreground monitor and permission-gated application overlay. That follow-up is under host validation; live prompt behavior is not yet accepted.
 
-- SOURCE_DOCUMENTED — unified policy, broker-launched prompt, root/proot CLI, bootstrap staging and acceptance procedure are implemented in this branch.
-- VERIFIED_BY_HOST_CI — PENDING until the commit-bound GitHub Actions workflow completes successfully.
-- VERIFIED_ON_DEVICE — target hardware identity was read-only confirmed during this session. New prompt/BAL behavior, post-reboot broker start, fresh artifact install, direct root chroot, capabilities, Kali DNS and mount teardown remain NOT_PROVEN.
-- THEORIZED — a broker-originated Activity launch can surface through Android 15 / One UI when the necessary background-launch/overlay conditions are met.
-- NOT_PROVEN — immediate visual prompt presentation on the SM-A146U. The Manager's overlay permission is user-controlled; permission declaration or a successful am start exit code does not prove the prompt was shown.
+- SOURCE_DOCUMENTED — unified policy, request RPC, foreground monitor service, overlay UI, root/proot CLI and bootstrap staging are implemented in the current working tree.
+- VERIFIED_BY_HOST_CI — original RC1 commit dfea8b5cd604f7f979bc517be4c29cd41916f197 passed; the foreground-monitor follow-up awaits its own commit-bound CI.
+- VERIFIED_ON_DEVICE — target SM-A146U / SDK 35 / ABI / kernel, Termux UID 10347, Manager package UID 10411, and current broker policy registration were read-only confirmed. The overlay permission is not granted (AppOps reports default mode).
+- THEORIZED — a user-started specialUse foreground service plus explicitly user-granted TYPE_APPLICATION_OVERLAY should avoid Android 15 background Activity launch restrictions. Samsung One UI display behavior still requires direct visual acceptance.
+- NOT_PROVEN — overlay presentation, Allow Once / Always / Deny, broker restart persistence, post-reboot ~/init and direct Kali chroot capabilities remain unaccepted.
 - UNAVAILABLE — transparent external IPv6 DNS interception on this kernel configuration. Do not mutate Android Private DNS as a partial workaround.
 
 ## 1. Immutable platform contracts
@@ -48,18 +48,23 @@ Atomic policy persistence uses a temporary sibling file, data fsync and rename. 
 
 A pre-existing boot-scoped sidecar is historical data only; it is not read as an authorization source by the unified implementation. Do not delete historical files automatically during this integration.
 
-## 3. Real-time GUI prompt
+## 3. Real-time GUI prompt and Android 15 background execution
 
-For a pending ungranted execution, the broker creates a pending request, schedules an asynchronous prompt-launch thread, then waits for an authenticated decision. The shell command is executed through ProcessBuilder argv, not shell interpolation.
+The broker does not force-start an Activity from its root daemon. Android 10+ background Activity launch restrictions (tightened in Android 14/15) make `am start` an unreliable approval transport, and a broker-originated Activity can be duplicated when the Manager is already monitoring requests. The broker now creates a pending request, writes an audit event, and waits for an authenticated decision. Missing UI, monitor failure, timeout, malformed decision or RPC failure remains default-deny.
 
-The launch command targets Android user 0 and the explicit Manager component with NEW_TASK and EXCLUDE_FROM_RECENTS flags. Only request_id is included as an Intent extra. The Activity queries request_list, matches the exact request ID, shows SO_PEERCRED UID/GID/PID and a command summary, and maps UID to package names through PackageManager. A stale request ID never selects a different pending request.
+The Manager provides an explicit operator-enabled monitor:
 
-The three decisions are:
-- Allow Once — exactly one pending execution.
-- Allow Always — an additional confirmation dialog, then permanent UID grant.
-- Deny — reject the pending execution; the caller receives the broker's denial result.
+- The user opens DISU Manager and selects **Enable real-time background approvals**.
+- If `SYSTEM_ALERT_WINDOW` is not enabled, the app opens Android's per-app **Display over other apps** Settings page. This permission is never silently granted or bypassed.
+- On return from Settings, the Activity starts `SuPromptMonitorService` while the app is foreground. The service declares Android 14+ `specialUse` foreground-service type, posts an ongoing notification, and polls authenticated `request_list` RPC at a bounded interval.
+- For a pending request, the service maps the verified SO_PEERCRED UID through PackageManager and displays a `TYPE_APPLICATION_OVERLAY` prompt. The overlay includes verified UID/GID/PID, package mapping, timestamp and broker-supplied command summary.
+- **Allow Once**, confirmed **Allow Always**, and **Deny** are sent through the broker's manager-UID-authorized request RPC. Allow Always writes `expires_at=0`; Deny returns EACCES. UI touch targets reject obscured touches.
+- The Manager's Stop button stops the foreground monitor. If overlay permission is revoked, the service cannot display prompts and requests time out denied.
+- `SuPromptActivity` is now non-exported. The broker no longer launches it; this removes an externally invocable Activity surface and avoids relying on BAL exemptions.
 
-The Manager declares QUERY_ALL_PACKAGES for UID-to-package visibility and suppresses Android Lint issue QueryAllPackagesPermission on that single permission with an in-manifest justification: a superuser prompt must map arbitrary requesting UIDs to installed packages, which a fixed <queries> list cannot do. This build is sideloaded, not Play-distributed. It also declares SYSTEM_ALERT_WINDOW; the user must grant overlay permission from Android Settings. The Activity uses a translucent dialog theme. This build does not include a full-screen-intent notification fallback. Android 15 background activity launch restrictions and Samsung One UI behavior must be verified on the actual device. If the Activity does not appear, the pending request still times out to default-deny; do not report prompt success from an am start exit code alone.
+The Manager declares QUERY_ALL_PACKAGES for arbitrary UID-to-package mapping and suppresses Android Lint issue QueryAllPackagesPermission on that single permission with an in-manifest justification. It also declares SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE and POST_NOTIFICATIONS. The user must explicitly grant overlay permission. Notification visibility is subject to Android notification settings; the foreground-service task remains visible to Android's system task manager.
+
+The foreground monitor implementation has a host static regression script (`scripts/test-manager-prompt-monitor.sh`) and is compiled/linted by the Android Gradle workflow. The monitor must be enabled once by the operator after installation and overlay permission grant. **No Activity-launch exit code, service start result, or static test proves that One UI visibly rendered the prompt.** Device acceptance requires observing the overlay while another app is foreground and completing all three decisions.
 
 ## 4. Unified NetHunter command
 
@@ -185,13 +190,15 @@ Manually initialize the external DirtyInit relay using the established operator 
 
 Expected: both runs preserve healthy broker state; the second run reports already-healthy/no-op for overlay, DNS and broker. Compare broker PID before/after the second run. A healthy broker must not be restarted. Confirm the Manager UID reported by broker status matches PackageManager output.
 
-### 7.3 Test the interactive prompt and policy
+### 7.3 Enable and test the interactive prompt and policy
+
+Open DISU Manager and select **Enable real-time background approvals**. If Android opens the per-app Display over other apps screen, explicitly enable permission for DISU Manager and return to the app. Confirm the ongoing notification **DISU approval monitor active** is present. Leave the Manager and bring another app to the foreground before testing.
 
 With no grant for the Termux UID, run:
 
     su -c id
 
-Check that the translucent DISU Manager prompt appears for this exact request and shows the peer UID/PID plus PackageManager mapping. Test Deny first; it must return a denial (EACCES) and must not execute id as UID 0. Run it again and choose Allow Once; it must execute once and must not add a persistent grant. Run it again, choose Allow Always, pass the second explicit confirmation, then inspect:
+The foreground monitor should display a DISU overlay above the foreground app for this exact request and show the broker-verified UID/PID plus PackageManager mapping. Test Deny first; it must return a denial (EACCES) and must not execute id as UID 0. Run it again and choose Allow Once; it must execute once and must not add a persistent grant. Run it again, choose Allow Always, pass the second explicit confirmation, then inspect:
 
     /data/local/tmp/disu/bin/disu-ctl --socket /data/local/tmp/disu/su.sock list
 
@@ -199,7 +206,7 @@ The output must show that UID with expires_at=0 / permanent=true. Open Manager's
 
 Test a broker restart only in a controlled maintenance window or with an isolated test broker. Do not kill the production broker as a routine acceptance step: the start helper deliberately refuses stale sockets and orphan processes, and the current production session must not be disrupted merely to obtain a test result. The unit test covers policy save/reload; device restart persistence remains unaccepted until that controlled procedure is run.
 
-If the prompt does not display, verify that the user has explicitly granted overlay permission in Android Settings, keep default-deny, collect broker logcat/audit evidence, and record UI visibility as NOT_PROVEN. Do not change Android Private DNS or enable global CLI access to work around a missing prompt.
+If the prompt does not display, verify that the foreground-service notification is active and that the user explicitly granted overlay permission in Android Settings. Keep default-deny, collect broker audit/logcat and service notification evidence, and record UI visibility as NOT_PROVEN. Do not change Android Private DNS or enable global CLI access to work around a missing prompt.
 
 ### 7.4 Test Kali root and PRoot modes
 

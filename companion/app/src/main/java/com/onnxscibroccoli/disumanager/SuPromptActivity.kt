@@ -19,6 +19,12 @@ class SuPromptActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The persistent overlay monitor is authoritative while active. The broker's
+        // legacy am-start remains a best-effort fallback, but must not duplicate UI.
+        if (SuPromptMonitorService.isRunning) {
+            finish()
+            return
+        }
         setFinishOnTouchOutside(false)
         val requestedId = intent?.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
         verifyAndShowPrompt(requestedId)

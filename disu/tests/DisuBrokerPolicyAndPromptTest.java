@@ -77,10 +77,6 @@ public final class DisuBrokerPolicyAndPromptTest {
         create.setAccessible(true);
         Method await = broker.getDeclaredMethod("awaitPendingDecision", pendingType);
         await.setAccessible(true);
-        Method buildPromptCmd = broker.getDeclaredMethod("buildManagerPromptCommand", pendingType);
-        buildPromptCmd.setAccessible(true);
-        Method triggerPrompt = broker.getDeclaredMethod("triggerManagerPrompt", pendingType, int.class);
-        triggerPrompt.setAccessible(true);
 
         Field mapField = broker.getDeclaredField("PENDING_REQUESTS");
         mapField.setAccessible(true);
@@ -90,25 +86,16 @@ public final class DisuBrokerPolicyAndPromptTest {
         Object pending = create.invoke(null, peer, request);
         if (pending == null) throw new AssertionError("pending request creation failed");
 
-        // Verify prompt command structure when DISU_PROMPT_CMD is not set
-        List<String> cmd = (List<String>) buildPromptCmd.invoke(null, pending);
-        {
-            if (!"/system/bin/am".equals(cmd.get(0)) || !cmd.contains("com.onnxscibroccoli.disumanager/.SuPromptActivity"))
-                throw new AssertionError("unexpected default prompt command: " + cmd);
-            if (!cmd.contains("com.onnxscibroccoli.disumanager.ACTION_SU_PROMPT"))
-                throw new AssertionError("missing ACTION_SU_PROMPT in prompt command: " + cmd);
-            if (!cmd.contains("--user") || !cmd.contains("0") ||
-                !cmd.contains("--activity-new-task") ||
-                !cmd.contains("--activity-exclude-from-recents"))
-                throw new AssertionError("prompt command missing Android user/task flags: " + cmd);
-            if (cmd.contains("uid") || cmd.contains("gid") || cmd.contains("pid") ||
-                cmd.contains("command"))
-                throw new AssertionError("prompt Intent must carry only request ID: " + cmd);
+        // The broker deliberately does not launch Activities from its root daemon.
+        // Android 15 background Activity launch is not a reliable prompt transport;
+        // the Manager's user-started foreground monitor owns the UI. Missing monitor
+        // still leaves this pending request to the broker's default-deny timeout.
+        for (Method method : broker.getDeclaredMethods()) {
+            if ("triggerManagerPrompt".equals(method.getName()) ||
+                "buildManagerPromptCommand".equals(method.getName())) {
+                throw new AssertionError("broker must not force background Activity launches");
+            }
         }
-
-        // Fail-closed: unregistered managerUid (0) must not trigger prompt
-        if (((Boolean) triggerPrompt.invoke(null, pending, 0)).booleanValue())
-            throw new AssertionError("triggerManagerPrompt must return false when managerUid <= 0");
 
         // Verify allow_always wakes waiter cleanly
         Field decisionField = pendingType.getDeclaredField("decision");

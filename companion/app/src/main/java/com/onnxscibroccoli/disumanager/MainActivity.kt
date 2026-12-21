@@ -132,10 +132,12 @@ class MainActivity : Activity() {
         requestsCard.addView(button("Toggle in-app queue prompts") {
             autoPromptEnabled = !autoPromptEnabled
             statusText.text = if (autoPromptEnabled)
-                "Foreground queue prompts enabled. The broker-launched prompt is independent."
-            else "Foreground queue prompts disabled. The broker-launched prompt remains available."
+                "Foreground queue prompts enabled while DISU Manager is visible."
+            else "Foreground queue prompts disabled. The background monitor is managed separately."
         })
-        requestsCard.addView(button("Enable background prompt visibility") {
+        requestsCard.addView(button("Enable real-time background approvals") {
+            getSharedPreferences("disu_monitor", MODE_PRIVATE).edit()
+                .putBoolean("requested", true).apply()
             if (android.os.Build.VERSION.SDK_INT >= 23 &&
                 !android.provider.Settings.canDrawOverlays(this)) {
                 startActivity(Intent(
@@ -143,8 +145,14 @@ class MainActivity : Activity() {
                     Uri.parse("package:$packageName")
                 ))
             } else {
-                Toast.makeText(this, "Overlay permission is already enabled.", Toast.LENGTH_SHORT).show()
+                startApprovalMonitor()
             }
+        })
+        requestsCard.addView(button("Stop background approval monitor") {
+            getSharedPreferences("disu_monitor", MODE_PRIVATE).edit()
+                .putBoolean("requested", false).apply()
+            stopService(Intent(this, SuPromptMonitorService::class.java))
+            Toast.makeText(this, "DISU background approval monitor stopped.", Toast.LENGTH_SHORT).show()
         })
         page.addView(requestsCard)
 
@@ -236,9 +244,31 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val monitorRequested = getSharedPreferences("disu_monitor", MODE_PRIVATE)
+            .getBoolean("requested", false)
+        if (monitorRequested && android.provider.Settings.canDrawOverlays(this)) {
+            startApprovalMonitor()
+        }
         promptPollingActive = true
         promptHandler.removeCallbacks(promptPoll)
         promptHandler.post(promptPoll)
+    }
+
+
+    private fun startApprovalMonitor() {
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            !android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Enable Display over other apps for DISU Manager first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val service = Intent(this, SuPromptMonitorService::class.java)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service)
+            else startService(service)
+            Toast.makeText(this, "DISU real-time approval monitor starting.", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not start approval monitor: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onPause() {

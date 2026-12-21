@@ -627,72 +627,6 @@ public final class DisuBroker {
         }
     }
 
-    /**
-     * Only the opaque request ID crosses the Intent boundary. UID/GID/PID/command
-     * are re-read from the broker by the Manager; caller-supplied labels are ignored.
-     */
-    private static List<String> buildManagerPromptCommand(PendingRequest pending) {
-        List<String> cmd = new ArrayList<String>();
-        cmd.add("/system/bin/am");
-        cmd.add("start");
-        cmd.add("--user");
-        cmd.add("0");
-        cmd.add("--activity-new-task");
-        cmd.add("--activity-exclude-from-recents");
-        cmd.add("-a");
-        cmd.add("com.onnxscibroccoli.disumanager.ACTION_SU_PROMPT");
-        cmd.add("-n");
-        cmd.add("com.onnxscibroccoli.disumanager/.SuPromptActivity");
-        cmd.add("--es");
-        cmd.add("request_id");
-        cmd.add(pending.id);
-        return cmd;
-    }
-
-    /** Launch UI work off the broker request thread; failures never authorize execution. */
-    private static boolean triggerManagerPrompt(final PendingRequest pending, int managerUid) {
-        if (pending == null || managerUid <= 0 ||
-            "1".equals(System.getenv("DISU_DISABLE_PROMPT_TRIGGER"))) return false;
-        Thread t = new Thread(new Runnable() {
-            @Override public void run() {
-                Process proc = null;
-                try {
-                    ProcessBuilder pb = new ProcessBuilder(buildManagerPromptCommand(pending));
-                    pb.redirectErrorStream(true);
-                    proc = pb.start();
-                    final InputStream stream = proc.getInputStream();
-                    Thread drain = new Thread(new Runnable() {
-                        @Override public void run() {
-                            try {
-                                byte[] buf = new byte[512];
-                                while (stream.read(buf) >= 0) { /* discard */ }
-                            } catch (IOException ignored) {}
-                        }
-                    }, "disu-prompt-output-" + pending.id);
-                    drain.setDaemon(true);
-                    drain.start();
-                    if (!proc.waitFor(5L, TimeUnit.SECONDS)) {
-                        proc.destroy();
-                        System.err.println("DISU_PROMPT_LAUNCH_TIMEOUT request=" + pending.id);
-                    } else if (proc.exitValue() != 0) {
-                        System.err.println("DISU_PROMPT_LAUNCH_FAILED request=" + pending.id +
-                            " exit=" + proc.exitValue());
-                    }
-                } catch (Throwable t) {
-                    System.err.println("DISU_PROMPT_LAUNCH_FAILED request=" + pending.id +
-                        " error=" + t.getClass().getSimpleName());
-                } finally {
-                    if (proc != null) {
-                        try { proc.destroy(); } catch (Throwable ignored) {}
-                    }
-                }
-            }
-        }, "disu-prompt-" + pending.id);
-        t.setDaemon(true);
-        t.start();
-        return true;
-    }
-
     private static String listPendingRequests() {
         synchronized (REQUEST_LOCK) {
             StringBuilder out = new StringBuilder();
@@ -1151,11 +1085,13 @@ public final class DisuBroker {
             PendingRequest pending = createPendingRequest(peer, request);
             if (pending != null) {
                 auditEvent(peer, "exec_pending", "id=" + pending.id + " command=" + pending.command, 0);
-                boolean promptScheduled = triggerManagerPrompt(pending, policy.managerUid);
-                if (promptScheduled) {
-                    auditEvent(peer, "exec_prompt_scheduled",
-                        "id=" + pending.id + " manager_uid=" + policy.managerUid, 0);
-                }
+                // Android 10+ background Activity launches are not a reliable prompt
+                // transport. The user-started Manager foreground monitor polls this
+                // authenticated queue and displays a SYSTEM_ALERT_WINDOW approval UI.
+                // If that monitor is absent or cannot display, the request times out
+                // and remains default-deny; the broker never tries to force an Activity.
+                auditEvent(peer, "exec_prompt_monitor_wait",
+                    "id=" + pending.id + " manager_uid=" + policy.managerUid, 0);
                 String decision = awaitPendingDecision(pending);
                 allowed = "allow_once".equals(decision) || "grant".equals(decision) ||
                     DisuApprovalPolicy.DECISION_ALLOW_ALWAYS.equals(decision);
