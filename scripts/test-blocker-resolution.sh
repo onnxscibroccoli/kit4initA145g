@@ -29,6 +29,11 @@ bash $NH status >/dev/null
 out="$(bash $NH start --mode user)"
 out=$(echo "$out")
 [[ "$out" == *'dry run only'* ]] && ok || fail "user start must be dry-run by default"
+set +e
+bash $NH start --mode user --execute >/dev/null 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 78 ] && ok || fail "user execution must fail closed until bind lifecycle exists"
 out=$(echo "$out")
 [[ "$out" == *'plan_bind=/sdcard:/sdcard'* ]] && ok || fail "allowlisted binds planned"
 if bash $NH start --mode user --bind /:/ >/dev/null 2>&1; then fail "bind of / must be rejected"; fi; ok
@@ -50,19 +55,19 @@ EOF
 chmod +x "$T/fake-ctl-ok"
 out="$(KIT_NH_DISU_CTL="$T/fake-ctl-ok" bash $NH start --mode disu-root --grant-id req-1)"
 out=$(echo "$out")
-[[ "$out" == *'plan_authorization=disu su shim'* ]] && ok || fail "disu-root plan"
-cat > "$T/fake-su-deny" <<'EOF'
+[[ "$out" == *'plan_authorization=DISU su shim'* ]] && ok || fail "disu-root plan"
+cat > "$T/fake-su-marker" <<EOF
 #!/bin/sh
-echo "su: authorization/spawn denied" >&2
-exit 126
+touch "$T/su-was-invoked"
+exit 0
 EOF
-chmod +x "$T/fake-su-deny"
+chmod +x "$T/fake-su-marker"
 set +e
-KIT_NH_DISU_CTL="$T/fake-ctl-ok" KIT_NH_SU="$T/fake-su-deny" bash $NH start --mode disu-root --grant-id req-1 --execute >/dev/null 2>&1
+KIT_NH_DISU_CTL="$T/fake-ctl-ok" KIT_NH_SU="$T/fake-su-marker" bash $NH start --mode disu-root --grant-id req-1 --execute >/dev/null 2>&1
 rc=$?
 set -e
-[ "$rc" -eq 126 ] && ok || fail "denied su must propagate failure, got $rc"
-[ ! -e "$T/rootfs-sh-ran" ] && ok || fail "denied launch executed rootfs content"
+[ "$rc" -eq 78 ] && ok || fail "disu-root execution must fail closed until bind lifecycle exists"
+[ ! -e "$T/su-was-invoked" ] && ok || fail "blocked execution invoked su"
 if bash $NH start --mode root >/dev/null 2>&1; then fail "unknown mode must be rejected"; fi; ok
 
 # --- stage-busybox ---

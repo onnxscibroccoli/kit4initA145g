@@ -30,6 +30,7 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var statusText: TextView
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
     private val promptedRequestIds = LinkedHashSet<String>()
     private var promptDialogVisible = false
     private var promptPollingActive = false
+    private val promptPollInFlight = AtomicBoolean(false)
     private var promptFollowUpPending = false
     private var autoPromptEnabled = true
     private val promptPoll = object : Runnable {
@@ -237,30 +239,42 @@ class MainActivity : Activity() {
     }
 
     private fun pollPendingRequestsForPrompt() {
-        if (!autoPromptEnabled || promptDialogVisible) return
+        if (!autoPromptEnabled || promptDialogVisible ||
+            !promptPollInFlight.compareAndSet(false, true)) return
         Thread {
-            val result = try { rpc(JSONObject().put("op", "request_list")) } catch (_: Exception) { null }
-            // Fail closed: an unavailable/unauthorized queue never opens or resolves a prompt.
-            if (result == null || !result.optBoolean("ok", false)) return@Thread
-            val body = result.optString("result", "")
-            if (body == "no pending requests") return@Thread
-            val pattern = Regex("^id=([a-z0-9-]+) uid=(\\d+) gid=(\\d+) pid=(\\d+) created_at=(\\d+) command=(.*)$")
-            val next = body.lineSequence().mapNotNull { line ->
-                val match = pattern.matchEntire(line) ?: return@mapNotNull null
-                UiPendingRequest(match.groupValues[1], match.groupValues[2].toInt(),
-                    match.groupValues[3].toInt(), match.groupValues[4].toInt(),
-                    match.groupValues[5].toLong(), match.groupValues[6])
-            }.firstOrNull { it.id !in promptedRequestIds } ?: return@Thread
-            runOnUiThread {
-                if (!promptPollingActive || promptDialogVisible || !autoPromptEnabled) return@runOnUiThread
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                promptedRequestIds.add(next.id)
-                if (promptedRequestIds.size > 256) promptedRequestIds.remove(promptedRequestIds.first())
-                showPendingRequestDecision(next)
+            var handedToUi = false
+            try {
+                val result = try { rpc(JSONObject().put("op", "request_list")) } catch (_: Exception) { null }
+                // Fail closed: an unavailable/unauthorized queue never opens or resolves a prompt.
+                if (result == null || !result.optBoolean("ok", false)) return@Thread
+                val body = result.optString("result", "")
+                if (body == "no pending requests") return@Thread
+                val pattern = Regex("^id=([a-z0-9-]+) uid=(\\d+) gid=(\\d+) pid=(\\d+) created_at=(\\d+) command=(.*)$")
+                val pending = body.lineSequence().mapNotNull { line ->
+                    val match = pattern.matchEntire(line) ?: return@mapNotNull null
+                    UiPendingRequest(match.groupValues[1], match.groupValues[2].toInt(),
+                        match.groupValues[3].toInt(), match.groupValues[4].toInt(),
+                        match.groupValues[5].toLong(), match.groupValues[6])
+                }.toList()
+                runOnUiThread {
+                    try {
+                        // Recheck lifecycle and request identity on the UI thread; the set is main-thread-only.
+                        if (!promptPollingActive || promptDialogVisible || !autoPromptEnabled ||
+                            isFinishing || isDestroyed) return@runOnUiThread
+                        val next = pending.firstOrNull { it.id !in promptedRequestIds } ?: return@runOnUiThread
+                        promptedRequestIds.add(next.id)
+                        if (promptedRequestIds.size > 256) promptedRequestIds.remove(promptedRequestIds.first())
+                        showPendingRequestDecision(next)
+                    } finally {
+                        promptPollInFlight.set(false)
+                    }
+                }
+                handedToUi = true
+            } finally {
+                if (!handedToUi) promptPollInFlight.set(false)
             }
         }.start()
     }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun roundedBackground(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
@@ -438,10 +452,11 @@ class MainActivity : Activity() {
             .setMessage(
                 "This UID will be allowed to run root commands without another prompt until the " +
                     "device reboots or you revoke it from the permission controls. " +
-                    "The broker records it in the audit log and binds it to the current boot."
+                    "The broker records it in the audit log and binds it to the current boot. " +
+                    "Confirm by accepting: I_ACCEPT_PERSISTENT_ROOT_RISK"
             )
-            .setPositiveButton("Confirm persistent grant") { _, _ ->
-                decidePendingRequest(request.id, "allow_always", 0L, "I_ACCEPT_PERSISTENT_GRANT")
+            .setPositiveButton("I accept persistent root risk") { _, _ ->
+                decidePendingRequest(request.id, "allow_always", 0L, "I_ACCEPT_PERSISTENT_ROOT_RISK")
             }
             .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
             .setOnDismissListener {

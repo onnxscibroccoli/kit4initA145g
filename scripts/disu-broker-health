@@ -22,7 +22,7 @@ if [ -S "$SOCK" ]; then echo "socket=present"; else echo "socket=absent"; fi
 if [ -f "$BASE/persistent-grants.json" ]; then
   echo "persistent_grants_sidecar=present (boot-scoped; entries from earlier boots are inactive)"
 else
-  echo "persistent_grants_sidecar=absent"
+  echo "persistent_grants_sidecar=not_visible_or_absent (requires root-readable broker inspection)"
 fi
 if command -v "$CTL" >/dev/null 2>&1; then
   if out="$("$CTL" status 2>&1)"; then echo "broker_status=$out"; else echo "broker_status=unavailable: $out"; fi

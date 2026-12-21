@@ -33,7 +33,7 @@ public final class DisuApprovalPolicyTest {
         check(!DisuApprovalPolicy.evaluate("grant", 59, null).valid(), "bounded grant below 60 rejected");
         check(!DisuApprovalPolicy.evaluate("grant", 31536001L, null).valid(), "bounded grant above max rejected");
         check(!DisuApprovalPolicy.evaluate("grant", -1, null).valid(), "bounded grant missing ttl rejected");
-        o = DisuApprovalPolicy.evaluate("allow_always", -1, "I_ACCEPT_PERSISTENT_GRANT");
+        o = DisuApprovalPolicy.evaluate("allow_always", -1, "I_ACCEPT_PERSISTENT_ROOT_RISK");
         check(o.kind == DisuApprovalPolicy.Kind.PERSISTENT_GRANT && o.createsGrant(), "persistent grant with confirmation");
         check(!DisuApprovalPolicy.evaluate("allow_always", -1, null).valid(), "persistent grant without confirmation rejected");
         check(!DisuApprovalPolicy.evaluate("allow_always", -1, "yes").valid(), "persistent grant wrong confirmation rejected");

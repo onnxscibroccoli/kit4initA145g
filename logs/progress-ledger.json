@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/dirtyinit-sud-shim",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T19:36:00Z",
+  "updated_at": "2026-12-21T01:10:00Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -314,13 +314,14 @@
     "built_on_branch_commits": [
       "ed29f90",
       "6edf760",
-      "64e69bc"
+      "64e69bc",
+      "dec09a8"
     ],
     "changes": [
-      "Manager foreground approval pop-up: polls authenticated request_list while resumed; Allow once, Allow always (bounded 15m/1h/24h or until reboot/revocation), Deny; no SYSTEM_ALERT_WINDOW.",
-      "Broker request_decide accepts allow_always only with confirm=I_ACCEPT_PERSISTENT_GRANT and a readable boot ID; persistent grants stored in root-private persistent-grants.json bound to boot ID; revoked by deny --uid; listed by list.",
-      "scripts/kit-nethunter: read-only status/check, dry-run start, disu-root requires grant id + broker status and launches only via DISU su shim; bind allowlist.",
-      "Planner/staging helpers: system-bind-plan, stage-busybox, module-activation-gate, disu-broker-health, dns-ipv6-capability."
+      "Manager foreground approval pop-up: polls authenticated request_list while resumed; atomic in-flight guard prevents overlapping polls; UI lifecycle and request identity are rechecked before display.",
+      "Persistent allow-always requires the exact confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK, displayed in the final Manager confirmation dialog; root-private grants remain bound to current boot and revocable.",
+      "kit-nethunter is preflight/dry-run only; execute fails closed with exit 78 until a tested scoped bind-mount, mount-namespace and cleanup transaction exists.",
+      "Read-only device check: default Kali rootfs/archive absent at configured paths; DISU socket visible but disu-ctl unavailable in Termux PATH; protected sidecar/policy not visible, so broker health and grants NOT VERIFIED."
     ],
     "safety": [
       "default-deny unchanged; 45 s pending timeout unchanged",
@@ -330,5 +331,33 @@
       "frozen infrastructure and mandatory hosts/DNS defaults unchanged"
     ],
     "device_verification": "NOT PERFORMED"
+  },
+  "agentic_blocker_followup": {
+    "timestamp": "2026-12-21T01:10:00Z",
+    "branch": "feat/agentic-blocker-resolution",
+    "starting_head": "dec09a8339db9af2a8431ff596b1984d92c001c1",
+    "changes": [
+      "Aligned persistent-grant confirmation token to I_ACCEPT_PERSISTENT_ROOT_RISK and displayed it in the Manager confirmation dialog.",
+      "Added an AtomicBoolean in-flight guard to Manager foreground request polling and UI-thread lifecycle/request rechecks.",
+      "Changed kit-nethunter execute to fail closed (exit 78) because scoped bind mounts and reverse-order cleanup were not implemented; stale stop markers are no longer silently removed.",
+      "Changed broker-health sidecar reporting to not_visible_or_absent when an unprivileged caller cannot inspect the protected DISU directory."
+    ],
+    "local_termux_tests": {
+      "shell_syntax": "PASS",
+      "blocker_resolution_shell": "38 checks after follow-up",
+      "filtering_defaults": "PASS",
+      "java_regressions": "PASS: approval policy (28), request queue, module archive, provider adapter; Android-only control harness not run"
+    },
+    "read_only_device_observations": {
+      "device": "SM-A146U / Android 15 / Termux user context",
+      "nethunter_rootfs_default": "NOT_PRESENT",
+      "nethunter_archive_default": "NOT_PRESENT",
+      "disu_socket": "VISIBLE",
+      "disu_ctl_in_termux_path": "NOT_FOUND",
+      "persistent_sidecar": "NOT_VISIBLE_OR_ABSENT",
+      "broker_policy_health": "NOT_VERIFIED"
+    },
+    "device_mutations": "NONE; no broker restart, grant mutation, mount, chroot, module install, rootfs extraction or ~/init modification",
+    "status": "HOST_TESTED / NOT DEVICE-ACCEPTED"
   }
 }

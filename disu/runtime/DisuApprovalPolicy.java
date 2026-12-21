@@ -26,7 +26,7 @@ final class DisuApprovalPolicy {
     static final String DECISION_GRANT = "grant";
     static final String DECISION_ALLOW_ALWAYS = "allow_always";
     static final String DECISION_DENY = "deny";
-    static final String PERSISTENT_CONFIRMATION = "I_ACCEPT_PERSISTENT_GRANT";
+    static final String PERSISTENT_CONFIRMATION = "I_ACCEPT_PERSISTENT_ROOT_RISK";
     static final long MIN_BOUNDED_TTL = 60L;
     static final long MAX_BOUNDED_TTL = 31536000L;
 
