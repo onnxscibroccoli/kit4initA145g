@@ -59,7 +59,7 @@ The three decisions are:
 - Allow Always — an additional confirmation dialog, then permanent UID grant.
 - Deny — reject the pending execution; the caller receives the broker's denial result.
 
-The Manager declares QUERY_ALL_PACKAGES for UID-to-package visibility and SYSTEM_ALERT_WINDOW; the user must grant overlay permission from Android Settings. The Activity uses a translucent dialog theme. This build does not include a full-screen-intent notification fallback. Android 15 background activity launch restrictions and Samsung One UI behavior must be verified on the actual device. If the Activity does not appear, the pending request still times out to default-deny; do not report prompt success from an am start exit code alone.
+The Manager declares QUERY_ALL_PACKAGES for UID-to-package visibility and suppresses Android Lint issue QueryAllPackagesPermission on that single permission with an in-manifest justification: a superuser prompt must map arbitrary requesting UIDs to installed packages, which a fixed <queries> list cannot do. This build is sideloaded, not Play-distributed. It also declares SYSTEM_ALERT_WINDOW; the user must grant overlay permission from Android Settings. The Activity uses a translucent dialog theme. This build does not include a full-screen-intent notification fallback. Android 15 background activity launch restrictions and Samsung One UI behavior must be verified on the actual device. If the Activity does not appear, the pending request still times out to default-deny; do not report prompt success from an am start exit code alone.
 
 ## 4. Unified NetHunter command
 

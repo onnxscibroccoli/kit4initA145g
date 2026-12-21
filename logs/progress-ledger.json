@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/disu-kali-production-rc1",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-21T04:40:48Z",
+  "updated_at": "2026-12-21T04:44:32Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -461,7 +461,7 @@
       "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)"
     },
     "ci": {
-      "status": "PENDING_NOT_RUN",
+      "status": "FIRST_RUN_FAILED_ANDROID_LINT_QUERY_ALL_PACKAGES; FIX_APPLIED_AND_RERUN_PENDING",
       "workflow": ".github/workflows/disu-native.yml",
       "expected_artifact": "disu-aarch64-manager-<commit>",
       "required_outputs": [
@@ -472,7 +472,10 @@
         "su",
         "disu-ctl",
         "disu-manager-debug.apk"
-      ]
+      ],
+      "first_run_id": 50729802516,
+      "first_run_failure": "Android Lint QueryAllPackagesPermission on Manager manifest. The permission is required for arbitrary UID-to-package identity display in a superuser prompt; added a narrowly scoped tools:ignore with manifest justification.",
+      "rerun_status": "PENDING_AFTER_LINT_FIX"
     },
     "device": {
       "status": "TARGET_IDENTITY_VERIFIED_RUNTIME_ACCEPTANCE_NOT_PROVEN",

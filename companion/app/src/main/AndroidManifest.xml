@@ -1,6 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- A superuser prompt must map an arbitrary SO_PEERCRED UID to its installed
+         package identity. A fixed <queries> list cannot cover arbitrary callers.
+         This sideloaded Manager is not Play-distributed; the broad visibility is a
+         core security UI requirement, not analytics or advertising. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application android:allowBackup="false" android:label="DISU Manager"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
