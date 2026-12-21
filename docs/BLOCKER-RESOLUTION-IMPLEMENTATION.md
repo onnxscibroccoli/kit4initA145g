@@ -109,3 +109,10 @@ Host regression: scripts/test-blocker-resolution.sh passes 38 checks; scripts/te
 The main init bootstrap now checks DISU immediately after verifying the manually initialized DirtyInit relay and before any OverlayFS/DNS changes. The health helper requires a visible socket, a successful disu-ctl status, the expected Termux admin UID, and allow_all_cli=false. It is strictly read-only and fails closed. It does not start, stop, restart, unlink or kill a broker.
 
 Broker auto-start is still not enabled. A DirtyInit dexec -d toolbox /system/bin/sh -c 'exit 0' probe did not return during this session, and the current device has two broker app_process processes: PID 8854 (--admin-uid 0) and PID 30330 (--admin-uid 10347), while the PID file still contains 8854. The active socket reports admin UID 10347. Neither process nor the PID file was modified. This mismatch must be reconciled before automatic start/recovery is enabled; the health gate avoids disturbing the currently healthy socket.
+
+
+## Broker start reconciliation — 2026-12-21
+
+The init bootstrap now calls scripts/disu-broker-start after the manual DirtyInit relay check. The helper is idempotent: it leaves a healthy broker untouched; only when the socket is absent, no broker process is found, and any PID-file PID is confirmed dead does it validate the pinned broker JAR/JNI hashes, stage the daemon launcher, and call DirtyInit DEXEC in toolbox domain. The launcher omits --foreground so DisuBroker.main performs setsid daemonization. The helper then polls the same default-deny health check. It never unlinks a socket, kills a process, clears a PID file, or changes grants.
+
+The device currently has a healthy broker, so only the no-op path was exercised. The DEXEC toolbox shell probe returned 0. The current PID-file mismatch (PID 8854, while the active socket broker is PID 30330) remains; the helper refuses to start while any broker process is alive without a healthy endpoint. A real post-reboot start and recovery acceptance is still pending.

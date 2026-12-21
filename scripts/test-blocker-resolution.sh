@@ -139,4 +139,5 @@ out=$(PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/dis
 if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=9999 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "wrong broker admin UID must fail"; fi; ok
 if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/disu-base" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="admin_uid=10347 manager_uid=10411 allow_all_cli=true grants=3" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "allow_all_cli=true must fail"; fi; ok
 if PATH="$T/fake-bin:$PATH" DISU_CTL="$T/fake-bin/disu-ctl" DISU_BASE="$T/no-socket" DISU_EXPECTED_ADMIN_UID=10347 FAKE_STATUS="$GOOD_STATUS" bash scripts/disu-broker-health >/dev/null 2>&1; then fail "missing broker socket must fail"; fi; ok
+bash scripts/test-disu-broker-start.sh
 echo "BLOCKER_RESOLUTION_SHELL_TEST_PASS checks=$pass"

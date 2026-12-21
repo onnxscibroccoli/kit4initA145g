@@ -344,7 +344,10 @@
       "Read-only broker status/list verified three active grants including Termux UID 10347; su -c id returned UID 0. No grant mutation was performed.",
       "True-root Kali execution remains blocked: direct chroot was killed, PRoot under DISU root returned 137, and direct PRoot under Termux returned Function not implemented.",
       "Integrated a read-only DISU health gate into init immediately after manual relay verification; it requires matching admin UID and allow_all_cli=false, and fails before overlay/DNS changes if unhealthy.",
-      "Automatic broker startup remains disabled: two app_process brokers were observed (PID 8854 admin_uid=0; PID 30330 admin_uid=10347) while the PID file contains 8854; a DirtyInit DEXEC probe did not return. No broker or PID file was changed."
+      "Automatic broker startup remains disabled: two app_process brokers were observed (PID 8854 admin_uid=0; PID 30330 admin_uid=10347) while the PID file contains 8854; a DirtyInit DEXEC probe did not return. No broker or PID file was changed.",
+      "Added scripts/launch-disu-broker-daemon.sh and scripts/disu-broker-start; init now invokes the idempotent reconcile helper after manual relay verification.",
+      "The helper no-ops on a healthy broker; otherwise it requires no socket/no live broker, verifies stale PID death and pinned JAR/JNI hashes, stages a daemon launcher, runs DEXEC in toolbox domain, and polls default-deny health.",
+      "Added fake-relay tests for healthy no-op, missing-broker start, stale socket, orphan process, and live PID fail-closed paths. The device exercised only the healthy no-op path; post-reboot start remains unaccepted."
     ],
     "local_termux_tests": {
       "shell_syntax": "PASS",
@@ -388,9 +391,9 @@
         }
       ],
       "broker_pidfile": "8854 (does not match active socket broker admin_uid=10347; no mutation performed)",
-      "init_health_gate": "SOURCE_UPDATED; current healthy no-op path; auto-start not implemented"
+      "init_health_gate": "BROKER RECONCILE HELPER WIRED INTO init; current healthy no-op path verified; actual start not run to avoid disrupting live broker"
     },
     "device_mutations": "No broker/grant/mount/chroot/module/rootfs/~/init state changed; temporary diagnostic files were removed.",
-    "status": "PARTIAL DEVICE PROBES / READ-ONLY INIT GATE / AUTO-START NOT VERIFIED"
+    "status": "SOURCE-IMPLEMENTED / HOST-TESTED / DEVICE NO-OP VERIFIED / POST-REBOOT START NOT ACCEPTED"
   }
 }

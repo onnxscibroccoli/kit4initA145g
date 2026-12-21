@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -Ee -o pipefail
+SCRIPT_DIR="$(dirname "$0")"
+fail() { echo "DISU_BROKER_START_FAIL: $*" >&2; exit 1; }
+
+DIRTYINIT="$DISU_DIRTYINIT"
+[ -n "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
+ADMIN_UID="$DISU_ADMIN_UID"
+[ -n "$ADMIN_UID" ] || ADMIN_UID="$(id -u)"
+BASE="$DISU_BASE"
+[ -n "$BASE" ] || BASE=/data/local/tmp/disu
+CTL="$DISU_CTL"
+[ -n "$CTL" ] || CTL=disu-ctl
+JAR="$DISU_BROKER_JAR"
+[ -n "$JAR" ] || JAR="$BASE/disu-broker-pty.jar"
+LIB="$DISU_PTY_LIBRARY"
+[ -n "$LIB" ] || LIB="$BASE/lib/libdisu_pty.so"
+SOCKET="$DISU_SOCKET"
+[ -n "$SOCKET" ] || SOCKET="$BASE/su.sock"
+PIDFILE="$DISU_PIDFILE"
+[ -n "$PIDFILE" ] || PIDFILE="$BASE/dirtyinit-sud.pid"
+LAUNCHER_SOURCE="$DISU_LAUNCHER_SOURCE"
+[ -n "$LAUNCHER_SOURCE" ] || LAUNCHER_SOURCE="$SCRIPT_DIR/launch-disu-broker-daemon.sh"
+LAUNCHER_DEST="$DISU_LAUNCHER_DEST"
+[ -n "$LAUNCHER_DEST" ] || LAUNCHER_DEST="$BASE/launch-broker-agentic.sh"
+EXPECTED_JAR="$DISU_BROKER_JAR_SHA256"
+[ -n "$EXPECTED_JAR" ] || EXPECTED_JAR=c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1
+EXPECTED_LIB="$DISU_PTY_LIB_SHA256"
+[ -n "$EXPECTED_LIB" ] || EXPECTED_LIB=f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869
+HEALTH="$SCRIPT_DIR/disu-broker-health"
+
+[ -x "$DIRTYINIT" ] || fail "DirtyInit relay client missing: $DIRTYINIT"
+[ -f "$LAUNCHER_SOURCE" ] || fail "broker daemon launcher source missing"
+command -v "$CTL" >/dev/null 2>&1 || fail "disu-ctl missing; cannot verify broker after start"
+[ -f "$HEALTH" ] || fail "broker health helper missing"
+
+# Healthy broker: no process, PID file, socket or grant is touched.
+set +e
+DISU_EXPECTED_ADMIN_UID="$ADMIN_UID" DISU_CTL="$CTL" DISU_BASE="$BASE" bash "$HEALTH" >/dev/null 2>&1
+health_rc=$?
+set -e
+if [ "$health_rc" -eq 0 ]; then
+  echo "DISU_BROKER_ALREADY_HEALTHY admin_uid=$ADMIN_UID"
+  exit 0
+fi
+[ "$health_rc" -eq 69 ] || fail "broker policy/admin identity rejected by health check (exit $health_rc)"
+
+# Only a genuinely absent endpoint and no live broker process permit startup.
+identity="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay identity check failed"
+printf '%s\n' "$identity" | grep -Fq 'uid=0(root)' || fail "DirtyInit relay is not UID 0"
+printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit relay is not in init context"
+if "$DIRTYINIT" ls -l "$SOCKET" >/dev/null 2>&1; then
+  fail "socket path exists but broker health failed; refusing to unlink or replace it"
+fi
+if "$DIRTYINIT" pgrep org.onnxscibroccoli.disu.DisuBroker >/dev/null 2>&1; then
+  fail "a DISU broker process exists without a healthy socket; refusing duplicate start"
+fi
+if "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1; then
+  pid="$("$DIRTYINIT" cat "$PIDFILE" 2>/dev/null | tr -d '[:space:]')"
+  case "$pid" in ''|*[!0-9]*) fail "invalid stale PID file; refusing automatic cleanup" ;; esac
+  if "$DIRTYINIT" status "$pid" >/dev/null 2>&1; then
+    fail "PID file process $pid is still alive but broker health is unavailable"
+  fi
+fi
+
+jar_hash="$("$DIRTYINIT" sha256sum "$JAR" 2>/dev/null | awk '{print $1}')"
+[ "$jar_hash" = "$EXPECTED_JAR" ] || fail "broker JAR hash mismatch or unreadable"
+lib_hash="$("$DIRTYINIT" sha256sum "$LIB" 2>/dev/null | awk '{print $1}')"
+[ "$lib_hash" = "$EXPECTED_LIB" ] || fail "PTY JNI library hash mismatch or unreadable"
+
+source_hash="$(sha256sum "$LAUNCHER_SOURCE" | awk '{print $1}')"
+staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}' || true)"
+if [ "$staged_hash" != "$source_hash" ]; then
+  "$DIRTYINIT" cp "$LAUNCHER_SOURCE" "$LAUNCHER_DEST" || fail "could not stage broker daemon launcher"
+  "$DIRTYINIT" chmod 0755 "$LAUNCHER_DEST" || fail "could not set launcher mode"
+  staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}')"
+  [ "$staged_hash" = "$source_hash" ] || fail "staged launcher hash mismatch"
+fi
+
+# The launcher omits --foreground; DisuBroker.main starts a detached setsid child.
+set +e
+"$DIRTYINIT" dexec -d toolbox /system/bin/sh "$LAUNCHER_DEST" "$ADMIN_UID"
+dexec_rc=$?
+set -e
+
+for _ in $(seq 1 40); do
+  if DISU_EXPECTED_ADMIN_UID="$ADMIN_UID" DISU_CTL="$CTL" DISU_BASE="$BASE" bash "$HEALTH" >/dev/null 2>&1; then
+    echo "DISU_BROKER_STARTED admin_uid=$ADMIN_UID dexec_rc=$dexec_rc"
+    exit 0
+  fi
+  sleep 0.25
+done
+fail "broker did not become healthy after DEXEC start (rc=$dexec_rc)"

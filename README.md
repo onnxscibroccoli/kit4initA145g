@@ -384,3 +384,6 @@ Read-only Termux check on 2026-12-21: the historical ~/kali-arm64 path and full 
 
 
 The init bootstrap now runs a read-only DISU health gate immediately after the manual DirtyInit relay check. It requires the broker admin UID to match the Termux UID and requires allow_all_cli=false; an unhealthy broker stops bootstrap before overlay or DNS changes. This is a health gate, not automatic broker startup. Auto-start remains open because the device currently has a PID-file/process mismatch (PID file 8854, active socket broker PID 30330) and the DirtyInit DEXEC launch probe did not return. No broker process was killed or restarted.
+
+
+The DISU broker reconcile helper is now wired into init after manual relay verification. It is idempotent: a healthy broker is left untouched; a missing broker is started only after checking the init relay, socket absence, no live broker process, stale PID state, pinned JAR/JNI hashes, and the staged daemon launcher. It launches app_process without --foreground so DisuBroker performs its own setsid daemonization, then polls the default-deny health check. The current device exercised the healthy no-op path only; post-reboot start remains unaccepted.
