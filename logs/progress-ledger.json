@@ -3,7 +3,7 @@
   "repository": "onnxscibroccoli/kit4initA145g",
   "branch": "feat/disu-kali-production-rc1",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-21T04:40:23Z",
+  "updated_at": "2026-12-21T04:40:48Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -432,7 +432,7 @@
     "integrated_branch": "feat/kali-root-gui-prompt-spec-resolution",
     "integrated_tip": "f25bd57ccc4695f82c6fd239778e8f37b5d605b6",
     "shared_ancestor": "ca689c36fd732af6ace6e81bee8967b617b36cce",
-    "commit": "PENDING_LOCAL_COMMIT",
+    "commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
     "architecture": {
       "protocol": "DISU v1 unchanged: 12-byte header, magic 0x44495355, max payload 65536, opcodes 0x01-0x0C",
       "persistent_grants": "Single root-owned policy.json; expires_at=0 permanent until revoked; boot-scoped sidecar not authoritative",
@@ -503,6 +503,10 @@
       "NOT_PROVEN": "Prompt display, restart, root capability and mount/DNS runtime",
       "UNAVAILABLE": "Transparent external IPv6 DNS interception"
     },
-    "execution_safety": "No root commands, ~/init invocation, broker restart, overlay mutation, mount operation, or production artifact replacement was performed during this integration session."
+    "execution_safety": "No root commands, ~/init invocation, broker restart, overlay mutation, mount operation, or production artifact replacement was performed during this integration session.",
+    "merge_commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
+    "source_branch_tips_unchanged": true,
+    "target_branch": "feat/dirtyinit-sud-shim",
+    "target_base_at_integration": "ca689c36fd732af6ace6e81bee8967b617b36cce"
   }
 }
