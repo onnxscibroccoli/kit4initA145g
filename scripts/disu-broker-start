@@ -52,7 +52,8 @@ printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit re
 if "$DIRTYINIT" ls -l "$SOCKET" >/dev/null 2>&1; then
   fail "socket path exists but broker health failed; refusing to unlink or replace it"
 fi
-if "$DIRTYINIT" pgrep org.onnxscibroccoli.disu.DisuBroker >/dev/null 2>&1; then
+process_list="$("$DIRTYINIT" ps -eAT 2>/dev/null)" || fail "could not inspect process list through DirtyInit"
+if printf '%s\n' "$process_list" | grep -Fq 'org.onnxscibroccoli.disu.DisuBroker'; then
   fail "a DISU broker process exists without a healthy socket; refusing duplicate start"
 fi
 if "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1; then

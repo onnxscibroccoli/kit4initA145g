@@ -30,9 +30,9 @@ case "$cmd" in
     path="$2"
     [ -e "$path" ] && exit 0 || exit 1
     ;;
-  pgrep)
-    if [ "$FAKE_PROCESS" = 1 ]; then echo 123; exit 0; fi
-    exit 1
+  ps)
+    if [ "$FAKE_PROCESS" = 1 ]; then echo "123 app_process org.onnxscibroccoli.disu.DisuBroker"; else echo "no broker process"; fi
+    exit 0
     ;;
   cat) echo "$FAKE_PID"; exit 0 ;;
   status)
