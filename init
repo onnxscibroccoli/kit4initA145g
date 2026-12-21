@@ -1,8 +1,23 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DIRTYINIT="$HOME/dirtyinit"
-DNS_START="${BROCCOLI_DNS_START:-$HOME/broccoli-dns/start.sh}"
+resolve_dns_start() {
+  if [ -n "${BROCCOLI_DNS_START:-}" ]; then
+    printf '%s\n' "$BROCCOLI_DNS_START"
+  elif [ -x "$SCRIPT_DIR/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$SCRIPT_DIR/scripts/start-broccoli-dns.sh"
+  elif [ -x "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh"
+  else
+    printf '%s\n' "$HOME/broccoli-dns/start.sh"
+  fi
+}
+DNS_START="$(resolve_dns_start)"
+DISU_SOCKET="${DISU_SOCKET:-/data/local/tmp/disu/su.sock}"
+DISU_STAGE_DIR="${DISU_STAGE_DIR:-$HOME/.local/share/disu/staged}"
+DISU_CTL_BIN="${DISU_CTL_BIN:-/data/local/tmp/disu/bin/disu-ctl}"
 HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
 HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
 OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
@@ -153,6 +168,32 @@ if "0.0.0.0" not in blocked6:
 print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
 PY
 status_class already-healthy "DNS functional queries passed"
+
+# Idempotent DISU broker reconciliation: never kill or restart a healthy broker,
+# never weaken default-deny, and verify staged SHA256SUMS before launch.
+reconcile_disu_broker() {
+  if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] && "$DISU_CTL_BIN" --socket "$DISU_SOCKET" status >/dev/null 2>&1; then
+    status_class already-healthy "DISU broker already healthy at $DISU_SOCKET"
+    return 0
+  fi
+  if [ ! -f "$DISU_STAGE_DIR/SHA256SUMS" ] || [ ! -f "$DISU_STAGE_DIR/disu-broker-pty.jar" ]; then
+    status_class skipped "DISU broker auto-start skipped: staged artifacts/manifest not present in $DISU_STAGE_DIR"
+    return 0
+  fi
+  (cd "$DISU_STAGE_DIR" && sha256sum -c SHA256SUMS >/dev/null) || fail "DISU staged artifact SHA-256 verification failed"
+  "$DIRTYINIT" sh -c "CLASSPATH='$DISU_STAGE_DIR/disu-broker-pty.jar' DISU_BASE=/data/local/tmp/disu nohup /system/bin/app_process /data/local/tmp/disu org.onnxscibroccoli.disu.DisuBroker >/data/local/tmp/disu/daemon.log 2>&1 &" || fail "DISU broker launch failed"
+  local attempt=0
+  while [ "$attempt" -lt 20 ]; do
+    if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] && "$DISU_CTL_BIN" --socket "$DISU_SOCKET" status >/dev/null 2>&1; then
+      status_class initialized "DISU broker started and verified at $DISU_SOCKET"
+      return 0
+    fi
+    sleep 0.25
+    attempt=$((attempt + 1))
+  done
+  fail "DISU broker did not become healthy at $DISU_SOCKET within timeout"
+}
+reconcile_disu_broker
 
 # Create a fresh, single last-known-good SD image only after a frozen copy
 # passes hash verification and offline e2fsck. Never fsck the mounted source.

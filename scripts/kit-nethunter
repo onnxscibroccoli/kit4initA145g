@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# kit-nethunter — Kali NetHunter chroot launcher for kit4initA145g
+# Supports DISU-authorized full-root mode (real UID 0 / GID 0, virtual FS + Android binds)
+# and unprivileged Termux/proot user mode. Reversible mounts; never modifies host /dev/.overlay
+# or /system/etc/hosts.
+
+DEFAULT_ROOTFS="${KIT_NH_ROOTFS:-$HOME/kali-arm64}"
+DISU_SU="${KIT_NH_DISU_SU:-/data/local/tmp/disu/bin/su}"
+DISU_CTL="${KIT_NH_DISU_CTL:-/data/local/tmp/disu/bin/disu-ctl}"
+DISU_SOCKET="${DISU_SOCKET:-/data/local/tmp/disu/su.sock}"
+DIRTYINIT_BIN="${KIT_NH_DIRTYINIT:-$HOME/dirtyinit}"
+DNS_SERVER="${KIT_NH_DNS_SERVER:-127.0.0.1}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  kit-nethunter status [--rootfs PATH]
+  kit-nethunter check  [--rootfs PATH]
+  kit-nethunter mounts [--rootfs PATH]
+  kit-nethunter start  --mode root|user [--rootfs PATH] [--android-root|--no-android-root] [--bind SRC:DST]... [--dry-run] [-- COMMAND...]
+  kit-nethunter stop   [--rootfs PATH] [--dry-run]
+
+Environment overrides:
+  KIT_NH_ROOTFS      Default Kali rootfs directory (default: $HOME/kali-arm64)
+  KIT_NH_DISU_SU     Path to DISU su shim (default: /data/local/tmp/disu/bin/su)
+  KIT_NH_DISU_CTL    Path to disu-ctl binary (default: /data/local/tmp/disu/bin/disu-ctl)
+  DISU_SOCKET        Path to DISU broker socket (default: /data/local/tmp/disu/su.sock)
+  KIT_NH_DNS_SERVER  Resolver written to chroot /etc/resolv.conf (default: 127.0.0.1)
+EOF
+}
+
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+validate_rootfs_path() {
+  local p="$1"
+  [ -n "$p" ] || die "rootfs path cannot be empty"
+  case "$p" in
+    /|/system|/vendor|/data|/dev|/proc|/sys)
+      die "refusing unsafe rootfs path: $p"
+      ;;
+  esac
+}
+
+list_active_mounts() {
+  local rootfs="$1"
+  if [ -r /proc/mounts ]; then
+    awk -v prefix="$rootfs/" 'index($2, prefix) == 1 { print $2 }' /proc/mounts | sort -r || true
+  fi
+}
+
+cmd_status() {
+  local rootfs="$1"
+  validate_rootfs_path "$rootfs"
+  printf 'KIT_NETHUNTER_STATUS\n'
+  printf 'rootfs=%s exists=%s\n' "$rootfs" "$([ -d "$rootfs" ] && echo yes || echo no)"
+  printf 'rootfs_bin_sh=%s\n' "$([ -x "$rootfs/bin/sh" ] && echo yes || echo no)"
+  printf 'disu_su=%s executable=%s\n' "$DISU_SU" "$([ -x "$DISU_SU" ] && echo yes || echo no)"
+  printf 'disu_socket=%s present=%s\n' "$DISU_SOCKET" "$([ -S "$DISU_SOCKET" ] && echo yes || echo no)"
+  printf 'dirtyinit=%s executable=%s\n' "$DIRTYINIT_BIN" "$([ -x "$DIRTYINIT_BIN" ] && echo yes || echo no)"
+  local active
+  active="$(list_active_mounts "$rootfs")"
+  if [ -n "$active" ]; then
+    printf 'active_mounts:\n%s\n' "$active"
+  else
+    printf 'active_mounts=none\n'
+  fi
+}
+
+cmd_check() {
+  local rootfs="$1"
+  validate_rootfs_path "$rootfs"
+  [ -d "$rootfs" ] || die "Kali rootfs directory not found: $rootfs"
+  [ -d "$rootfs/etc" ] || die "Kali rootfs missing /etc: $rootfs/etc"
+  if [ ! -x "$rootfs/bin/bash" ] && [ ! -x "$rootfs/bin/sh" ]; then
+    die "Kali rootfs missing executable shell (/bin/bash or /bin/sh) under $rootfs"
+  fi
+  if [ -f "$rootfs.sha256" ]; then
+    printf 'CHECK: manifest present at %s.sha256\n' "$rootfs"
+  fi
+  printf 'KIT_NETHUNTER_CHECK_PASS rootfs=%s\n' "$rootfs"
+}
+
+cmd_mounts() {
+  local rootfs="$1"
+  validate_rootfs_path "$rootfs"
+  local active
+  active="$(list_active_mounts "$rootfs")"
+  if [ -n "$active" ]; then
+    printf '%s\n' "$active"
+  else
+    printf 'no active mounts under %s\n' "$rootfs"
+  fi
+}
+
+build_root_mount_script() {
+  local rootfs="$1"
+  local android_root="$2"
+  shift 2
+  local extra_binds=("$@")
+
+  cat <<EOF
+set -eu
+ROOTFS='$rootfs'
+mkdir -p "\$ROOTFS/proc" "\$ROOTFS/sys" "\$ROOTFS/dev" "\$ROOTFS/dev/pts" "\$ROOTFS/dev/shm" "\$ROOTFS/sdcard" "\$ROOTFS/android"
+mountpoint -q "\$ROOTFS/proc" || mount -t proc proc "\$ROOTFS/proc"
+mountpoint -q "\$ROOTFS/sys" || mount -t sysfs sysfs "\$ROOTFS/sys"
+mountpoint -q "\$ROOTFS/dev" || mount --bind /dev "\$ROOTFS/dev"
+mountpoint -q "\$ROOTFS/dev/pts" || mount -t devpts devpts "\$ROOTFS/dev/pts"
+mountpoint -q "\$ROOTFS/dev/shm" || mount -t tmpfs -o mode=1777 tmpfs "\$ROOTFS/dev/shm"
+if [ -d /sdcard ]; then
+  mountpoint -q "\$ROOTFS/sdcard" || mount --bind /sdcard "\$ROOTFS/sdcard"
+fi
+EOF
+  if [ "$android_root" -eq 1 ]; then
+    cat <<'EOF'
+mountpoint -q "$ROOTFS/android" || mount --rbind / "$ROOTFS/android"
+EOF
+  else
+    cat <<'EOF'
+for d in data system vendor; do
+  if [ -d "/$d" ]; then
+    mkdir -p "$ROOTFS/android/$d"
+    mountpoint -q "$ROOTFS/android/$d" || mount --bind "/$d" "$ROOTFS/android/$d"
+  fi
+done
+EOF
+  fi
+  local spec
+  for spec in "${extra_binds[@]}"; do
+    [ -n "$spec" ] || continue
+    local src="${spec%%:*}"
+    local dst="${spec#*:}"
+    [ -n "$src" ] && [ -n "$dst" ] || die "invalid --bind spec (expected SRC:DST): $spec"
+    cat <<EOF
+mkdir -p "\$ROOTFS$dst"
+mountpoint -q "\$ROOTFS$dst" || mount --bind '$src' "\$ROOTFS$dst"
+EOF
+  done
+  cat <<EOF
+printf 'nameserver %s\n' '$DNS_SERVER' > "\$ROOTFS/etc/resolv.conf"
+EOF
+}
+
+cmd_start() {
+  local mode=""
+  local rootfs="$DEFAULT_ROOTFS"
+  local android_root=1
+  local dry_run=0
+  local extra_binds=()
+  local run_cmd=()
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mode)
+        [ "$#" -ge 2 ] || die "--mode requires root or user"
+        mode="$2"; shift 2 ;;
+      --rootfs)
+        [ "$#" -ge 2 ] || die "--rootfs requires a path"
+        rootfs="$2"; shift 2 ;;
+      --android-root)
+        android_root=1; shift ;;
+      --no-android-root)
+        android_root=0; shift ;;
+      --bind)
+        [ "$#" -ge 2 ] || die "--bind requires SRC:DST"
+        extra_binds+=("$2"); shift 2 ;;
+      --dry-run)
+        dry_run=1; shift ;;
+      --)
+        shift
+        run_cmd=("$@")
+        break ;;
+      -h|--help)
+        usage; exit 0 ;;
+      *)
+        die "unknown start option: $1" ;;
+    esac
+  done
+
+  [ -n "$mode" ] || die "start requires --mode root or --mode user"
+  validate_rootfs_path "$rootfs"
+  cmd_check "$rootfs" >/dev/null
+
+  local inner_shell="/bin/bash"
+  [ -x "$rootfs/bin/bash" ] || inner_shell="/bin/sh"
+
+  if [ "$mode" = "user" ]; then
+    local proot_cmd=(proot --link2symlink -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /usr/bin/env -i HOME=/root TERM="${TERM:-xterm-256color}" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$inner_shell" -l)
+    if [ "${#run_cmd[@]}" -gt 0 ]; then
+      proot_cmd=(proot --link2symlink -0 -r "$rootfs" -b /dev -b /proc -b /sys -w /root /usr/bin/env -i HOME=/root TERM="${TERM:-xterm-256color}" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "${run_cmd[@]}")
+    fi
+    if [ "$dry_run" -eq 1 ]; then
+      printf 'DRY_RUN mode=user rootfs=%s\n' "$rootfs"
+      printf 'CMD: %s\n' "${proot_cmd[*]}"
+      return 0
+    fi
+    command -v proot >/dev/null 2>&1 || die "proot not installed; install proot in Termux or use --mode root"
+    exec "${proot_cmd[@]}"
+  elif [ "$mode" = "root" ]; then
+    local mount_script
+    mount_script="$(build_root_mount_script "$rootfs" "$android_root" "${extra_binds[@]}")"
+    local chroot_exec="chroot '$rootfs' /usr/bin/env -i HOME=/root USER=root LOGNAME=root TERM=${TERM:-xterm-256color} PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    if [ "${#run_cmd[@]}" -gt 0 ]; then
+      local quoted=""
+      local arg
+      for arg in "${run_cmd[@]}"; do
+        quoted+=" $(printf '%q' "$arg")"
+      done
+      chroot_exec+="$quoted"
+    else
+      chroot_exec+=" $inner_shell -l"
+    fi
+    local full_script
+    full_script="$(printf '%s\nexec %s\n' "$mount_script" "$chroot_exec")"
+
+    if [ "$dry_run" -eq 1 ]; then
+      printf 'DRY_RUN mode=root uid=0 gid=0 android_root=%d rootfs=%s\n' "$android_root" "$rootfs"
+      printf 'DISU_EXEC: %s -u 0 -g 0 -c <chroot-setup-and-exec>\n' "$DISU_SU"
+      printf '%s\n' "$full_script"
+      return 0
+    fi
+
+    [ -x "$DISU_SU" ] || die "DISU su shim not executable: $DISU_SU"
+    [ -S "$DISU_SOCKET" ] || die "DISU broker socket missing: $DISU_SOCKET (run ~/init after DirtyInit activation)"
+    exec "$DISU_SU" -u 0 -g 0 -c "$full_script"
+  else
+    die "unsupported --mode: $mode (expected root or user)"
+  fi
+}
+
+cmd_stop() {
+  local rootfs="$DEFAULT_ROOTFS"
+  local dry_run=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --rootfs)
+        [ "$#" -ge 2 ] || die "--rootfs requires a path"
+        rootfs="$2"; shift 2 ;;
+      --dry-run)
+        dry_run=1; shift ;;
+      -h|--help)
+        usage; exit 0 ;;
+      *)
+        die "unknown stop option: $1" ;;
+    esac
+  done
+  validate_rootfs_path "$rootfs"
+  local unmount_script
+  unmount_script="$(cat <<EOF
+set -eu
+ROOTFS='$rootfs'
+for m in "\$ROOTFS/dev/pts" "\$ROOTFS/dev/shm" "\$ROOTFS/dev" "\$ROOTFS/proc" "\$ROOTFS/sys" "\$ROOTFS/sdcard" "\$ROOTFS/android/vendor" "\$ROOTFS/android/system" "\$ROOTFS/android/data" "\$ROOTFS/android"; do
+  if mountpoint -q "\$m" 2>/dev/null; then
+    umount -l "\$m" || umount "\$m"
+  fi
+done
+EOF
+)"
+  if [ "$dry_run" -eq 1 ]; then
+    printf 'DRY_RUN action=stop rootfs=%s\n' "$rootfs"
+    printf 'DISU_EXEC: %s -u 0 -g 0 -c <reverse-unmount>\n' "$DISU_SU"
+    printf '%s\n' "$unmount_script"
+    return 0
+  fi
+  [ -x "$DISU_SU" ] || die "DISU su shim not executable: $DISU_SU"
+  [ -S "$DISU_SOCKET" ] || die "DISU broker socket missing: $DISU_SOCKET"
+  "$DISU_SU" -u 0 -g 0 -c "$unmount_script"
+  printf 'KIT_NETHUNTER_STOPPED rootfs=%s\n' "$rootfs"
+}
+
+main() {
+  if [ "$#" -lt 1 ]; then
+    usage; exit 64
+  fi
+  local sub="$1"; shift
+  case "$sub" in
+    status)
+      local rootfs="$DEFAULT_ROOTFS"
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --rootfs) rootfs="$2"; shift 2 ;;
+          *) die "unknown status option: $1" ;;
+        esac
+      done
+      cmd_status "$rootfs"
+      ;;
+    check)
+      local rootfs="$DEFAULT_ROOTFS"
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --rootfs) rootfs="$2"; shift 2 ;;
+          *) die "unknown check option: $1" ;;
+        esac
+      done
+      cmd_check "$rootfs"
+      ;;
+    mounts)
+      local rootfs="$DEFAULT_ROOTFS"
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --rootfs) rootfs="$2"; shift 2 ;;
+          *) die "unknown mounts option: $1" ;;
+        esac
+      done
+      cmd_mounts "$rootfs"
+      ;;
+    start)
+      cmd_start "$@"
+      ;;
+    stop)
+      cmd_stop "$@"
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      usage >&2
+      exit 64
+      ;;
+  esac
+}
+
+main "$@"

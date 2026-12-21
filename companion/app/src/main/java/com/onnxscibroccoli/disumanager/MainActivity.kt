@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         ).apply { bottomMargin = dp(8) })
         policyCard.addView(button("Manage UID permission…") { showPolicyMenu() })
         policyCard.addView(button("View active grants") {
-            rpcAsync(JSONObject().put("op", "list"), statusText)
+            showActiveGrants()
         })
         page.addView(policyCard)
 
@@ -321,10 +321,10 @@ class MainActivity : Activity() {
         val created = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(request.createdAt * 1000L))
         val message = "Package: $packages\nUID/GID: ${request.uid}/${request.gid}\nPID: ${request.pid}\n" +
             "Time: $created\nCommand: ${request.command}\n\n" +
-            "Allow once resumes this waiting request only. A one-hour grant applies to subsequent requests too."
+            "Allow once resumes this waiting request only. Allow always persists a revocable grant for UID ${request.uid}."
         AlertDialog.Builder(this).setTitle("Approve request ${request.id}").setMessage(message)
             .setPositiveButton("Allow once") { _, _ -> decidePendingRequest(request.id, "allow_once") }
-            .setNeutralButton("Grant 1 hour") { _, _ -> decidePendingRequest(request.id, "grant", 3600L) }
+            .setNeutralButton("Allow always") { _, _ -> decidePendingRequest(request.id, "allow_always") }
             .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
             .show()
     }
@@ -333,6 +333,52 @@ class MainActivity : Activity() {
         val request = JSONObject().put("op", "request_decide").put("id", id).put("decision", decision)
         if (decision == "grant") request.put("ttl", ttl)
         rpcAsync(request, statusText)
+    }
+
+    private fun showActiveGrants() {
+        statusText.text = "Loading active grants…"
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "list")) }
+            catch (e: Exception) { JSONObject().put("ok", false).put("result", e.message) }
+            runOnUiThread {
+                val body = result.optString("result", "No response")
+                statusText.text = body
+                if (!result.optBoolean("ok", false)) {
+                    AlertDialog.Builder(this).setTitle("Grants unavailable")
+                        .setMessage(body).setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val grants = DisuRpcClient.parseActiveGrants(body)
+                if (grants.isEmpty()) {
+                    Toast.makeText(this, "No active grants", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val labels = grants.map { grant ->
+                    val packages = packageNamesForUid(grant.uid)
+                    val scope = if (grant.permanent) {
+                        "Always (persistent, revocable)"
+                    } else {
+                        "Expires: " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(grant.expiresAt * 1000L))
+                    }
+                    "UID ${grant.uid} ($packages)\n$scope"
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Active superuser grants (tap to revoke)")
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        val chosen = grants[which]
+                        AlertDialog.Builder(this)
+                            .setTitle("Revoke UID ${chosen.uid}?")
+                            .setMessage("Remove superuser grant for UID ${chosen.uid} (${packageNamesForUid(chosen.uid)})?")
+                            .setPositiveButton("Revoke") { _, _ ->
+                                rpcAsync(JSONObject().put("op", "deny").put("uid", chosen.uid.toLong()), statusText)
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun showPolicyMenu() {
@@ -345,25 +391,33 @@ class MainActivity : Activity() {
             "Allow once (60 seconds)",
             "Allow session (1 hour)",
             "Allow 365 days",
+            "Allow always (persistent, revocable)",
             "Deny / revoke"
         )
         AlertDialog.Builder(this)
             .setTitle("Policy for UID $uid")
             .setItems(options) { _, which ->
-                if (which == 3) {
-                    rpcAsync(JSONObject().put("op", "deny").put("uid", uid.toLong()), statusText)
-                } else {
-                    val ttl = when (which) {
-                        0 -> 60L
-                        1 -> 3600L
-                        else -> 31_536_000L
-                    }
-                    rpcAsync(
+                when (which) {
+                    3 -> rpcAsync(
                         JSONObject().put("op", "grant")
                             .put("uid", uid.toLong())
-                            .put("ttl", ttl),
+                            .put("permanent", true),
                         statusText
                     )
+                    4 -> rpcAsync(JSONObject().put("op", "deny").put("uid", uid.toLong()), statusText)
+                    else -> {
+                        val ttl = when (which) {
+                            0 -> 60L
+                            1 -> 3600L
+                            else -> 31_536_000L
+                        }
+                        rpcAsync(
+                            JSONObject().put("op", "grant")
+                                .put("uid", uid.toLong())
+                                .put("ttl", ttl),
+                            statusText
+                        )
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)

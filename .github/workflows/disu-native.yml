@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim]
+    branches: [feat/dirtyinit-sud-shim, feat/kali-root-gui-prompt-spec-resolution]
     paths:
       - "disu/**"
       - "companion/**"
@@ -123,6 +123,12 @@ jobs:
       - name: Run shim UID parser regression
         shell: bash
         run: bash disu/tests/test-shim-uid.sh
+      - name: Run disu-ctl CLI and wire framing regression
+        shell: bash
+        run: bash disu/tests/test-disu-ctl-cli.sh
+      - name: Run Kali NetHunter launcher and init reconciliation tests
+        shell: bash
+        run: bash scripts/test-kit-nethunter.sh
       - name: Run module archive safety regression
         shell: bash
         run: |
@@ -139,10 +145,12 @@ jobs:
             disu/tests/DisuModuleArchiveTest.java \
             disu/tests/DisuModuleProviderTest.java \
             disu/tests/DisuBrokerRequestQueueTest.java \
+            disu/tests/DisuBrokerPolicyAndPromptTest.java \
             disu/tests/DisuBrokerRequestControlDeviceTest.java
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleProviderTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerRequestQueueTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerPolicyAndPromptTest
       - name: Build DEX broker and JNI PTY backend
         shell: bash
         run: |

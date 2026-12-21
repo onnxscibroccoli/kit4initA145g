@@ -410,8 +410,10 @@ public final class DisuBroker {
                     if (target < 0 || target > Integer.MAX_VALUE) {
                         err = EINVAL;
                     } else if ("grant".equals(op)) {
+                        boolean permanent = jsonBoolean(request, "permanent", false);
                         long ttl = jsonLong(request, "ttl", -1L);
-                        if (ttl < 1 || ttl > 31536000L) {
+                        if (!permanent && ttl == 0L) permanent = true;
+                        if (!permanent && (ttl < 1 || ttl > 31536000L)) {
                             err = EINVAL;
                         } else {
                             int uid = (int) target;
@@ -419,10 +421,13 @@ public final class DisuBroker {
                             if (at < 0 && p.grants.size() >= MAX_GRANTS) {
                                 err = ENOSPC;
                             } else {
-                                Grant g = new Grant(uid, nowSeconds() + ttl);
+                                long expiresAt = permanent ? 0L : (nowSeconds() + ttl);
+                                Grant g = new Grant(uid, expiresAt);
                                 if (at >= 0) p.grants.set(at, g); else p.grants.add(g);
                                 savePolicy(p);
-                                result = "granted uid=" + uid + " ttl=" + ttl;
+                                result = permanent
+                                    ? ("granted uid=" + uid + " permanent=true")
+                                    : ("granted uid=" + uid + " ttl=" + ttl);
                             }
                         }
                     } else {
@@ -468,6 +473,7 @@ public final class DisuBroker {
                         if (b.length() > 0) b.append('\n');
                         b.append("uid=").append(g.uid)
                             .append(" expires_at=").append(g.expiresAt)
+                            .append(" permanent=").append(g.expiresAt == 0)
                             .append(" active=").append(g.expiresAt == 0 || g.expiresAt > nowSeconds());
                     }
                     result = b.length() == 0 ? "no grants" : b.toString();
@@ -523,6 +529,25 @@ public final class DisuBroker {
                         pending.decision = decision;
                         REQUEST_LOCK.notifyAll();
                         result = "request " + id + " " + decision;
+                    } else if ("allow_always".equals(decision)) {
+                        synchronized (POLICY_LOCK) {
+                            Policy current = loadPolicy(peer.uid);
+                            int at = findGrant(current, pending.uid);
+                            if (at < 0 && current.grants.size() >= MAX_GRANTS) {
+                                err = ENOSPC;
+                                result = "grant table full";
+                            } else {
+                                Grant grant = new Grant(pending.uid, 0L);
+                                if (at < 0) current.grants.add(grant); else current.grants.set(at, grant);
+                                savePolicyLocked(current);
+                            }
+                        }
+                        if (err == 0) {
+                            pending.grantTtl = 0L;
+                            pending.decision = "allow_always";
+                            REQUEST_LOCK.notifyAll();
+                            result = "granted uid=" + pending.uid + " permanent=true for request=" + id;
+                        }
                     } else if ("grant".equals(decision)) {
                         long ttl = jsonLong(request, "ttl", -1L);
                         if (ttl < 60L || ttl > 31536000L) {
@@ -550,7 +575,7 @@ public final class DisuBroker {
                         }
                     } else {
                         err = EINVAL;
-                        result = "decision must be allow_once, grant, or deny";
+                        result = "decision must be allow_once, allow_always, grant, or deny";
                     }
                 }
             }
@@ -582,6 +607,82 @@ public final class DisuBroker {
             PENDING_REQUESTS.remove(pending.id);
             return pending.decision;
         }
+    }
+
+    private static List<String> buildManagerPromptCommand(PendingRequest pending) {
+        String custom = System.getenv("DISU_PROMPT_CMD");
+        List<String> cmd = new ArrayList<String>();
+        if (custom != null && custom.length() > 0) {
+            cmd.add(custom);
+            cmd.add(pending.id);
+            cmd.add(Integer.toString(pending.uid));
+            cmd.add(Integer.toString(pending.gid));
+            cmd.add(Integer.toString(pending.pid));
+            cmd.add(pending.command);
+            cmd.add(Long.toString(pending.createdAt));
+            return cmd;
+        }
+        cmd.add("/system/bin/am");
+        cmd.add("start");
+        cmd.add("-a");
+        cmd.add("com.onnxscibroccoli.disumanager.ACTION_SU_PROMPT");
+        cmd.add("-n");
+        cmd.add("com.onnxscibroccoli.disumanager/.SuPromptActivity");
+        cmd.add("--es");
+        cmd.add("request_id");
+        cmd.add(pending.id);
+        cmd.add("--ei");
+        cmd.add("uid");
+        cmd.add(Integer.toString(pending.uid));
+        cmd.add("--ei");
+        cmd.add("gid");
+        cmd.add(Integer.toString(pending.gid));
+        cmd.add("--ei");
+        cmd.add("pid");
+        cmd.add(Integer.toString(pending.pid));
+        cmd.add("--es");
+        cmd.add("command");
+        cmd.add(pending.command);
+        cmd.add("--el");
+        cmd.add("created_at");
+        cmd.add(Long.toString(pending.createdAt));
+        cmd.add("--activity-new-task");
+        cmd.add("--activity-multiple-task");
+        return cmd;
+    }
+
+    private static boolean triggerManagerPrompt(final PendingRequest pending, int managerUid) {
+        if (pending == null || managerUid <= 0) return false;
+        if ("1".equals(System.getenv("DISU_DISABLE_PROMPT_TRIGGER"))) return false;
+        final List<String> cmd = buildManagerPromptCommand(pending);
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                Process proc = null;
+                try {
+                    ProcessBuilder pb = new ProcessBuilder(cmd);
+                    pb.redirectErrorStream(true);
+                    proc = pb.start();
+                    long deadline = System.currentTimeMillis() + 5000L;
+                    while (System.currentTimeMillis() < deadline) {
+                        try {
+                            proc.exitValue();
+                            break;
+                        } catch (IllegalThreadStateException running) {
+                            Thread.sleep(50L);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    // Fail-closed: prompt trigger failure never authorizes execution.
+                } finally {
+                    if (proc != null) {
+                        try { proc.destroy(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        }, "disu-prompt-" + pending.id);
+        t.setDaemon(true);
+        t.start();
+        return true;
     }
 
     private static String listPendingRequests() {
@@ -1042,8 +1143,12 @@ public final class DisuBroker {
             PendingRequest pending = createPendingRequest(peer, request);
             if (pending != null) {
                 auditEvent(peer, "exec_pending", "id=" + pending.id + " command=" + pending.command, 0);
+                boolean triggered = triggerManagerPrompt(pending, policy.managerUid);
+                if (triggered) {
+                    auditEvent(peer, "exec_prompt_triggered", "id=" + pending.id + " manager_uid=" + policy.managerUid, 0);
+                }
                 String decision = awaitPendingDecision(pending);
-                allowed = "allow_once".equals(decision) || "grant".equals(decision);
+                allowed = "allow_once".equals(decision) || "allow_always".equals(decision) || "grant".equals(decision);
                 auditEvent(peer, "exec_pending_decision", "id=" + pending.id + " decision=" +
                     (decision == null ? "timeout" : decision), allowed ? 0 : EACCES);
             } else {
