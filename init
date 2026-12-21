@@ -78,9 +78,9 @@ for target in /vendor /system_ext /product; do
   printf '%s\n' "$OV_STATUS" | grep -Fq "mount:  $target" || fail "OverlayFS target not active: $target"
 done
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect init mount table"
-printf '%s\n' "$MOUNTS" | grep -Fq ' /dev/.overlay ' || fail "/dev/.overlay ext4 mount missing"
+printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}' || fail "/dev/.overlay ext4 mount missing"
 for target in /vendor /system_ext /product; do
-  printf '%s\n' "$MOUNTS" | grep -Fq " $target " || fail "mount-table entry missing: $target"
+  printf '%s\n' "$MOUNTS" | awk -v target="$target" '$5 == target {found=1} END {exit !found}' || fail "mount-table entry missing: $target"
 done
 if [ "$OVERLAY_CHANGED" -eq 1 ]; then
   status_class initialized "OverlayFS targets reconciled"
@@ -92,7 +92,7 @@ fi
 CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
 [ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
-if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/system/etc/hosts" {found=1} END {exit !found}'; then
   status_class already-healthy "approved hosts bind already active"
 else
   "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
@@ -247,70 +247,51 @@ reconcile_disu_broker
 # Register the installed Manager UID using the broker's admin-only operation.
 # SO_PEERCRED remains authoritative: this is only the UID authorized to inspect
 # pending requests and submit Allow Once / Allow Always / Deny decisions.
-MANAGER_PACKAGE="com.onnxscibroccoli.disumanager"
-MANAGER_INFO="$("$BROCCOLI_DEXEC_BIN" dexec toolbox /system/bin/cmd package list packages -U "$MANAGER_PACKAGE" 2>/dev/null || true)"
-if [ -z "$MANAGER_INFO" ]; then
-  MANAGER_INFO="$(cmd package list packages -U "$MANAGER_PACKAGE" 2>/dev/null || true)"
-fi
-if [ -z "$MANAGER_INFO" ]; then
-  MANAGER_INFO="$(pm list packages -U "$MANAGER_PACKAGE" 2>/dev/null || true)"
-fi
-MANAGER_UID="$(printf '%s\n' "$MANAGER_INFO" | awk -F 'uid:' '/package:com\.onnxscibroccoli\.disumanager([[:space:]]|$)/ {gsub(/[^0-9]/, "", $2); if ($2 ~ /^[0-9]+$/) {print $2; exit}}')"
-if [ -n "$MANAGER_UID" ] && [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ]; then
-  "$DISU_CTL_BIN" --socket "$DISU_SOCKET" manager-uid --uid "$MANAGER_UID" >/dev/null ||
-    fail "DISU Manager UID registration failed"
-  status_class initialized "DISU Manager registered uid=$MANAGER_UID for prompt decisions"
-else
-  status_class skipped "DISU Manager package not installed/visible; interactive requests remain default-deny"
-fi
+MANAGER_UID_HELPER="$SCRIPT_DIR/scripts/disu-register-manager-uid"
+[ -x "$MANAGER_UID_HELPER" ] || fail "DISU Manager UID registration helper missing"
+DISU_DIRTYINIT="$DIRTYINIT" \
+DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN" \
+DISU_CTL_BIN="$DISU_CTL_BIN" \
+DISU_SOCKET="$DISU_SOCKET" \
+bash "$MANAGER_UID_HELPER" || fail "DISU Manager UID registration failed"
+status_class initialized "DISU Manager PackageManager UID registered and broker status verified"
 
-# Create a fresh, single last-known-good SD image only after a frozen copy
-# passes hash verification and offline e2fsck. Never fsck the mounted source.
+# Never copy or fsck a scratch image while /dev/.overlay is mounted or its
+# backing loop device is attached. Normal boot keeps it live; retain the previous
+# LKG and defer the snapshot to an offline maintenance window.
 [ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
 [ -d /storage/3639-6563 ] || fail "external SD unavailable"
 command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
 mkdir -p "$BACKUP_DIR"
-TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
-MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
-FROZEN=0
-WATCHDOG=""
-thaw_overlay() {
-  if [ "$FROZEN" -eq 1 ]; then
-    "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 || true
-    FROZEN=0
-  fi
-}
-cleanup_backup() {
-  thaw_overlay
-  [ -z "$WATCHDOG" ] || kill "$WATCHDOG" 2>/dev/null || true
-  rm -f "$TMP" "$MTMP"
-}
-trap cleanup_backup EXIT HUP INT TERM
-"$DIRTYINIT" sync || fail "sync before snapshot failed"
-( sleep 120; "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 ) >/dev/null 2>&1 &
-WATCHDOG=$!
-if ! FREEZE_OUTPUT="$("$DIRTYINIT" fsfreeze --freeze /dev/.overlay 2>&1)"; then
-  printf '%s\n' "$FREEZE_OUTPUT" >&2
-  status_class skipped "SD image backup deferred: OverlayFS filesystem could not be frozen; previous LKG preserved"
-  cleanup_backup
-  trap - EXIT HUP INT TERM
-  echo "BOOTSTRAP COMPLETE (SD backup deferred)"
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offline LKG backup"
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
+  status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
+  echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"
   exit 0
 fi
-FROZEN=1
-cp -p "$OVERLAY_IMAGE" "$TMP" || fail "SD snapshot copy failed"
+for bf in /sys/block/loop*/loop/backing_file; do
+  [ -r "$bf" ] || continue
+  if grep -Fq "$(basename "$OVERLAY_IMAGE")" "$bf"; then
+    status_class skipped "SD LKG backup deferred: scratch image remains loop-attached; previous LKG preserved"
+    echo "BOOTSTRAP COMPLETE (SD backup deferred: loop attached)"
+    exit 0
+  fi
+done
+# At this point the image is offline and detached; only now is e2fsck/copy safe.
+e2fsck -fn "$OVERLAY_IMAGE" || fail "offline source image failed e2fsck; previous LKG preserved"
+TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
+MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
+trap 'rm -f "$TMP" "$MTMP"' EXIT HUP INT TERM
+cp -p "$OVERLAY_IMAGE" "$TMP" || fail "offline SD snapshot copy failed"
 SRC_HASH="$(sha256sum "$OVERLAY_IMAGE" | awk '{print $1}')"
 TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
-[ "$SRC_HASH" = "$TMP_HASH" ] || fail "snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
+[ "$SRC_HASH" = "$TMP_HASH" ] || fail "offline snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
 e2fsck -fn "$TMP" || fail "offline e2fsck rejected snapshot; previous LKG preserved"
-thaw_overlay
-kill "$WATCHDOG" 2>/dev/null || true
-WATCHDOG=""
 printf '%s  %s\n' "$SRC_HASH" "$(basename "$LKG")" > "$MTMP"
 mv -f "$TMP" "$LKG" || fail "atomic LKG image replacement failed"
 mv -f "$MTMP" "$MANIFEST" || fail "LKG manifest replacement failed"
 (cd "$BACKUP_DIR" && sha256sum -c "$(basename "$MANIFEST")") || fail "installed LKG manifest verification failed"
 e2fsck -fn "$LKG" || fail "installed LKG offline filesystem verification failed"
 trap - EXIT HUP INT TERM
-status_class initialized "single-LKG SD snapshot verified sha256=$SRC_HASH"
+status_class initialized "single offline LKG SD snapshot verified sha256=$SRC_HASH"
 echo "BOOTSTRAP COMPLETE"

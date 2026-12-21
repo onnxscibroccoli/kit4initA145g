@@ -16,7 +16,10 @@ printf '#!/bin/sh\nexit 0\n' > "$ROOTFS/bin/sh"
 printf '#!/bin/sh\nexit 0\n' > "$ROOTFS/bin/bash"
 printf '#!/bin/sh\nexec "$@"\n' > "$ROOTFS/usr/bin/env"
 chmod 0755 "$ROOTFS/bin/sh" "$ROOTFS/bin/bash" "$ROOTFS/usr/bin/env"
-printf '#!/bin/sh\nexit 0\n' > "$T/disu/bin/su"
+cat > "$T/disu/bin/su" <<'SU'
+#!/bin/sh
+printf 'uid=0(root) gid=0(root) groups=0(root)\nCapEff:\t000001ffffffffff\nDISU_CHROOT_PROBE_RC=0\n'
+SU
 chmod 0755 "$T/disu/bin/su"
 cat > "$T/bin/disu-ctl" <<'CTL'
 #!/bin/sh
@@ -70,6 +73,14 @@ grep -Fq "$T/proot-tmp/resolv.conf:/etc/resolv.conf" <<<"$proot_dry"
 stop_dry="$("$NH" stop --dry-run)"
 grep -Fq 'DRY_RUN action=stop' <<<"$stop_dry"
 grep -Fq 'reverse_unmount_order=' <<<"$stop_dry"
+grep -Fq 'check_root_chroot' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'DEFEX SafePlace SIGKILLs the Kali chroot child' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter-root-helper"
+grep -Fq 'No mounts were created' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'probe_rc="$(printf' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'for name in data vendor product system_ext apex storage sdcard metadata odm mnt' "$ROOT/scripts/kit-nethunter-root-helper"
+if grep -Fq '"$ROOTFS/android/system"' "$ROOT/scripts/kit-nethunter-root-helper"; then echo 'FAIL redundant Android /system bind retained' >&2; exit 1; fi
 if "$NH" start --mode user --dry-run >/dev/null 2>&1; then echo 'FAIL legacy user mode accepted' >&2; exit 1; fi
 if KIT_NH_PROOT_SHA256="$(printf '0%.0s' $(seq 64))" "$NH" start --mode proot --dry-run >/dev/null 2>&1; then echo 'FAIL bad PRoot hash accepted' >&2; exit 1; fi
 if "$NH" check --mode root --rootfs / >/dev/null 2>&1; then echo 'FAIL unsafe rootfs accepted' >&2; exit 1; fi
@@ -77,7 +88,7 @@ if "$NH" check --mode root --rootfs "$T/missing" >/dev/null 2>&1; then echo 'FAI
 if "$NH" start --mode root --rootfs "$ROOTFS" --bind /:/host --dry-run >/dev/null 2>&1; then echo 'FAIL bind override accepted' >&2; exit 1; fi
 grep -Fq 'reconcile_disu_broker' "$ROOT/init"
 grep -Fq 'SCRIPT_DIR="$HOME/kit4initA145g"' "$ROOT/init"
-grep -Fq 'manager-uid --uid' "$ROOT/init"
+grep -Fq 'disu-register-manager-uid' "$ROOT/init"
 grep -Fq 'disu-broker-start' "$ROOT/init"
 grep -Fq 'bin/libdisu_pty.so' "$ROOT/init"
 grep -Fq 'bin/disu-ctl' "$ROOT/init"

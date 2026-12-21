@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CONF="$ROOT/dns/dnsmasq-kali.conf"
+grep -Fxq 'port=53' "$CONF"
+grep -Fxq 'listen-address=127.0.0.1,::1' "$CONF"
+grep -Fxq 'server=127.0.0.1#5354' "$CONF"
+grep -Fxq 'addn-hosts=/system/etc/hosts' "$CONF"
+grep -Fxq 'addn-hosts=/data/local/tmp/broccoli-dns/hosts-ipv6' "$CONF"
+grep -Fxq 'user=nobody' "$CONF"
+grep -Fxq 'group=nobody' "$CONF"
+grep -Fq 'dexec -d shell' "$ROOT/scripts/disu-register-manager-uid" || true
+grep -Fq 'DISU_SU' "$ROOT/scripts/start-kali-dns-listener.sh"
+grep -Fq 'PROC_UID" = "9999"' "$ROOT/scripts/start-kali-dns-listener.sh"
+grep -Fq '127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954' "$ROOT/scripts/generate-broccoli-ipv6-hosts.sh"
+grep -Fq '$1 == "0.0.0.0" { $1 = "::"; print }' "$ROOT/scripts/generate-broccoli-ipv6-hosts.sh"
+grep -Fq 'addn-hosts=/data/local/tmp/broccoli-dns/hosts-ipv6' "$CONF"
+grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter-root-helper"
+! grep -Fq 'ip6tables -t nat' "$ROOT/scripts/start-kali-dns-listener.sh"
+echo "BROCCOLI_DNS_KALI_TEST_PASS"

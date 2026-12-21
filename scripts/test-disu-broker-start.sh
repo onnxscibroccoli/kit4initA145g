@@ -34,7 +34,13 @@ case "$cmd" in
     if [ "$FAKE_PROCESS" = 1 ]; then echo "123 app_process org.onnxscibroccoli.disu.DisuBroker"; else echo "no broker process"; fi
     exit 0
     ;;
-  cat) echo "$FAKE_PID"; exit 0 ;;
+  cat)
+    if [ "$1" = /proc/net/unix ]; then
+      [ -n "$FAKE_UNIX_SOCKET_ENTRY" ] && echo "$FAKE_UNIX_SOCKET_ENTRY"
+      exit 0
+    fi
+    echo "$FAKE_PID"; exit 0 ;;
+  rm) rm -f "$@"; exit $? ;;
   status)
     [ "$FAKE_PID_LIVE" = 1 ] && exit 0
     exit 1
@@ -84,17 +90,43 @@ grep -q '^stable-dexec dexec -d toolbox /system/bin/sh' "$T/dexec-bin.log" && ok
 grep -q -- '10347' "$T/dexec.args" && ok "start passes the expected admin UID" || fail "admin UID not passed"
 rm -f "$T/base/su.sock" "$T/started" "$T/dexec.args" "$T/dinit.log" "$T/base/launch.sh"
 
-# Stale socket: never unlink or replace an endpoint whose status failed.
+# A socket inode without a PID file is ambiguous and must remain untouched.
 python3 - "$T/base/su.sock" <<'PY'
 import socket, sys
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 sock.bind(sys.argv[1])
 sock.close()
 PY
-if env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 bash "$ROOT/scripts/disu-broker-start" >/dev/null 2>&1; then fail "stale socket must fail closed"; fi
-if grep -q '^dexec ' "$T/dinit.log" 2>/dev/null; then fail "stale socket triggered DEXEC"; fi
-ok "stale socket is never unlinked or replaced"
+if env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 bash "$ROOT/scripts/disu-broker-start" >/dev/null 2>&1; then fail "socket without PID evidence must fail closed"; fi
+[ -e "$T/base/su.sock" ] || fail "ambiguous socket was removed"
+ok "socket without PID evidence is preserved"
 rm -f "$T/base/su.sock" "$T/dinit.log"
+
+# A kernel-visible socket remains protected even when the PID appears dead.
+python3 - "$T/base/su.sock" <<'PY'
+import socket, sys
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.bind(sys.argv[1])
+sock.close()
+PY
+printf '123\n' > "$T/base/dirtyinit-sud.pid"
+if env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 FAKE_PID=123 FAKE_UNIX_SOCKET_ENTRY="$T/base/su.sock" bash "$ROOT/scripts/disu-broker-start" >/dev/null 2>&1; then fail "kernel-visible socket must fail closed"; fi
+[ -e "$T/base/su.sock" ] || fail "kernel-visible socket was removed"
+ok "kernel-visible socket blocks stale cleanup"
+rm -f "$T/base/su.sock" "$T/base/dirtyinit-sud.pid" "$T/dinit.log"
+
+# Reboot-stale endpoint: no broker, no kernel listener, numeric dead PID.
+python3 - "$T/base/su.sock" <<'PY'
+import socket, sys
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.bind(sys.argv[1])
+sock.close()
+PY
+printf '8854\n' > "$T/base/dirtyinit-sud.pid"
+env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 FAKE_PID=8854 FAKE_UNIX_SOCKET_ENTRY= bash "$ROOT/scripts/disu-broker-start" >"$T/reclaim.log" || fail "proven stale endpoint should be reclaimed and broker started"
+grep -q 'DISU_STALE_ENDPOINT_RECLAIMED pid=8854' "$T/reclaim.log" || fail "stale endpoint reclaim was not logged"
+[ -e "$T/started" ] && ok "proven reboot-stale endpoint reclaimed before broker start" || fail "stale endpoint recovery did not start broker"
+rm -f "$T/base/su.sock" "$T/base/dirtyinit-sud.pid" "$T/started" "$T/dexec.args" "$T/dinit.log" "$T/base/launch.sh"
 
 # Orphan broker process: refuse to create a second daemon without a healthy socket.
 if env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=1 FAKE_PID_LIVE=0 bash "$ROOT/scripts/disu-broker-start" >/dev/null 2>&1; then fail "orphan broker process must fail closed"; fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Ee -o pipefail
-SCRIPT_DIR="$(dirname "$0")"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail() { echo "DISU_BROKER_START_FAIL: $*" >&2; exit 1; }
 
 DIRTYINIT="$DISU_DIRTYINIT"
@@ -52,19 +52,33 @@ fi
 identity="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay identity check failed"
 printf '%s\n' "$identity" | grep -Fq 'uid=0(root)' || fail "DirtyInit relay is not UID 0"
 printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit relay is not in init context"
-if "$DIRTYINIT" ls -l "$SOCKET" >/dev/null 2>&1; then
-  fail "socket path exists but broker health failed; refusing to unlink or replace it"
-fi
 process_list="$("$DIRTYINIT" ps -eAT 2>/dev/null)" || fail "could not inspect process list through DirtyInit"
 if printf '%s\n' "$process_list" | grep -Fq 'org.onnxscibroccoli.disu.DisuBroker'; then
   fail "a DISU broker process exists without a healthy socket; refusing duplicate start"
 fi
-if "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1; then
+
+# Reclaim a reboot-stale filesystem socket only when kernel and process evidence
+# proves it is stale. Missing/ambiguous evidence remains fail-closed.
+if "$DIRTYINIT" ls -l "$SOCKET" >/dev/null 2>&1; then
+  unix_sockets="$("$DIRTYINIT" cat /proc/net/unix 2>/dev/null)" || fail "could not inspect kernel Unix socket table"
+  if printf '%s\n' "$unix_sockets" | grep -Fq "$SOCKET"; then
+    fail "kernel still has a listener for $SOCKET; refusing stale-endpoint cleanup"
+  fi
+  "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1 || fail "socket inode exists without PID evidence; refusing cleanup"
   pid="$("$DIRTYINIT" cat "$PIDFILE" 2>/dev/null | tr -d '[:space:]')"
   case "$pid" in ''|*[!0-9]*) fail "invalid stale PID file; refusing automatic cleanup" ;; esac
   if "$DIRTYINIT" status "$pid" >/dev/null 2>&1; then
     fail "PID file process $pid is still alive but broker health is unavailable"
   fi
+  "$DIRTYINIT" rm -f "$SOCKET" "$PIDFILE" || fail "could not remove proven-stale socket/PID endpoint"
+  echo "DISU_STALE_ENDPOINT_RECLAIMED pid=$pid kernel_listener=absent broker_process=absent"
+elif "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1; then
+  pid="$("$DIRTYINIT" cat "$PIDFILE" 2>/dev/null | tr -d '[:space:]')"
+  case "$pid" in ''|*[!0-9]*) fail "invalid stale PID file; refusing automatic cleanup" ;; esac
+  if "$DIRTYINIT" status "$pid" >/dev/null 2>&1; then
+    fail "PID file process $pid is still alive but broker health is unavailable"
+  fi
+  "$DIRTYINIT" rm -f "$PIDFILE" || fail "could not remove proven-stale PID file"
 fi
 
 jar_hash="$("$DIRTYINIT" sha256sum "$JAR" 2>/dev/null | awk '{print $1}')"

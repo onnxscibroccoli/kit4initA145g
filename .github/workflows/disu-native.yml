@@ -7,6 +7,7 @@ on:
       - "companion/**"
       - "init"
       - "scripts/**"
+      - "dns/**"
       - "docs/**"
       - "README.md"
       - "instructions.md"
@@ -19,6 +20,7 @@ on:
       - "companion/**"
       - "init"
       - "scripts/**"
+      - "dns/**"
       - "docs/**"
       - "README.md"
       - ".github/workflows/disu-native.yml"
@@ -139,6 +141,9 @@ jobs:
           bash scripts/test-disu-broker-start.sh
           bash scripts/test-disu-proot-mode.sh
           bash scripts/test-kit-nethunter.sh
+          bash scripts/test-disu-register-manager-uid.sh
+          bash scripts/test-init-live-image-safety.sh
+          bash scripts/test-broccoli-dns-kali.sh
           bash scripts/test-manager-prompt-monitor.sh
           bash scripts/test-blocker-resolution.sh
       - name: Run module archive safety regression

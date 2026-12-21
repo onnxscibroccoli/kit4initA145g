@@ -43,7 +43,7 @@ cleanup_mounts() {
     "$ROOTFS/android/odm" "$ROOTFS/android/mnt" "$ROOTFS/android/metadata" \
     "$ROOTFS/android/sdcard" "$ROOTFS/android/storage" "$ROOTFS/android/apex" \
     "$ROOTFS/android/system_ext" "$ROOTFS/android/product" "$ROOTFS/android/vendor" \
-    "$ROOTFS/android/system" "$ROOTFS/android/data" "$ROOTFS/android" \
+    "$ROOTFS/android/data" "$ROOTFS/android" \
     "$ROOTFS/dev/shm" "$ROOTFS/dev/pts" "$ROOTFS/dev" "$ROOTFS/sys" "$ROOTFS/proc"
   do
     if [ -f "$MOUNT_LIST" ] && grep -Fxq "$target" "$MOUNT_LIST"; then
@@ -113,13 +113,16 @@ add_mount "$ROOTFS/dev" mount -o bind /dev "$ROOTFS/dev"
 add_mount "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts"
 add_mount "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m tmpfs "$ROOTFS/dev/shm"
 add_mount "$ROOTFS/android" mount -o bind / "$ROOTFS/android"
-for name in data system vendor product system_ext apex storage sdcard metadata odm mnt; do
+# Android uses system-as-root on this target: /system is the root mount alias.
+# Binding /system again creates a redundant nested mount and EBUSY teardown.
+for name in data vendor product system_ext apex storage sdcard metadata odm mnt; do
   source="/$name"; target="$ROOTFS/android/$name"
   if [ -d "$source" ]; then mkdir -p "$target"; add_mount "$target" mount -o bind "$source" "$target"; fi
 done
 
 rm -f "$ROOTFS/etc/resolv.conf"
 printf 'nameserver %s\n' "$DNS_SERVER" > "$ROOTFS/etc/resolv.conf"
+[ "$DNS_SERVER" != 127.0.0.1 ] || printf 'nameserver ::1\n' >> "$ROOTFS/etc/resolv.conf"
 shift 4
 if [ "$#" -eq 0 ]; then
   if [ -x "$ROOTFS/bin/bash" ]; then set -- /bin/bash -l; else set -- /bin/sh -l; fi

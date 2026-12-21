@@ -9,14 +9,14 @@
 
 ## Evidence and delivery state
 
-This document is the source of truth for the integration branch. The original RC1 commit passed exact-commit host CI and artifact checksum verification. A follow-up now replaces broker-originated background Activity launch with a user-started foreground monitor and permission-gated application overlay. That follow-up is under host validation; live prompt behavior is not yet accepted.
+This document is the source of truth for the integration branch. Original RC1 and foreground-monitor commits passed exact-commit GitHub Actions. The current worktree adds the on-device UID registration helper, safe live-image backup deferral, DEFEX-aware Kali preflight and the Kali loopback DNS listener; final commit-bound CI is pending.
 
-- SOURCE_DOCUMENTED — unified policy, request RPC, foreground monitor service, overlay UI, root/proot CLI and bootstrap staging are implemented in the current working tree.
-- VERIFIED_BY_HOST_CI — original RC1 commit dfea8b5cd604f7f979bc517be4c29cd41916f197 passed; the foreground-monitor follow-up awaits its own commit-bound CI.
-- VERIFIED_ON_DEVICE — target SM-A146U / SDK 35 / ABI / kernel, Termux UID 10347, Manager package UID 10411, and current broker policy registration were read-only confirmed. The overlay permission is not granted (AppOps reports default mode).
-- THEORIZED — a user-started specialUse foreground service plus explicitly user-granted TYPE_APPLICATION_OVERLAY should avoid Android 15 background Activity launch restrictions. Samsung One UI display behavior still requires direct visual acceptance.
-- NOT_PROVEN — overlay presentation, Allow Once / Always / Deny, broker restart persistence, post-reboot ~/init and direct Kali chroot capabilities remain unaccepted.
-- UNAVAILABLE — transparent external IPv6 DNS interception on this kernel configuration. Do not mutate Android Private DNS as a partial workaround.
+- SOURCE_DOCUMENTED — unified policy, authenticated request RPC, user-started specialUse monitor, permission-gated overlay UI, UID registration helper, root/proot CLI and bootstrap reconciliation are implemented.
+- VERIFIED_BY_HOST_CI — RC1 commit dfea8b5cd604f7f979bc517be4c29cd41916f197 and foreground-monitor commit 62bec041f9b2f5a61b1bd07405d2acc678aca72d passed exact-commit workflows; current worktree changes await final CI.
+- VERIFIED_ON_DEVICE — SM-A146U / SDK 35 / arm64-v8a / kernel confirmed; Manager UID 10416 is registered; broker PID 24447 is healthy with admin UID 10347, allow_all_cli=false and two grants. After reboot, ~/init and its second idempotency run passed. Overlay/hosts/DNS state was restored. DISU delivered real UID/GID 0 and CapEff/CapBnd 000001ffffffffff. PRoot guest root bridge, A/AAAA DNS filtering, Android path visibility and clean PRoot teardown were verified.
+- NOT_PROVEN — actual One UI overlay visibility, live Allow Once / Always / Deny through the overlay, production broker restart persistence and Manager monitor startup. The Manager overlay AppOp is observed as allow, but the Manager process and foreground monitor service were not running at latest inspection; user must open Manager from the launcher and enable the monitor.
+- NOT_AVAILABLE_ON_TARGET — direct Kali chroot execution: Samsung DEFEX SafePlace killed the child process despite real DISU UID/GID 0 and full observed capabilities. Root preflight returns error 77 before creating mounts. PRoot mode is verified with the DISU host-root bridge.
+- UNAVAILABLE — transparent external IPv6 DNS interception on this kernel configuration. Local IPv6 loopback DNS is supported; do not mutate Android Private DNS or claim external IPv6 interception.
 
 ## 1. Immutable platform contracts
 
@@ -78,11 +78,11 @@ Use scripts/kit-nethunter for both execution modes:
     scripts/kit-nethunter stop
     scripts/kit-nethunter mounts
 
-The root mode is a DISU-authorized chroot attempt. It requests real Android UID 0/GID 0 through the DISU shim, mounts /proc, /sys, /dev, /dev/pts and /dev/shm, binds Android / at Kali /android and adds the approved Android subpath binds. It writes Kali resolv.conf to nameserver 127.0.0.1. The root helper records every mount it owns before mounting, rejects pre-existing mountpoints, and unmounts only its own mounts in reverse order. A failed unmount retains its ownership record for recovery. It supports the system chroot command or toybox chroot where present.
+The root mode is a DISU-authorized direct-chroot attempt, but it is currently unavailable on this SM-A146U. The broker delivered real UID 0/GID 0 with CapEff=CapBnd=000001ffffffffff, NoNewPrivs=0 and context u:r:toolbox:s0. The first Kali child exec (`/usr/bin/env`, followed by `/usr/bin/dash`) was killed with SIGKILL/137; kernel diagnostics recorded Samsung DEFEX SafePlace violations. The helper's new `check_root_chroot` probe detects this and returns error 77 before creating mounts. Do not disable DEFEX, patch the kernel, or shadow system executables as a shortcut. The second mount test left no helper-owned mounts and restored the resolver; the redundant `/android/system` alias bind was removed to avoid EBUSY.
 
-UID 0/GID 0 do not imply full Linux capabilities. The target's capability bounding set, SELinux domain, mount policy and LSM checks still apply. Acceptance must record CapEff, CapPrm and CapBnd; this branch does not claim every capability is available.
+The PRoot mode is a PRoot guest UID 0 emulation, not kernel root. On-device the guest reported CapEff=0 and NoNewPrivs=1, while `su -c id` from inside the guest returned actual host UID 0/GID 0 and CapEff=000001ffffffffff through DISU. `/android/data/data/com.termux/files/home` was visible. The PRoot binary and libtalloc SHA-256 values remain pinned, inherited LD_PRELOAD is cleared, and the DISU socket/shim are exposed under `/android/data/local/tmp/disu`.
 
-The proot mode is a PRoot guest UID 0 emulation, not kernel root. It verifies the pinned PRoot and libtalloc SHA-256 values, clears inherited LD_PRELOAD, sets the private library/TMP paths, binds Android / at /android, exposes the DISU socket and shim under /android/data/local/tmp/disu, and bind-mounts a generated resolver file pointing to 127.0.0.1. Host-root operations inside the guest must explicitly use the DISU su shim and remain subject to broker policy.
+Broccoli DNS inside Kali uses a loopback-only dnsmasq listener on 127.0.0.1:53 and [::1]:53, started through DISU and dropped to UID 9999 (`nobody`), forwarding to DNSProxy at 127.0.0.1:5354. The existing dnsmasq 127.0.0.1:5353 / [::1]:5353 remains the IPv4 REDIRECT target. A deterministic IPv6 companion hosts file is generated from the unchanged approved hosts file and loaded by both dnsmasq instances. On-device PRoot tests resolved example.com A/AAAA and returned 0.0.0.0 / :: for blocked adservice.google.com A/AAAA. External IPv6 DNS interception remains unavailable.
 
 Do not describe proot mode as a chroot, real UID 0, or full-capability execution. Do not use unsupported bind overrides. Stop the interactive shell with exit; its trap performs cleanup. The explicit stop command is the recovery path for an interrupted session.
 
@@ -97,9 +97,9 @@ The updated init sequence:
 4. Starts/verifies Broccoli DNS and performs both blocked-domain and normal-domain query checks.
 5. If the broker is already healthy and default-deny, leaves its process, socket, policy and runtime artifacts untouched.
 6. If the broker is absent and the complete staged artifact set exists, verifies SHA256SUMS, extracts the commit-bound JAR/JNI/control-client checksums, stages the DEX/JNI/control client through DirtyInit, independently verifies the installed JAR/JNI/control-client hashes, then calls scripts/disu-broker-start.
-7. The broker-start helper verifies the live init-context relay, refuses stale sockets and orphan/live broker processes, refuses to unlink a socket or start a duplicate, verifies the JAR/JNI hashes, copies the launcher only when needed, launches detached app_process and polls the default-deny health RPC.
+7. The broker-start helper verifies the live init-context relay and refuses orphan/live broker processes. If a socket inode exists, it checks /proc/net/unix and requires a numeric dead PID file before reclaiming the socket/PID pair. A kernel-visible socket, missing PID evidence, malformed PID, live PID or ambiguous state remains untouched and fails closed. It verifies the JAR/JNI hashes, copies the launcher only when needed, launches detached app_process and polls the default-deny health RPC.
 8. Re-queries the installed Manager package UID through PackageManager using the DirtyInit relay, then registers it through the admin-only manager_uid RPC.
-9. Performs freeze-safe SD LKG backup, deferring safely on freeze failure / EBUSY.
+9. Performs an offline-only SD LKG backup. If `/dev/.overlay` is mounted or the scratch image is still loop-attached, it defers and preserves the previous LKG. It never freezes/copies/fscks a live mounted scratch image.
 
 The CI artifact staging directory defaults to:
 
@@ -107,9 +107,9 @@ The CI artifact staging directory defaults to:
 
 It must contain SHA256SUMS, BUILD_COMMIT, disu-broker-pty.jar, disu-manager-debug.apk, bin/su, bin/disu-ctl and bin/libdisu_pty.so (plus the build's ELF reports). The launcher and health helper are in the repository's scripts directory. The init script intentionally preserves an already-existing production su shim; staging exposes the new su artifact but does not replace that executable as an incidental side effect of routine bootstrap. Updating the production shim is a separately backed-up operator action.
 
-If artifacts are missing, broker startup is reported as skipped; the bootstrap does not invent binaries, restart an unhealthy process, unlink a stale socket or weaken default-deny. A later rerun after staging can reconcile the broker. A healthy broker is always a no-op.
+If artifacts are missing, broker startup is reported as skipped; the bootstrap does not invent binaries, restart a healthy broker, remove a kernel-visible or ambiguous socket, or weaken default-deny. A proven reboot-stale socket/PID pair is reclaimed only after checking /proc/net/unix, the broker process list and a numeric dead PID. A later rerun after staging can reconcile the broker. A healthy broker is always a no-op.
 
-When init is copied to $HOME/init, SCRIPT_DIR falls back to $HOME/kit4initA145g if the copied script's parent has no scripts directory. Keep the checkout at that path or set up an equivalent script directory. The current session did not execute ~/init.
+When init is copied to $HOME/init, SCRIPT_DIR falls back to $HOME/kit4initA145g if the copied script's parent has no scripts directory. Keep the checkout at that path or set up an equivalent script directory. After the 2026-12-21 reboot, the operator manually initialized DirtyInit and ran `~/init`; the broker, overlays, approved hosts and DNS were restored, Manager UID 10416 was registered, and the SD LKG backup safely deferred because the scratch image remained mounted. A second `~/init` run passed idempotency. This is a verified post-reboot cycle; a subsequent reboot cycle is not required to establish this one result.
 
 ## 6. Host validation performed in this integration session
 
@@ -122,6 +122,9 @@ The following commands completed successfully on the connected Termux environmen
     bash scripts/test-disu-broker-start.sh
     bash scripts/test-disu-proot-mode.sh
     bash scripts/test-kit-nethunter.sh
+    bash scripts/test-disu-register-manager-uid.sh
+    bash scripts/test-init-live-image-safety.sh
+    bash scripts/test-broccoli-dns-kali.sh
 
 Java compilation completed with:
 
@@ -135,9 +138,9 @@ Executed Java tests:
 - DisuModuleArchiveTest — PASS, including archive/path/symlink/compression-bomb rejection cases.
 - DisuModuleProviderTest — PASS.
 
-The broker-start regression completed with 8 checks. The C client also passed strict Clang syntax/warning checks.
+The broker-start regression now completes with 10 checks, including protection of kernel-visible sockets and recovery of a proven reboot-stale endpoint. The C client also passed strict Clang syntax/warning checks.
 
-This is local Termux-host execution, not GitHub Actions. The Android Gradle/Kotlin build, AArch64 build, workflow artifact generation and GitHub CI result remain pending until Actions runs on the final commit.
+This is local Termux-host execution, not GitHub Actions. The foreground-monitor commit's Android Gradle/Kotlin and AArch64 workflow passed on commit 62bec041f9b2f5a61b1bd07405d2acc678aca72. The current worktree follow-up's final commit-bound CI remains pending. The latest post-reboot device acceptance is documented in docs/ANDROID15-PROMPT-ACCEPTANCE.md.
 
 ## 7. SM-A146U device acceptance runbook
 
@@ -188,11 +191,11 @@ Manually initialize the external DirtyInit relay using the established operator 
     "$HOME/init"
     "$HOME/init"
 
-Expected: both runs preserve healthy broker state; the second run reports already-healthy/no-op for overlay, DNS and broker. Compare broker PID before/after the second run. A healthy broker must not be restarted. Confirm the Manager UID reported by broker status matches PackageManager output.
+Expected: both runs preserve healthy broker state; repeated current-session runs reported healthy/no-op overlay, DNS and broker, with Manager UID 10416 registered from PackageManager. The live scratch image backup is intentionally deferred while `/dev/.overlay` is mounted; the previous SD LKG is preserved. A true post-reboot test remains outstanding.
 
 ### 7.3 Enable and test the interactive prompt and policy
 
-Open DISU Manager and select **Enable real-time background approvals**. If Android opens the per-app Display over other apps screen, explicitly enable permission for DISU Manager and return to the app. Confirm the ongoing notification **DISU approval monitor active** is present. Leave the Manager and bring another app to the foreground before testing.
+Tap the DISU Manager app icon in the Android launcher. A shell-originated launch created a visible task but Android 15 kept Termux top-resumed, demonstrating that the app must be foregrounded by the user. In Manager, select **Enable real-time background approvals**. If Android opens the per-app Display over other apps screen, explicitly enable permission for DISU Manager and return to the app. Allow notifications if prompted. Confirm the ongoing notification **DISU approval monitor active** is present. Leave the Manager and bring another app to the foreground before testing.
 
 With no grant for the Termux UID, run:
 
@@ -249,14 +252,13 @@ Record exact UTC time, commit/build IDs, Manager UID, broker PID before/after, p
 ## 8. Explicitly unaccepted items
 
 Until the device runbook is completed, do not describe this RC1 as production-complete. Specifically unaccepted:
-- Android 15 / One UI immediate prompt display and timeout behavior.
-- Manager overlay permission grant and background Activity launch reliability.
-- Live broker re-registration after APK reinstall.
-- Persistence across an actual production broker restart.
-- One-command post-reboot restoration on the target.
-- Direct chroot capability set / SELinux permissions / mount teardown.
-- Broccoli DNS resolution and block response inside both live Kali modes.
-- Zero leaked mounts after real root-mode shutdown.
-- Android Gradle/Kotlin build and AArch64 CI artifact verification until the final workflow run is green.
+- Android 15 / One UI overlay visibility after user grants SYSTEM_ALERT_WINDOW and starts the foreground monitor.
+- Live Allow Once / confirmed Allow Always / Deny interaction and one-tap revocation.
+- Persistence across an actual production broker restart (isolated broker test still to be run).
+- A true post-reboot `~/init` cycle (current-session repeated runs passed).
+- Direct chroot is blocked by observed Samsung DEFEX SafePlace; no bypass is claimed.
+- PRoot + DISU host-root bridge is verified, including A/AAAA Broccoli DNS and Android path visibility.
+- Zero leaked mounts after a real successful root-mode shutdown; current root-mode probe fails before mounts and cleanup after the prior attempt was verified.
+- Final CI for the current follow-up commit.
 
 The local source and test state is the candidate for review; a successful GitHub workflow and device evidence are release gates, not assumptions.

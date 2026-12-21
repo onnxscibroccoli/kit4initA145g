@@ -82,6 +82,24 @@ check_proot() {
   check_broker
 }
 
+
+check_root_chroot() {
+  local rootfs="$1" command output caphex capvalue probe_rc
+  command="id; grep '^CapEff:' /proc/self/status; chroot '$rootfs' /bin/sh -c 'exit 0'; rc=\$?; echo DISU_CHROOT_PROBE_RC=\$rc"
+  output="$("$DISU_SU" -u 0 -g 0 -c "$command" 2>&1 || true)"
+  printf '%s\n' "$output" | grep -Fq 'uid=0(root) gid=0(root)' || die "DISU did not deliver real UID 0/GID 0 during root-mode preflight" 77
+  caphex="$(printf '%s\n' "$output" | awk '/^CapEff:/ {print $2; exit}')"
+  [ -n "$caphex" ] || die "cannot read effective capability mask from DISU root process" 77
+  capvalue=$((16#$caphex))
+  [ $((capvalue & (1 << 18))) -ne 0 ] || die "DISU root process lacks CAP_SYS_CHROOT" 77
+  if printf '%s\n' "$output" | grep -Eq 'DISU_CHROOT_PROBE_RC=137|Safeplace violation|Killed'; then
+    die "Samsung DEFEX SafePlace SIGKILLs the Kali chroot child from toolbox context. Real DISU UID/GID 0 and capabilities are present; use --mode proot for the supported Kali guest with actual DISU host-root bridge. No mounts were created." 77
+  fi
+  probe_rc="$(printf '%s\n' "$output" | sed -n 's/.*DISU_CHROOT_PROBE_RC=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+  [ "$probe_rc" = 0 ] || die "Kali chroot probe failed or returned no status (rc=${probe_rc:-missing}); no mounts were created" 77
+  printf 'KIT_NETHUNTER_ROOT_CHROOT_PREFLIGHT_PASS CapEff=%s\n' "$caphex"
+}
+
 cmd_status() {
   validate_rootfs "$ROOTFS"
   printf 'status=READY_FOR_PREFLIGHT\nrootfs=%s\n' "$ROOTFS"
@@ -98,7 +116,7 @@ cmd_check() {
   local mode="${1:-root}"
   validate_rootfs "$ROOTFS"
   [ -r "$ROOT_HELPER" ] || die "root helper unavailable: $ROOT_HELPER" 69
-  case "$mode" in root) check_broker ;; proot) check_proot ;; *) die "mode must be root or proot" 64 ;; esac
+  case "$mode" in root) check_broker; check_root_chroot "$ROOTFS" ;; proot) check_proot ;; *) die "mode must be root or proot" 64 ;; esac
   printf 'KIT_NETHUNTER_PREFLIGHT_PASS mode=%s rootfs=%s\n' "$mode" "$ROOTFS"
 }
 
@@ -160,6 +178,7 @@ cmd_start() {
     fi
     mkdir -p "$PROOT_TMP_DIR"
     printf 'nameserver %s\n' "$DNS_SERVER" > "$PROOT_RESOLV_CONF"
+    if [ "$DNS_SERVER" = 127.0.0.1 ]; then printf 'nameserver ::1\n' >> "$PROOT_RESOLV_CONF"; fi
     unset LD_PRELOAD
     export LD_LIBRARY_PATH="$PROOT_LIB_DIR"
     export PROOT_TMP_DIR TMPDIR="$PROOT_TMP_DIR"
@@ -180,6 +199,7 @@ cmd_start() {
     printf 'ROOT_HELPER=%s\n' "$ROOT_HELPER"
     return 0
   fi
+  check_root_chroot "$rootfs"
   exec "$DISU_SU" -u 0 -g 0 -c "$command"
 }
 
@@ -197,7 +217,7 @@ cmd_stop() {
   [ -r "$ROOT_HELPER" ] || die "root helper unavailable: $ROOT_HELPER" 69
   if [ "$dry_run" -eq 1 ]; then
     printf 'DRY_RUN action=stop rootfs=%s state=%s\n' "$rootfs" "$STATE_DIR"
-    printf 'reverse_unmount_order=android/{odm,mnt,metadata,sdcard,storage,apex,system_ext,product,vendor,system,data},android,dev/{shm,pts},dev,sys,proc\n'
+    printf 'reverse_unmount_order=android/{odm,mnt,metadata,sdcard,storage,apex,system_ext,product,vendor,data},android,dev/{shm,pts},dev,sys,proc\n'
     return 0
   fi
   check_broker
