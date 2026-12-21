@@ -56,10 +56,15 @@ PY
   *) exit 64 ;;
 esac
 EOF
-chmod +x "$T/bin/disu-ctl" "$T/fake-dirtyinit"
+cat > "$T/fake-dexec" <<'EOF'
+#!/bin/sh
+printf 'stable-dexec %s\n' "$*" >> "$FAKE_DEXEC_BIN_LOG"
+exec "$FAKE_DIRTYINIT" "$@"
+EOF
+chmod +x "$T/bin/disu-ctl" "$T/fake-dirtyinit" "$T/fake-dexec"
 JAR_HASH="$(sha256sum "$T/jar" | awk '{print $1}')"
 LIB_HASH="$(sha256sum "$T/lib" | awk '{print $1}')"
-COMMON_ENV="DISU_DIRTYINIT=$T/fake-dirtyinit DISU_ADMIN_UID=10347 DISU_CTL=$T/bin/disu-ctl DISU_BASE=$T/base DISU_SOCKET=$T/base/su.sock DISU_PIDFILE=$T/base/dirtyinit-sud.pid DISU_BROKER_JAR=$T/jar DISU_PTY_LIBRARY=$T/lib DISU_BROKER_JAR_SHA256=$JAR_HASH DISU_PTY_LIB_SHA256=$LIB_HASH DISU_LAUNCHER_DEST=$T/base/launch.sh FAKE_STARTED=$T/started FAKE_DEXEC_ARGS=$T/dexec.args FAKE_DINIT_LOG=$T/dinit.log"
+COMMON_ENV="DISU_DIRTYINIT=$T/fake-dirtyinit DISU_DEXEC_BIN=$T/fake-dexec FAKE_DIRTYINIT=$T/fake-dirtyinit FAKE_DEXEC_BIN_LOG=$T/dexec-bin.log DISU_ADMIN_UID=10347 DISU_CTL=$T/bin/disu-ctl DISU_BASE=$T/base DISU_SOCKET=$T/base/su.sock DISU_PIDFILE=$T/base/dirtyinit-sud.pid DISU_BROKER_JAR=$T/jar DISU_PTY_LIBRARY=$T/lib DISU_BROKER_JAR_SHA256=$JAR_HASH DISU_PTY_LIB_SHA256=$LIB_HASH DISU_LAUNCHER_DEST=$T/base/launch.sh FAKE_STARTED=$T/started FAKE_DEXEC_ARGS=$T/dexec.args FAKE_DINIT_LOG=$T/dinit.log"
 # Healthy broker: no relay command or DEXEC is invoked.
 python3 - "$T/base/su.sock" <<'PY'
 import socket, sys
@@ -75,6 +80,7 @@ rm -f "$T/base/su.sock" "$T/dinit.log"
 env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 FAKE_PID= bash "$ROOT/scripts/disu-broker-start" >/dev/null || fail "missing broker should start through DEXEC"
 [ -e "$T/base/launch.sh" ] && ok "launcher staged with hash verification" || fail "launcher not staged"
 grep -q -- '-d toolbox /system/bin/sh' "$T/dexec.args" && ok "start uses toolbox DEXEC and shell launcher" || fail "wrong DEXEC invocation"
+grep -q '^stable-dexec dexec -d toolbox /system/bin/sh' "$T/dexec-bin.log" && ok "launch uses the separate stable DEXEC binary" || fail "stable DEXEC binary was bypassed"
 grep -q -- '10347' "$T/dexec.args" && ok "start passes the expected admin UID" || fail "admin UID not passed"
 rm -f "$T/base/su.sock" "$T/started" "$T/dexec.args" "$T/dinit.log" "$T/base/launch.sh"
 

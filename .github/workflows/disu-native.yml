@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution]
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1]
     paths:
       - "disu/**"
       - "companion/**"
@@ -13,9 +13,14 @@ on:
       - "agent.md"
       - ".github/workflows/disu-native.yml"
   pull_request:
+    branches: [feat/dirtyinit-sud-shim]
     paths:
       - "disu/**"
       - "companion/**"
+      - "init"
+      - "scripts/**"
+      - "docs/**"
+      - "README.md"
       - ".github/workflows/disu-native.yml"
   workflow_dispatch:
 permissions:
@@ -102,6 +107,8 @@ jobs:
               -o "dist/bin/$target" "disu/$target.c"
             "$READELF" -h -l -d "dist/bin/$target" > "dist/elf/$target.readelf.txt"
           done
+          cp dist/bin/disu_shim dist/bin/su
+          chmod 0755 dist/bin/su
           "$READELF" --version | head -1
       - name: Static analyze shim and JNI child paths
         shell: bash
@@ -123,6 +130,16 @@ jobs:
       - name: Run shim UID parser regression
         shell: bash
         run: bash disu/tests/test-shim-uid.sh
+
+      - name: Run DISU CLI and NetHunter host regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash disu/tests/test-disu-ctl-cli.sh
+          bash scripts/test-disu-broker-start.sh
+          bash scripts/test-disu-proot-mode.sh
+          bash scripts/test-kit-nethunter.sh
+          bash scripts/test-blocker-resolution.sh
       - name: Run module archive safety regression
         shell: bash
         run: |
@@ -140,10 +157,12 @@ jobs:
             disu/tests/DisuModuleProviderTest.java \
             disu/tests/DisuBrokerRequestQueueTest.java \
             disu/tests/DisuBrokerRequestControlDeviceTest.java \
+            disu/tests/DisuBrokerPolicyAndPromptTest.java \
             disu/runtime/DisuApprovalPolicy.java \
             disu/tests/DisuApprovalPolicyTest.java
           mkdir -p "$RUNNER_TEMP/disu-approval-base"
           DISU_BASE="$RUNNER_TEMP/disu-approval-base" java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuApprovalPolicyTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerPolicyAndPromptTest
           bash scripts/test-blocker-resolution.sh
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleProviderTest

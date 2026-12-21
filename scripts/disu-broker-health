@@ -22,11 +22,9 @@ else
   echo "socket=absent" >&2
   exit 69
 fi
-if [ -f "$BASE/persistent-grants.json" ]; then
-  echo "persistent_grants_sidecar=present (boot-scoped; entries from earlier boots are inactive)"
-else
-  echo "persistent_grants_sidecar=not_visible_or_absent (requires root-readable broker inspection)"
-fi
+# Permanent and timed grants share policy.json; the retired boot-scoped sidecar
+# is not an authorization source. Do not inspect or mutate any policy file here.
+echo "grant_store=policy.json (expires_at=0 means persistent until revoked)"
 EXPECTED_ADMIN_UID="${DISU_EXPECTED_ADMIN_UID:-$(id -u)}"
 if ! command -v "$CTL" >/dev/null 2>&1; then
   echo "broker_status=disu-ctl not found" >&2

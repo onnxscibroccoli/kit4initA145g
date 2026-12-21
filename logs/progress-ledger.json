@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "repository": "onnxscibroccoli/kit4initA145g",
-  "branch": "feat/dirtyinit-sud-shim",
+  "branch": "feat/disu-kali-production-rc1",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-21T01:10:00Z",
+  "updated_at": "2026-12-21T04:40:23Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -423,5 +423,86 @@
     },
     "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Termux-private libtalloc copy and ~/.cache/kali-proot directory created; ~/bin/nh-disu installed. No Kali rootfs, broker, grant, mount, or module state changed.",
     "status": "DEVICE VERIFIED HYBRID DISU-PROOT ROOT BRIDGE / TRUE CHROOT NOT ACCEPTED"
+  },
+  "integration_work": {
+    "status": "LOCAL_INTEGRATION_READY_PENDING_CI_AND_DEVICE_ACCEPTANCE",
+    "branch": "feat/disu-kali-production-rc1",
+    "base_branch": "feat/agentic-blocker-resolution",
+    "base_tip": "644973436f9f01a8d7d0b42830d6047aab77feb6",
+    "integrated_branch": "feat/kali-root-gui-prompt-spec-resolution",
+    "integrated_tip": "f25bd57ccc4695f82c6fd239778e8f37b5d605b6",
+    "shared_ancestor": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "commit": "PENDING_LOCAL_COMMIT",
+    "architecture": {
+      "protocol": "DISU v1 unchanged: 12-byte header, magic 0x44495355, max payload 65536, opcodes 0x01-0x0C",
+      "persistent_grants": "Single root-owned policy.json; expires_at=0 permanent until revoked; boot-scoped sidecar not authoritative",
+      "approval": "Allow Once request-scoped; Allow Always requires explicit confirmation; Deny removes UID grant; Manager can revoke one tap",
+      "identity": "SO_PEERCRED authoritative; Intent carries only broker-generated request ID; PackageManager maps peer UID",
+      "prompt": "Non-blocking am start for user 0 with NEW_TASK/EXCLUDE_FROM_RECENTS; overlay permission user-controlled; Android 15 BAL presentation not proven",
+      "nethunter": "scripts/kit-nethunter unified --mode root and --mode proot; root helper tracks owned mounts and reverse-unwinds; PRoot remains emulated UID 0",
+      "init": "After DNS checks: verify staged SHA256SUMS, stage DEX/JNI/disu-ctl by DirtyInit, invoke safe broker-start helper, register Manager UID; healthy broker is no-op",
+      "constraints": "No stock-hosts fallback, no /system/etc directory bind, no full /system overlay, no IPv6 transparent DNS claim, no stale-socket unlink"
+    },
+    "local_termux_host_tests": {
+      "scripts/test-filtering-defaults.sh": "PASS",
+      "disu/tests/test-shim-uid.sh": "PASS",
+      "disu/tests/test-disu-ctl-cli.sh": "PASS",
+      "scripts/test-blocker-resolution.sh": "PASS (27 checks)",
+      "scripts/test-disu-broker-start.sh": "PASS (8 checks)",
+      "scripts/test-disu-proot-mode.sh": "PASS",
+      "scripts/test-kit-nethunter.sh": "PASS",
+      "javac": "PASS (--release 8 -Xlint:all,-options -Werror)",
+      "DisuApprovalPolicyTest": "PASS (24 checks)",
+      "DisuBrokerPolicyAndPromptTest": "PASS",
+      "DisuBrokerRequestQueueTest": "PASS",
+      "DisuModuleArchiveTest": "PASS",
+      "DisuModuleProviderTest": "PASS",
+      "C syntax": "PASS (clang -std=c11 -Wall -Wextra -Werror -fsyntax-only disu/disu-ctl.c)",
+      "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)"
+    },
+    "ci": {
+      "status": "PENDING_NOT_RUN",
+      "workflow": ".github/workflows/disu-native.yml",
+      "expected_artifact": "disu-aarch64-manager-<commit>",
+      "required_outputs": [
+        "SHA256SUMS",
+        "BUILD_COMMIT",
+        "disu-broker-pty.jar",
+        "libdisu_pty.so",
+        "su",
+        "disu-ctl",
+        "disu-manager-debug.apk"
+      ]
+    },
+    "device": {
+      "status": "TARGET_IDENTITY_VERIFIED_RUNTIME_ACCEPTANCE_NOT_PROVEN",
+      "VERIFIED_ON_DEVICE": {
+        "model": "SM-A146U",
+        "sdk": "35",
+        "abi": "arm64-v8a",
+        "kernel": "6.6.127-android15-8-abA146USQUKEZJ3-4k",
+        "termux_uid": "10347",
+        "termux_context": "u:r:untrusted_app_27:s0"
+      },
+      "NOT_PROVEN": [
+        "Android 15 / One UI prompt presentation",
+        "post-reboot init artifact staging/start",
+        "Manager UID registration after reinstall",
+        "device broker restart policy persistence",
+        "direct chroot UID/GID/capabilities",
+        "Kali DNS in root and PRoot modes",
+        "Android bind visibility",
+        "zero leaked root-mode mounts"
+      ]
+    },
+    "evidence_labels": {
+      "SOURCE_DOCUMENTED": "RC1 architecture and runbook written in docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md",
+      "VERIFIED_BY_HOST_CI": "PENDING",
+      "VERIFIED_ON_DEVICE": "Target identity only; feature acceptance NOT_PROVEN",
+      "THEORIZED": "Android 15 background Activity launch may surface with the configured flags and user-granted overlay permission",
+      "NOT_PROVEN": "Prompt display, restart, root capability and mount/DNS runtime",
+      "UNAVAILABLE": "Transparent external IPv6 DNS interception"
+    },
+    "execution_safety": "No root commands, ~/init invocation, broker restart, overlay mutation, mount operation, or production artifact replacement was performed during this integration session."
   }
 }

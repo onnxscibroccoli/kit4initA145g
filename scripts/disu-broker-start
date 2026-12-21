@@ -5,6 +5,8 @@ fail() { echo "DISU_BROKER_START_FAIL: $*" >&2; exit 1; }
 
 DIRTYINIT="$DISU_DIRTYINIT"
 [ -n "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
+DEXEC="$DISU_DEXEC_BIN"
+[ -n "$DEXEC" ] || DEXEC="$DIRTYINIT"
 ADMIN_UID="$DISU_ADMIN_UID"
 [ -n "$ADMIN_UID" ] || ADMIN_UID="$(id -u)"
 BASE="$DISU_BASE"
@@ -30,6 +32,7 @@ EXPECTED_LIB="$DISU_PTY_LIB_SHA256"
 HEALTH="$SCRIPT_DIR/disu-broker-health"
 
 [ -x "$DIRTYINIT" ] || fail "DirtyInit relay client missing: $DIRTYINIT"
+[ -x "$DEXEC" ] || fail "stable DEXEC binary missing: $DEXEC"
 [ -f "$LAUNCHER_SOURCE" ] || fail "broker daemon launcher source missing"
 command -v "$CTL" >/dev/null 2>&1 || fail "disu-ctl missing; cannot verify broker after start"
 [ -f "$HEALTH" ] || fail "broker health helper missing"
@@ -80,7 +83,7 @@ fi
 
 # The launcher omits --foreground; DisuBroker.main starts a detached setsid child.
 set +e
-"$DIRTYINIT" dexec -d toolbox /system/bin/sh "$LAUNCHER_DEST" "$ADMIN_UID"
+"$DEXEC" dexec -d toolbox /system/bin/sh "$LAUNCHER_DEST" "$ADMIN_UID"
 dexec_rc=$?
 set -e
 

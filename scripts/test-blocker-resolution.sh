@@ -10,66 +10,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
-# --- kit-nethunter ---
-export KIT_NH_HOME="$T/nh"
-export KIT_NH_ROOTFS="$KIT_NH_HOME/kali-arm64"
-mkdir -p "$KIT_NH_HOME"
-NH=scripts/kit-nethunter
-out=$(bash $NH status)
-[[ "$out" == *'status=PARTIAL_DEVICE_VERIFIED'* ]] && ok || fail "status label"
-if bash $NH check >/dev/null 2>&1; then fail "check should fail without rootfs"; fi; ok
-mkdir -p "$KIT_NH_HOME/kali-arm64/bin"
-# A sentinel "installer" that would create a marker if executed.
-printf '#!/bin/sh\ntouch "%s/installer-ran"\n' "$T" > "$KIT_NH_HOME/install-nethunter-termux"
-chmod +x "$KIT_NH_HOME/install-nethunter-termux"
-printf '#!/bin/sh\ntouch "%s/rootfs-sh-ran"\n' "$T" > "$KIT_NH_HOME/kali-arm64/bin/sh"
-chmod +x "$KIT_NH_HOME/kali-arm64/bin/sh"
-bash $NH check >/dev/null && ok || fail "check should pass with fixture rootfs"
-bash $NH status >/dev/null
-[ ! -e "$T/installer-ran" ] && [ ! -e "$T/rootfs-sh-ran" ] && ok || fail "inspection executed untrusted content"
-out="$(bash $NH start --mode user)"
-out=$(echo "$out")
-[[ "$out" == *'dry run only'* ]] && ok || fail "user start must be dry-run by default"
-set +e
-bash $NH start --mode user --execute >/dev/null 2>&1
-rc=$?
-set -e
-[ "$rc" -eq 78 ] && ok || fail "user execution must fail closed until bind lifecycle exists"
-out=$(echo "$out")
-[[ "$out" == *'plan_bind=/sdcard:/sdcard'* ]] && ok || fail "allowlisted binds planned"
-if bash $NH start --mode user --bind /:/ >/dev/null 2>&1; then fail "bind of / must be rejected"; fi; ok
-if bash $NH start --mode disu-root >/dev/null 2>&1; then fail "disu-root without grant id must be refused"; fi; ok
-if bash $NH start --mode disu-root --grant-id 'bad id;' >/dev/null 2>&1; then fail "malformed grant id must be refused"; fi; ok
-if bash $NH start --mode disu-root --grant-id req-1 --scope all >/dev/null 2>&1; then fail "unsupported scope must be refused"; fi; ok
-# Broker status unavailable -> refuse.
-if KIT_NH_DISU_CTL="$T/no-such-ctl" bash $NH start --mode disu-root --grant-id req-1 >/dev/null 2>&1; then fail "missing broker must refuse"; fi; ok
-cat > "$T/fake-ctl-deny" <<'EOF'
-#!/bin/sh
-exit 1
-EOF
-chmod +x "$T/fake-ctl-deny"
-if KIT_NH_DISU_CTL="$T/fake-ctl-deny" bash $NH start --mode disu-root --grant-id req-1 >/dev/null 2>&1; then fail "broker status failure must refuse"; fi; ok
-cat > "$T/fake-ctl-ok" <<'EOF'
-#!/bin/sh
-echo "status ok"
-EOF
-chmod +x "$T/fake-ctl-ok"
-out="$(KIT_NH_DISU_CTL="$T/fake-ctl-ok" bash $NH start --mode disu-root --grant-id req-1)"
-out=$(echo "$out")
-[[ "$out" == *'plan_authorization=DISU su shim'* ]] && ok || fail "disu-root plan"
-cat > "$T/fake-su-marker" <<EOF
-#!/bin/sh
-touch "$T/su-was-invoked"
-exit 0
-EOF
-chmod +x "$T/fake-su-marker"
-set +e
-KIT_NH_DISU_CTL="$T/fake-ctl-ok" KIT_NH_SU="$T/fake-su-marker" bash $NH start --mode disu-root --grant-id req-1 --execute >/dev/null 2>&1
-rc=$?
-set -e
-[ "$rc" -eq 78 ] && ok || fail "disu-root execution must fail closed until bind lifecycle exists"
-[ ! -e "$T/su-was-invoked" ] && ok || fail "blocked execution invoked su"
-if bash $NH start --mode root >/dev/null 2>&1; then fail "unknown mode must be rejected"; fi; ok
+# --- unified NetHunter CLI ---
+bash scripts/test-kit-nethunter.sh && ok || fail "unified root/proot NetHunter CLI"
+bash scripts/test-disu-proot-mode.sh && ok || fail "PRoot + DISU root-bridge mode"
 
 # --- stage-busybox ---
 SB=scripts/stage-busybox
