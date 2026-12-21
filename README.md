@@ -368,3 +368,8 @@ The new DEX was launched in an isolated Android app_process and its provider sta
 ### Production provider-RPC cutover — 2026-12-20
 
 The commit-bound broker JAR was deployed to the production DISU broker with a pre-deployment backup at /data/local/tmp/disu-update-pre-provider-24931. The broker restarted from PID 19320 to PID 8854. Production status still reports admin UID 10347, Manager UID 10411, allow_all_cli=false and two existing grants. The new module_backend_status RPC is live and reports Magisk/KernelSU unavailable; a provider install attempt fails closed when the provider is absent. The production module list remains empty and policy was not changed.
+
+
+## KernelSU compatibility audit — 2026-12-21
+
+The exact A146USQUKEZJ3 AP firmware package is present on the external SD, but it is not the Samsung Open Source kernel source package. The staged LKM candidates have a vermagic mismatch against the running kernel, and `CONFIG_MODVERSIONS=y` means symbol CRC compatibility is also required. No module was loaded. See [the device-specific compatibility audit](notes/kernel-su-compatibility-audit-20261221.md) for artifact hashes, execution results, and remaining build gates.
