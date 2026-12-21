@@ -2,6 +2,8 @@
 
 Status: normative product and runtime specification. This document supersedes older notes that describe stock hosts as the current desired state, treat the approved blocklist as review-only, or describe hosts/DNS as frozen or out of scope.
 
+**Update (2026-12-20, feat/agentic-blocker-resolution):** Theorized extensions for development continuity are marked below. They remain NOT YET DEVICE-VERIFIED.
+
 ## 1. Required default state
 
 The approved hosts filter and Broccoli DNS are mandatory default-on services. The product's normal operating state is:
@@ -85,6 +87,11 @@ The companion app must provide a first-class Superuser Requests screen:
 5. The broker rechecks policy immediately before spawn; default is deny. Grants are UID-scoped and time-limited. No implicit allow-all, package-name trust, silent auto-grant, or grant-on-install.
 6. Record request, decision, grant, revoke, expiry, and execution outcome in append-only audit data. The UI exposes active grants and revoke actions.
 7. If the Manager is unavailable, locked, or unregistered, requests remain denied; no fallback to permissive behavior.
+
+**Theorized extension (feat/agentic-blocker-resolution, NOT YET DEVICE-VERIFIED):**
+- Request `SYSTEM_ALERT_WINDOW` and implement a floating overlay dialog for pending requests so approval can occur without bringing the Activity to the foreground.
+- Add an **Allow always** option that creates a persistent (or multi-year TTL) grant after an additional confirmation dialog containing the exact phrase `I_ACCEPT_PERSISTENT_ROOT_RISK`. This supports fluid Kali/dev workflows while remaining explicit, audited, and revocable.
+- Overlay visibility does not constitute authorization; only the authenticated control RPC from the registered Manager UID is accepted.
 
 The current DISU protocol's 0x09/0x0A control plane supports status/policy/audit and the bounded module-package RPCs (`module_install`, `module_enable`, `module_disable`, `module_remove`, `module_list`, `module_inspect`, and `modules_disable_all`). The package store is inert: enable/disable only changes DISU metadata; no module script, service hook, boot hook, or system overlay is executed or installed. Module opcodes 0x0B/0x0C remain reserved. The Manager now contains KernelSU Modules and Magisk Modules Alt Repo JSON v2 adapters, a custom JSON v1 adapter, repository management, catalog browsing, release provenance/digest display, bounded HTTPS download, and inert package staging. A bounded in-memory pending-request queue and Manager approval UI support request listing, allow-once, deny, and bounded grant decisions through authenticated control RPC. On 2026-12-20, the `425f866` broker was deployed to production PID 19320. A live ungranted `su` request from UID 10347 entered the queue; authenticated allow-once resumed `/system/bin/id` as UID 0 (exit 0), and a second request was denied with EACCES (13)/exit 126. The queue drained; `allow_all_cli=false` and no UID-10347 grant was created. The Manager package UID was re-registered as 10411 after reinstall. Its direct UI RPC still needs a fresh app launch/probe. The queue remains in-memory, clears on broker restart, and waits 45 seconds before default-deny. Do not claim active Magisk/KernelSU module loading: the package store is inert and does not execute hooks.
 
