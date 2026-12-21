@@ -124,7 +124,7 @@ DISU CLI requests remain subject to `SO_PEERCRED`, default-deny policy, bounded 
 - **Restore boundary:** `overlay-image-restore` is guarded manual recovery, not the normal boot path. Never restore over an attached or mounted image.
 - **Broker restoration gap:** stage DISU artifacts in persistent storage with a hash manifest. The automatic broker start/health-check step is still required in `init`; do not claim full one-command restoration until implemented and tested.
 
-See [Termux CLI, reboot, BusyBox and NetHunter guide](docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md) for the detailed command map and integration blueprint.
+See [Termux CLI, reboot, BusyBox and NetHunter guide](https://github.com/onnxscibroccoli/kit4initA145g/blob/feature/kali-nethunter/docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md) for the detailed command map and integration blueprint.
 
 ## Goals
 
