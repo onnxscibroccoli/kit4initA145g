@@ -1,0 +1,40 @@
+#!/bin/sh
+# kit-nethunter — Theorized Kali NetHunter launcher under DISU control
+# Status: STUB / THEORIZED / NOT YET DEVICE-VERIFIED
+# Full root inside chroot requires explicit DISU grant (GUI Allow once/always or pre-grant).
+# Does not imply unrestricted Android root outside the chroot.
+
+set -eu
+
+ROOTFS="${HOME}/kali-arm64"
+ARCHIVE="${HOME}/kali-nethunter-rootfs-full-arm64.tar.xz"
+MODE="status"
+
+usage() {
+  echo "Usage: $0 {status|check|start|stop}" >&2
+  echo "  start --mode user | --mode disu-root [--grant-id ID]" >&2
+  exit 1
+}
+
+case "${1:-status}" in
+  status|check)
+    echo "THEORIZED preflight:"
+    echo "  rootfs: $ROOTFS"
+    echo "  archive: $ARCHIVE"
+    if [ -d "$ROOTFS" ]; then echo "  rootfs present"; else echo "  rootfs MISSING (recover historical artifact)"; fi
+    if [ -f "$ARCHIVE" ]; then echo "  archive present"; else echo "  archive MISSING"; fi
+    echo "  DISU broker: (check with disu-ctl status — not implemented in stub)"
+    echo "  Status: NOT YET INTEGRATED — see docs/THEORIZED-AGENTIC-BLOCKER-RESOLUTION.md"
+    ;;
+  start)
+    echo "THEORIZED: would launch chroot after preflight and DISU authorization."
+    echo "  --mode disu-root requires GUI pop-up approval or existing grant."
+    echo "  Scoped binds only; cleanup on stop."
+    ;;
+  stop)
+    echo "THEORIZED: reversible cleanup of mounts and processes."
+    ;;
+  *)
+    usage
+    ;;
+esac
