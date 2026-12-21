@@ -33,8 +33,8 @@ printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "relay contex
 status_class initialized "manual relay verified"
 
 # Require a healthy, default-deny DISU broker after the operator initializes
-# the manual DirtyInit relay. This is a read-only gate; it never restarts or
-# replaces a broker. Broker auto-start remains a separate, not-yet-verified step.
+# the manual DirtyInit relay. This is an idempotent reconcile gate: it leaves a
+# healthy broker untouched and starts a missing broker only after strict checks.
 DISU_START_HELPER="$HOME/kit4initA145g/scripts/disu-broker-start"
 [ -f "$DISU_START_HELPER" ] || fail "DISU broker start/health helper missing"
 DISU_DIRTYINIT="$DIRTYINIT" DISU_ADMIN_UID="$(id -u)" bash "$DISU_START_HELPER" || fail "DISU broker reconcile failed; refusing overlay/DNS bootstrap"

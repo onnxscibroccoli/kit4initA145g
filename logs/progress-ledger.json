@@ -399,9 +399,10 @@
       "launcher_stage_copy_chmod_hash_cleanup": "PASS; temporary probe file removed",
       "dirtyinit_process_scan": "PASS: ps -eAT sees broker; pgrep pattern returned no match and is not used by helper",
       "broker_start_helper": "PASS healthy no-op on current active broker; start path not run to avoid disrupting live broker",
-      "android_shell_launcher_syntax": "PASS: toolbox DEXEC /system/bin/sh -n; temporary file hash-checked and removed"
+      "android_shell_launcher_syntax": "PASS: toolbox DEXEC /system/bin/sh -n; temporary file hash-checked and removed",
+      "live_init": "UPDATED: guarded broker reconcile block inserted after manual relay check; syntax checked; backup hash 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3"
     },
-    "device_mutations": "No broker/grant/mount/chroot/module/rootfs/~/init runtime state changed; temporary launcher staging probe was removed.",
+    "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3.",
     "status": "SOURCE-IMPLEMENTED / HOST-TESTED / DEVICE NO-OP VERIFIED / POST-REBOOT START NOT ACCEPTED"
   }
 }
