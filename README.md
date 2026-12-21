@@ -76,6 +76,56 @@ The original 256 MiB scratch image survived reboot and matched its recorded SHA-
 
 The Termux runsv service attempts to snapshot the image every 30 minutes to `/storage/3639-6563/overlay-backups`. It must freeze `/dev/.overlay` through the init relay before copying, verify snapshot SHA-256 and ext4 consistency, then thaw. If freeze fails (for example, EBUSY while overlay mounts are active), it must defer and retain the previous LKG; never copy a live mounted image. The current backup script maintains one verified `overlay_scratch.img.LKG` plus its SHA-256 manifest; older timestamped recovery snapshots are retained as historical fallback. The Termux:Boot hook requests an initial backup after reboot. A full reboot-start test remains pending. See [the detailed recovery and restore procedure](notes/overlay-image-recovery-backup-20261218.md), [the DirtyInit source patch](patches/dirtyinit-overlay-image-safety-20261218.patch), [the backup script](scripts/overlay-image-backup), and [the fail-closed restore helper](scripts/overlay-image-restore).
 
+## Termux command-line operation
+
+The supported operator workflow is Termux CLI first. DISU is not limited to the Manager APK: the repository builds and documents a command-line `su` shim and `disu-ctl` client. The Manager is an optional approval/management UI; it does not replace the CLI or bypass broker authorization.
+
+### Session startup and reconciliation
+
+After reboot, Android does not preserve the DirtyInit relay, mount namespace, bind mounts, OverlayFS mounts, DNS processes/firewall rules, or detached DISU broker. Persistent files and verified artifacts remain on storage, but privileged runtime state must be re-established.
+
+1. Launch the external SamsungRootKit / DirtyInit app workflow and manually initialize the DirtyInit relay. Termux:Boot cannot create this privilege or silently trigger the exploit.
+2. Open Termux and run:
+   ```bash
+   cd "$HOME/kit4initA145g"
+   chmod 700 "$HOME/init"
+   "$HOME/init"
+   ```
+3. The bootstrap verifies the live `u:r:init:s0` relay, reconciles the existing scratch image and `/vendor`, `/system_ext`, `/product` overlays, verifies and binds the approved hosts file, starts/verifies Broccoli DNS, and attempts a freeze-safe SD LKG snapshot.
+4. If the relay is not live, stop and repeat external app initialization. Do not run privileged operations through an unprivileged shell.
+
+**Current integration gap:** the committed `init` script reconciles OverlayFS, hosts, DNS and image backup, but does not itself start the detached DISU broker. The production broker was deployed manually through the documented app_process DEX/JNI path. Therefore, “one `~/init` run restores the complete broker state” is a target acceptance requirement, not a verified property of the committed bootstrap. Add an idempotent, health-checked broker start/reconcile step after relay validation, without weakening default-deny or restarting a healthy broker.
+
+### CLI command reference
+
+| Command | Purpose |
+|---|---|
+| `~/dirtyinit id` | Verify manually initialized root relay and context |
+| `~/dirtyinit mount` | Inspect init-context mount table |
+| `~/dirtyinit overlay status` | Inspect OverlayFS state |
+| `~/dirtyinit overlay setup /vendor` | Reconcile vendor overlay |
+| `~/dirtyinit overlay setup /system_ext` | Reconcile system_ext overlay |
+| `~/dirtyinit overlay setup /product` | Reconcile product overlay |
+| `~/init` | Termux bootstrap for overlays, hosts, DNS and safe LKG snapshot |
+| `~/bin/overlay-image-backup` | Freeze-safe verified SD snapshot; defers on freeze failure |
+| `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` | Explicit offline restore; refuses while image mounted/attached |
+| `disu-ctl status` | Query broker status (requires broker and authorized control identity) |
+| `disu-ctl list` | List active grants |
+| `disu-ctl log --tail 50` | Read recent audit records (authorized control identity required) |
+| `su -c 'id'` | Exercise staged DISU shim after explicit UID grant |
+
+DISU CLI requests remain subject to `SO_PEERCRED`, default-deny policy, bounded grants and audit. Do not enable `allow_all_cli` for convenience. Build and protocol details are in [DISU README](disu/README.md).
+
+### Persistence and reboot model
+
+- **Persistent on storage:** repository checkout, DirtyInit CLI files, stable DEXEC binary, staged DISU DEX/JNI/shim/control artifacts, approved hosts backing file, DNS configuration, and verified SD LKG image/manifest.
+- **Not persistent across reboot:** manual DirtyInit relay, init mount namespace, loop attachment and `/dev/.overlay`, OverlayFS mounts, `/system/etc/hosts` bind, DNS processes/firewall rules, and detached DISU broker.
+- **External app prerequisite:** after reboot, initialize DirtyInit through the external SamsungRootKit/DirtyInit app. Then run `~/init` from Termux. Termux:Boot is unprivileged; its existing hook starts the backup supervisor and requests a backup only.
+- **Restore boundary:** `overlay-image-restore` is guarded manual recovery, not the normal boot path. Never restore over an attached or mounted image.
+- **Broker restoration gap:** stage DISU artifacts in persistent storage with a hash manifest. The automatic broker start/health-check step is still required in `init`; do not claim full one-command restoration until implemented and tested.
+
+See [Termux CLI, reboot, BusyBox and NetHunter guide](docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md) for the detailed command map and integration blueprint.
+
 ## Goals
 
 - Persistent system OverlayFS using DirtyInit temporary root.
