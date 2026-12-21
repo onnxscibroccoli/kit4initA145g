@@ -75,3 +75,8 @@
 5. Update ledger and CI.
 
 All implementation in this branch is for testing the resolution path. Do not deploy to production without independent review and acceptance.
+
+
+## Implementation boundary update — 2026-12-21
+
+The current `scripts/kit-nethunter` is a read-only preflight and dry-run planner. Its `--execute` option fails closed with exit 78 because scoped bind-mount setup, mount-namespace isolation, ownership tracking, and reverse-order cleanup are not implemented. The `--grant-id` value is an audit reference only; it is not a broker-issued credential. No Kali chroot launch or Android-wide root bind is currently available through this script.
