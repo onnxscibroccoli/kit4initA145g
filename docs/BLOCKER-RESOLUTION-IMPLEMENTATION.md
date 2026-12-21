@@ -1,0 +1,93 @@
+# Blocker Resolution Implementation — feat/agentic-blocker-resolution
+
+**Status:** THEORIZED / TEST IMPLEMENTATION / NOT YET DEVICE-VERIFIED
+**Base:** `feat/dirtyinit-sud-shim` @ `ca689c36fd732af6ace6e81bee8967b617b36cce`
+**Companion branch docs:** `feature/kali-nethunter` @ `aa439e70b0e40783f05453c8bb00f289292cc69a`
+
+This document describes the code-level test implementation that accompanies
+[THEORIZED-AGENTIC-BLOCKER-RESOLUTION.md](THEORIZED-AGENTIC-BLOCKER-RESOLUTION.md).
+Nothing in this document was run on the SM-A146U. Host-side unit tests and an
+Android build/lint pass are the only evidence. Historical device facts cited
+below come from the existing repository records and are not re-verified here.
+
+## Safety invariants preserved
+
+- Default-deny remains the baseline. An ungranted `su` request is queued and
+  denied if no decision arrives within the existing 45-second window, if the
+  queue is full, if the broker is stopping, or if the Manager is unavailable.
+- Caller identity still comes only from kernel `SO_PEERCRED`.
+- Decisions are accepted only from UID 0, the admin UID, or the registered
+  Manager UID (`handleRequestControl` controller check is unchanged).
+- No silent grants: every new decision path requires an explicit Manager action,
+  and the persistent path additionally requires a confirmation token.
+- No untrusted script is executed during inspection: `kit-nethunter status`
+  and `check` only stat/hash files; module inspection is unchanged.
+- Fail closed on errors: unreadable boot ID, unsafe or malformed persistent
+  sidecar, missing broker status, invalid decisions and unknown states all deny.
+- `policy.json` format is unchanged; persistent grants live in a separate
+  root-private sidecar `persistent-grants.json`.
+- Frozen infrastructure (`~/init`, hosts bind, Broccoli DNS, OverlayFS mounts,
+  scratch image, DirtyInit binaries) is not modified.
+- Mandatory hosts/DNS defaults are unchanged; `scripts/test-filtering-defaults.sh`
+  still passes.
+
+## Blockers and resolutions
+
+| # | Prohibitive constraint (source) | Theorized resolution in this branch | Evidence |
+|---|---|---|---|
+| 1 | Default-deny vs interactive prompting; Gate 6 partial (docs/CORE-DEFAULTS §5 "GUI superuser request flow"; disu/README "Remaining Gate 6 boundary") | Manager polls authenticated `request_list` every 2 s **while the Activity is resumed** and opens the decision dialog for each new pending request. Choices: **Allow once**, **Allow always…** (bounded 15 min / 1 h / 24 h, or until reboot/revocation), **Deny**. Dismissing without a choice leaves the request pending until broker default-deny. No `SYSTEM_ALERT_WINDOW` permission is added. | Kotlin compiled in Manager debug build + lint (see ledger); not device-tested |
+| 2 | No "Allow always" persistent path (disu/README "Policy and audit": grants are time-limited) | New `request_decide` decision `allow_always` requires `confirm=I_ACCEPT_PERSISTENT_GRANT`. Creates a UID-scoped grant bound to the current kernel boot ID; inactive after reboot; revoked by the existing `deny --uid` control op; listed by `list`. Bounded "Allow always" reuses existing `grant` with TTL. | `disu/tests/DisuApprovalPolicyTest.java` host test |
+| 3 | Kali NetHunter not integrated (feature/kali-nethunter docs §6) | `scripts/kit-nethunter` implements `status`, `check`, `mounts`, `start --mode user`, `start --mode disu-root --grant-id ID`, `stop`. Dry-run unless `--execute`. `disu-root` requires a grant ID, scope `nethunter`, and a successful read-only `disu-ctl status`; it launches only through the DISU `su` shim so the broker decides. Bind allowlist only; never binds all of Android `/`. | `scripts/test-blocker-resolution.sh` |
+| 4 | Broker not restored after reboot (README "Persistence and reboot model") | `scripts/disu-broker-health` read-only check of socket, sidecar and broker status. `~/init` is frozen and untouched; automatic broker start remains future work. | shell test |
+| 5 | Inert package store / module activation safety (docs/DISU-MODULE-COMPATIBILITY matrix M3–M6) | `scripts/module-activation-gate` reports whether activation would be eligible from an M3–M6 status file; blocks on unknown/unpassed gates and on hosts/DNS overrides. Activates nothing. Store remains inert. | shell test |
+| 6 | No full `/system` overlay (MS_PRIVATE / erofs root) | `scripts/system-bind-plan` prints file-level bind staging plans under `/dev/.overlay/system_bind/planned/`, rejects directories, non-/system paths, traversal, and `/system/etc/hosts` unless `--maintenance-hosts`. Never mounts. | shell test |
+| 7 | External IPv6 DNS interception unverified (README "IPv6 interception barriers") | `scripts/dns-ipv6-capability` read-only report; keeps "NOT VERIFIED; not claimed". No firewall change. | shell test |
+| 8 | BusyBox proposed only (feature/kali-nethunter docs §5) | `scripts/stage-busybox` stages a SHA-256-pinned binary into a private tools dir with overwrite guard and rollback; never touches `/system/bin/toybox`. No BusyBox binary is bundled. | shell test |
+
+## Design note on the approval pop-up
+
+The earlier branch document proposed requesting `SYSTEM_ALERT_WINDOW` for a
+floating overlay. This implementation deliberately does not add that permission:
+the pop-up appears when the Manager is open, which needs no special access.
+A background heads-up notification or overlay would be a separate, explicitly
+approved feature. If the Manager is closed, requests stay pending and are denied
+after 45 seconds, exactly as before.
+
+## Grant-ID caveat for Kali
+
+The DISU protocol has no grant-ID concept; grants are UID-scoped. The
+`--grant-id` argument to `kit-nethunter` is an operator-supplied audit
+reference. Authorization itself is performed by the broker when the `su` shim
+connects, using `SO_PEERCRED` and policy. The launcher cannot and does not
+create a grant.
+
+## Files
+
+Added:
+- `disu/runtime/DisuApprovalPolicy.java`
+- `disu/tests/DisuApprovalPolicyTest.java`
+- `scripts/kit-nethunter` (replaces the earlier stub on this branch)
+- `scripts/stage-busybox`
+- `scripts/system-bind-plan`
+- `scripts/disu-broker-health`
+- `scripts/dns-ipv6-capability`
+- `scripts/module-activation-gate`
+- `scripts/test-blocker-resolution.sh`
+- `docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md`
+
+Modified:
+- `disu/runtime/DisuBroker.java` — `allow_always` decision, boot-scoped persistent sidecar, revoke/list integration.
+- `companion/app/src/main/java/com/onnxscibroccoli/disumanager/MainActivity.kt` — foreground approval pop-up and Allow always choices.
+- `.github/workflows/disu-native.yml` — run on this branch; compile and run the new tests.
+- `logs/progress-ledger.json` — theorized entry.
+- `README.md` — link to this document.
+
+## Required on-device verification (not done)
+
+1. Build the DEX/JNI broker from this branch and deploy only to an isolated `DISU_BASE`/socket.
+2. Verify Manager pop-up appears for a queued request and that Allow once / bounded / persistent / Deny behave as specified.
+3. Verify non-Manager UIDs cannot call `request_decide`.
+4. Verify persistent grant survives broker restart within the same boot and is inactive after reboot.
+5. Verify revocation via `disu-ctl deny --uid`.
+6. Recover and hash Kali rootfs artifacts before any `kit-nethunter start --execute`.
+7. Confirm `persistent-grants.json` is created root-owned mode 0600 on Android.

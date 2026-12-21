@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# disu-broker-health — read-only post-reboot DISU broker health check.
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+#
+# The committed ~/init does not start or health-check the detached DISU broker
+# (see feature/kali-nethunter docs section 3). ~/init is frozen infrastructure,
+# so this helper is separate and read-only:
+#  - never starts, stops, restarts or kills a broker;
+#  - never creates privilege; it reports whether the manual DirtyInit relay is
+#    expected to have been initialized by the operator;
+#  - reports socket presence, optional disu-ctl status and pending queue state.
+set -euo pipefail
+
+BASE="${DISU_BASE:-/data/local/tmp/disu}"
+SOCK="$BASE/su.sock"
+CTL="${DISU_CTL:-disu-ctl}"
+
+echo "status=THEORIZED_NOT_DEVICE_VERIFIED"
+echo "base=$BASE"
+if [ -S "$SOCK" ]; then echo "socket=present"; else echo "socket=absent"; fi
+if [ -f "$BASE/persistent-grants.json" ]; then
+  echo "persistent_grants_sidecar=present (boot-scoped; entries from earlier boots are inactive)"
+else
+  echo "persistent_grants_sidecar=absent"
+fi
+if command -v "$CTL" >/dev/null 2>&1; then
+  if out="$("$CTL" status 2>&1)"; then echo "broker_status=$out"; else echo "broker_status=unavailable: $out"; fi
+else
+  echo "broker_status=disu-ctl not found"
+fi
+echo "action=none (read-only; start the broker manually only after the operator initializes the DirtyInit relay)"

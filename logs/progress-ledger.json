@@ -306,5 +306,29 @@
       "production_status": "status responds; admin_uid=10347; manager_uid=10411; allow_all_cli=false; grants=2; module_list=no modules",
       "policy": "unchanged; no grant or UID mutation"
     }
+  },
+  "agentic_blocker_resolution": {
+    "status": "THEORIZED / NOT YET DEVICE-VERIFIED",
+    "branch": "feat/agentic-blocker-resolution",
+    "base": "ca689c36fd732af6ace6e81bee8967b617b36cce (feat/dirtyinit-sud-shim)",
+    "built_on_branch_commits": [
+      "ed29f90",
+      "6edf760",
+      "64e69bc"
+    ],
+    "changes": [
+      "Manager foreground approval pop-up: polls authenticated request_list while resumed; Allow once, Allow always (bounded 15m/1h/24h or until reboot/revocation), Deny; no SYSTEM_ALERT_WINDOW.",
+      "Broker request_decide accepts allow_always only with confirm=I_ACCEPT_PERSISTENT_GRANT and a readable boot ID; persistent grants stored in root-private persistent-grants.json bound to boot ID; revoked by deny --uid; listed by list.",
+      "scripts/kit-nethunter: read-only status/check, dry-run start, disu-root requires grant id + broker status and launches only via DISU su shim; bind allowlist.",
+      "Planner/staging helpers: system-bind-plan, stage-busybox, module-activation-gate, disu-broker-health, dns-ipv6-capability."
+    ],
+    "safety": [
+      "default-deny unchanged; 45 s pending timeout unchanged",
+      "SO_PEERCRED identity unchanged; decisions only from root/admin/registered Manager UID",
+      "no silent grants; persistent grant requires explicit confirmation",
+      "inspection never executes installer/rootfs content",
+      "frozen infrastructure and mandatory hosts/DNS defaults unchanged"
+    ],
+    "device_verification": "NOT PERFORMED"
   }
 }

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Host regression for theorized blocker-resolution helpers.
+# THEORIZED / NOT YET DEVICE-VERIFIED. Uses temporary fixture directories only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+pass=0
+ok() { pass=$((pass+1)); }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+# --- kit-nethunter ---
+export KIT_NH_HOME="$T/nh"
+mkdir -p "$KIT_NH_HOME"
+NH=scripts/kit-nethunter
+out=$(bash $NH status)
+[[ "$out" == *'status=THEORIZED_NOT_DEVICE_VERIFIED'* ]] && ok || fail "status label"
+if bash $NH check >/dev/null 2>&1; then fail "check should fail without rootfs"; fi; ok
+mkdir -p "$KIT_NH_HOME/kali-arm64/bin"
+# A sentinel "installer" that would create a marker if executed.
+printf '#!/bin/sh\ntouch "%s/installer-ran"\n' "$T" > "$KIT_NH_HOME/install-nethunter-termux"
+chmod +x "$KIT_NH_HOME/install-nethunter-termux"
+printf '#!/bin/sh\ntouch "%s/rootfs-sh-ran"\n' "$T" > "$KIT_NH_HOME/kali-arm64/bin/sh"
+chmod +x "$KIT_NH_HOME/kali-arm64/bin/sh"
+bash $NH check >/dev/null && ok || fail "check should pass with fixture rootfs"
+bash $NH status >/dev/null
+[ ! -e "$T/installer-ran" ] && [ ! -e "$T/rootfs-sh-ran" ] && ok || fail "inspection executed untrusted content"
+out="$(bash $NH start --mode user)"
+out=$(echo "$out")
+[[ "$out" == *'dry run only'* ]] && ok || fail "user start must be dry-run by default"
+out=$(echo "$out")
+[[ "$out" == *'plan_bind=/sdcard:/sdcard'* ]] && ok || fail "allowlisted binds planned"
+if bash $NH start --mode user --bind /:/ >/dev/null 2>&1; then fail "bind of / must be rejected"; fi; ok
+if bash $NH start --mode disu-root >/dev/null 2>&1; then fail "disu-root without grant id must be refused"; fi; ok
+if bash $NH start --mode disu-root --grant-id 'bad id;' >/dev/null 2>&1; then fail "malformed grant id must be refused"; fi; ok
+if bash $NH start --mode disu-root --grant-id req-1 --scope all >/dev/null 2>&1; then fail "unsupported scope must be refused"; fi; ok
+# Broker status unavailable -> refuse.
+if KIT_NH_DISU_CTL="$T/no-such-ctl" bash $NH start --mode disu-root --grant-id req-1 >/dev/null 2>&1; then fail "missing broker must refuse"; fi; ok
+cat > "$T/fake-ctl-deny" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$T/fake-ctl-deny"
+if KIT_NH_DISU_CTL="$T/fake-ctl-deny" bash $NH start --mode disu-root --grant-id req-1 >/dev/null 2>&1; then fail "broker status failure must refuse"; fi; ok
+cat > "$T/fake-ctl-ok" <<'EOF'
+#!/bin/sh
+echo "status ok"
+EOF
+chmod +x "$T/fake-ctl-ok"
+out="$(KIT_NH_DISU_CTL="$T/fake-ctl-ok" bash $NH start --mode disu-root --grant-id req-1)"
+out=$(echo "$out")
+[[ "$out" == *'plan_authorization=disu su shim'* ]] && ok || fail "disu-root plan"
+cat > "$T/fake-su-deny" <<'EOF'
+#!/bin/sh
+echo "su: authorization/spawn denied" >&2
+exit 126
+EOF
+chmod +x "$T/fake-su-deny"
+set +e
+KIT_NH_DISU_CTL="$T/fake-ctl-ok" KIT_NH_SU="$T/fake-su-deny" bash $NH start --mode disu-root --grant-id req-1 --execute >/dev/null 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 126 ] && ok || fail "denied su must propagate failure, got $rc"
+[ ! -e "$T/rootfs-sh-ran" ] && ok || fail "denied launch executed rootfs content"
+if bash $NH start --mode root >/dev/null 2>&1; then fail "unknown mode must be rejected"; fi; ok
+
+# --- stage-busybox ---
+SB=scripts/stage-busybox
+export KIT_TOOLS_DIR="$T/tools/bin"
+printf 'fake busybox\n' > "$T/bb"
+sum="$(sha256sum "$T/bb" | awk '{print $1}')"
+if bash $SB --source "$T/bb" >/dev/null 2>&1; then fail "missing sha must fail"; fi; ok
+if bash $SB --source "$T/bb" --sha256 "$(printf '0%.0s' $(seq 64))" >/dev/null 2>&1; then fail "bad sha must fail"; fi; ok
+bash $SB --source "$T/bb" --sha256 "$sum" >/dev/null && ok || fail "staging with correct sha"
+[ -x "$KIT_TOOLS_DIR/busybox" ] && ok || fail "staged binary missing"
+if bash $SB --source "$T/bb" --sha256 "$sum" >/dev/null 2>&1; then fail "overwrite without --replace must fail"; fi; ok
+printf 'fake busybox v2\n' > "$T/bb2"
+sum2="$(sha256sum "$T/bb2" | awk '{print $1}')"
+bash $SB --source "$T/bb2" --sha256 "$sum2" --replace >/dev/null && ok || fail "replace"
+bash $SB --rollback >/dev/null && ok || fail "rollback"
+cmp -s "$T/bb" "$KIT_TOOLS_DIR/busybox" && ok || fail "rollback restored previous"
+
+# --- system-bind-plan ---
+BP=scripts/system-bind-plan
+out=$(bash $BP /system/bin/toybox)
+[[ "$out" == *'plan_stage=/dev/.overlay/system_bind/planned/bin/toybox'* ]] && ok || fail "bind plan"
+if bash $BP /system/etc/hosts >/dev/null 2>&1; then fail "hosts must require maintenance flag"; fi; ok
+bash $BP --maintenance-hosts /system/etc/hosts >/dev/null && ok || fail "hosts maintenance plan"
+if bash $BP /vendor/etc/x >/dev/null 2>&1; then fail "non-/system target must be rejected"; fi; ok
+if bash $BP /system/../data/x >/dev/null 2>&1; then fail "traversal must be rejected"; fi; ok
+if bash $BP /system/etc/ >/dev/null 2>&1; then fail "directory target must be rejected"; fi; ok
+
+# --- module-activation-gate ---
+MG=scripts/module-activation-gate
+printf 'M3=PASS\nM4=PASS\nM5=PASS\nM6=PASS\n' > "$T/all-pass"
+out=$(bash $MG "$T/all-pass")
+[[ "$out" == *'eligible_for_review'* ]] && ok || fail "all gates pass -> eligible"
+printf 'M3=PASS\nM4=NOT_PROVEN\nM5=PASS\nM6=PASS\n' > "$T/m4"
+if bash $MG "$T/m4" >/dev/null 2>&1; then fail "unpassed gate must block"; fi; ok
+printf 'M3=PASS\nM4=PASS\nM5=PASS\nM6=PASS\nhosts_override=yes\n' > "$T/hosts"
+if bash $MG "$T/hosts" >/dev/null 2>&1; then fail "hosts override must block"; fi; ok
+if bash $MG "$T/missing" >/dev/null 2>&1; then fail "missing status must block"; fi; ok
+
+# --- read-only reporters ---
+out=$(DISU_BASE="$T/disu" DISU_CTL="$T/no-such" bash scripts/disu-broker-health)
+[[ "$out" == *'action=none'* ]] && ok || fail "health read-only"
+out=$(bash scripts/dns-ipv6-capability)
+[[ "$out" == *'changes_made=none'* ]] && ok || fail "ipv6 read-only"
+
+# Filtering defaults regression still holds.
+bash scripts/test-filtering-defaults.sh >/dev/null && ok || fail "filtering defaults"
+
+echo "BLOCKER_RESOLUTION_SHELL_TEST_PASS checks=$pass"

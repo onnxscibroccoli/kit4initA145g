@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim]
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution]
     paths:
       - "disu/**"
       - "companion/**"
@@ -139,7 +139,12 @@ jobs:
             disu/tests/DisuModuleArchiveTest.java \
             disu/tests/DisuModuleProviderTest.java \
             disu/tests/DisuBrokerRequestQueueTest.java \
-            disu/tests/DisuBrokerRequestControlDeviceTest.java
+            disu/tests/DisuBrokerRequestControlDeviceTest.java \
+            disu/runtime/DisuApprovalPolicy.java \
+            disu/tests/DisuApprovalPolicyTest.java
+          mkdir -p "$RUNNER_TEMP/disu-approval-base"
+          DISU_BASE="$RUNNER_TEMP/disu-approval-base" java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuApprovalPolicyTest
+          bash scripts/test-blocker-resolution.sh
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleProviderTest
           java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerRequestQueueTest
@@ -151,6 +156,7 @@ jobs:
           javac --release 8 -Xlint:all,-options -Werror \
             -d dist/classes \
             disu/runtime/DisuBroker.java \
+            disu/runtime/DisuApprovalPolicy.java \
             disu/runtime/DisuModuleManager.java \
             disu/runtime/DisuModuleProvider.java \
             disu/runtime/DisuPty.java \

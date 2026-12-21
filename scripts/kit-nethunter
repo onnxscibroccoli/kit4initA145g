@@ -1,40 +1,177 @@
-#!/bin/sh
-# kit-nethunter — Theorized Kali NetHunter launcher under DISU control
-# Status: STUB / THEORIZED / NOT YET DEVICE-VERIFIED
-# Full root inside chroot requires explicit DISU grant (GUI Allow once/always or pre-grant).
-# Does not imply unrestricted Android root outside the chroot.
+#!/usr/bin/env bash
+# kit-nethunter — controlled Kali NetHunter chroot launcher (plan/preflight first).
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+# Implements the planned CLI surface from feature/kali-nethunter
+# docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md section 6 as a fail-closed launcher.
+#
+# Safety invariants:
+#  - Default action is read-only inspection. Inspection never executes the
+#    NetHunter installer, kali-tty, or any file inside the rootfs.
+#  - "start" only prints the plan unless --execute is given.
+#  - --mode disu-root never grants anything itself. It requires an explicit
+#    --grant-id that was issued through the DISU broker/Manager approval flow,
+#    and it launches the chroot only through the DISU "su" shim, which the
+#    broker authorizes from SO_PEERCRED identity and policy. If the broker
+#    denies, the launch fails; there is no fallback to another root path.
+#  - Only allowlisted Android paths may be bound into the chroot. Binding all
+#    of Android / is never planned.
+#  - Nothing here runs during normal ~/init and nothing is persisted at boot.
+set -euo pipefail
 
-set -eu
+NH_HOME="${KIT_NH_HOME:-$HOME}"
+ROOTFS="${KIT_NH_ROOTFS:-$NH_HOME/kali-arm64}"
+ARCHIVE="${KIT_NH_ARCHIVE:-$NH_HOME/kali-nethunter-rootfs-full-arm64.tar.xz}"
+INSTALLER="${KIT_NH_INSTALLER:-$NH_HOME/install-nethunter-termux}"
+RUNTIME_DIR="${KIT_NH_RUNTIME:-$NH_HOME/.kit-nethunter}"
+SU_SHIM="${KIT_NH_SU:-su}"
+DISU_CTL="${KIT_NH_DISU_CTL:-disu-ctl}"
 
-ROOTFS="${HOME}/kali-arm64"
-ARCHIVE="${HOME}/kali-nethunter-rootfs-full-arm64.tar.xz"
-MODE="status"
+# Documented, task-scoped bind allowlist (host path -> chroot path).
+BIND_ALLOWLIST=(
+  "/dev:/dev"
+  "/proc:/proc"
+  "/sys:/sys"
+  "/dev/pts:/dev/pts"
+  "/sdcard:/sdcard"
+)
 
 usage() {
-  echo "Usage: $0 {status|check|start|stop}" >&2
-  echo "  start --mode user | --mode disu-root [--grant-id ID]" >&2
-  exit 1
+  cat <<'EOF'
+Usage:
+  kit-nethunter status
+  kit-nethunter check
+  kit-nethunter mounts
+  kit-nethunter start --mode user [--bind HOST:CHROOT]... [--execute] [-- CMD...]
+  kit-nethunter start --mode disu-root --grant-id ID [--scope S] [--bind HOST:CHROOT]... [--execute] [-- CMD...]
+  kit-nethunter stop
+Status: THEORIZED / NOT YET DEVICE-VERIFIED.
+EOF
 }
 
-case "${1:-status}" in
-  status|check)
-    echo "THEORIZED preflight:"
-    echo "  rootfs: $ROOTFS"
-    echo "  archive: $ARCHIVE"
-    if [ -d "$ROOTFS" ]; then echo "  rootfs present"; else echo "  rootfs MISSING (recover historical artifact)"; fi
-    if [ -f "$ARCHIVE" ]; then echo "  archive present"; else echo "  archive MISSING"; fi
-    echo "  DISU broker: (check with disu-ctl status — not implemented in stub)"
-    echo "  Status: NOT YET INTEGRATED — see docs/THEORIZED-AGENTIC-BLOCKER-RESOLUTION.md"
-    ;;
-  start)
-    echo "THEORIZED: would launch chroot after preflight and DISU authorization."
-    echo "  --mode disu-root requires GUI pop-up approval or existing grant."
-    echo "  Scoped binds only; cleanup on stop."
-    ;;
-  stop)
-    echo "THEORIZED: reversible cleanup of mounts and processes."
-    ;;
-  *)
-    usage
-    ;;
-esac
+log() { printf 'kit-nethunter: %s\n' "$*"; }
+die() { printf 'kit-nethunter: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
+
+sha_or_absent() {
+  if [ -f "$1" ]; then sha256sum "$1" | awk '{print $1}'; else printf 'absent'; fi
+}
+
+cmd_status() {
+  printf 'status=THEORIZED_NOT_DEVICE_VERIFIED\n'
+  printf 'nh_home=%s\n' "$NH_HOME"
+  printf 'rootfs=%s present=%s\n' "$ROOTFS" "$([ -d "$ROOTFS" ] && echo yes || echo no)"
+  printf 'rootfs_bin_sh=%s\n' "$([ -e "$ROOTFS/bin/sh" ] && echo present || echo absent)"
+  printf 'archive=%s sha256=%s\n' "$ARCHIVE" "$(sha_or_absent "$ARCHIVE")"
+  printf 'installer=%s sha256=%s (never executed by this tool)\n' "$INSTALLER" "$(sha_or_absent "$INSTALLER")"
+  printf 'session_marker=%s\n' "$([ -f "$RUNTIME_DIR/session" ] && echo present || echo absent)"
+}
+
+# Read-only preflight. Does not execute anything from the rootfs.
+cmd_check() {
+  local rc=0
+  [ -d "$ROOTFS" ] || { log "rootfs missing: $ROOTFS"; rc=1; }
+  [ -e "$ROOTFS/bin/sh" ] || [ -L "$ROOTFS/bin/sh" ] || { log "rootfs /bin/sh missing"; rc=1; }
+  if [ -L "$ROOTFS" ]; then log "rootfs path is a symlink; refusing"; rc=1; fi
+  case "$ROOTFS" in /|/system|/system/*|/vendor|/vendor/*|/data/adb|/data/adb/*) log "rootfs path is in a protected location"; rc=1;; esac
+  if [ "$rc" -eq 0 ]; then log "preflight ok (read-only)"; else log "preflight failed"; fi
+  return "$rc"
+}
+
+cmd_mounts() {
+  local b
+  for b in "${BIND_ALLOWLIST[@]}"; do printf 'allowed_bind=%s\n' "$b"; done
+  printf 'default_bind_all_android_root=never\n'
+}
+
+bind_allowed() {
+  local want="$1" b
+  for b in "${BIND_ALLOWLIST[@]}"; do [ "$b" = "$want" ] && return 0; done
+  return 1
+}
+
+valid_grant_id() { [[ "$1" =~ ^[A-Za-z0-9._:-]{1,64}$ ]]; }
+
+cmd_start() {
+  local mode="" grant_id="" scope="nethunter" execute=0
+  local -a binds=() cmd=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --mode) mode="${2:-}"; shift 2;;
+      --grant-id) grant_id="${2:-}"; shift 2;;
+      --scope) scope="${2:-}"; shift 2;;
+      --bind) binds+=("${2:-}"); shift 2;;
+      --execute) execute=1; shift;;
+      --) shift; cmd=("$@"); break;;
+      *) die "unknown start option: $1" 64;;
+    esac
+  done
+  case "$mode" in user|disu-root) ;; *) die "--mode must be user or disu-root" 64;; esac
+  local b
+  for b in "${binds[@]}"; do
+    bind_allowed "$b" || die "bind not in allowlist: $b (never bind all of Android /)" 77
+  done
+  cmd_check || die "preflight failed; refusing to start" 1
+
+  if [ "$mode" = "disu-root" ]; then
+    [ -n "$grant_id" ] || die "--mode disu-root requires --grant-id from an explicit DISU/Manager approval" 77
+    valid_grant_id "$grant_id" || die "invalid --grant-id format" 64
+    [ "$scope" = "nethunter" ] || die "unsupported scope: $scope (only 'nethunter')" 77
+    if ! command -v "$DISU_CTL" >/dev/null 2>&1; then
+      die "disu-ctl not found; cannot confirm broker state, refusing" 69
+    fi
+    # Read-only broker status check; failure is a refusal.
+    "$DISU_CTL" status >/dev/null 2>&1 || die "DISU broker status unavailable; refusing disu-root" 69
+  fi
+
+  printf 'plan_mode=%s\n' "$mode"
+  printf 'plan_rootfs=%s\n' "$ROOTFS"
+  for b in "${BIND_ALLOWLIST[@]}" "${binds[@]}"; do printf 'plan_bind=%s\n' "$b"; done
+  [ "${#cmd[@]}" -gt 0 ] || cmd=(/bin/bash -l)
+  printf 'plan_command='; printf '%q ' "${cmd[@]}"; printf '\n'
+  if [ "$mode" = "disu-root" ]; then
+    printf 'plan_authorization=disu su shim; broker enforces SO_PEERCRED + grant; grant_id=%s scope=%s\n' "$grant_id" "$scope"
+  else
+    printf 'plan_authorization=unprivileged Termux uid; no root claimed\n'
+  fi
+  if [ "$execute" -ne 1 ]; then
+    log "dry run only; pass --execute to launch"
+    return 0
+  fi
+
+  mkdir -p "$RUNTIME_DIR"
+  chmod 700 "$RUNTIME_DIR"
+  printf 'mode=%s pid=%s started=%s\n' "$mode" "$$" "$(date -u +%FT%TZ)" > "$RUNTIME_DIR/session"
+
+  local -a chroot_cmd=(chroot "$ROOTFS" "${cmd[@]}")
+  if [ "$mode" = "user" ]; then
+    # Unprivileged: succeeds only if the kernel/SELinux permits chroot for this uid.
+    exec "${chroot_cmd[@]}"
+  fi
+  command -v "$SU_SHIM" >/dev/null 2>&1 || die "DISU su shim not found; refusing" 69
+  # The broker decides. Denial returns non-zero; no alternate root path is tried.
+  exec "$SU_SHIM" -c "$(printf '%q ' "${chroot_cmd[@]}")"
+}
+
+cmd_stop() {
+  if [ -f "$RUNTIME_DIR/session" ]; then
+    rm -f "$RUNTIME_DIR/session"
+    log "session marker removed; unmount chroot binds manually if any were created"
+  else
+    log "no session marker"
+  fi
+}
+
+main() {
+  local sub="${1:-}"
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    status) cmd_status;;
+    check) cmd_check;;
+    mounts) cmd_mounts;;
+    start) cmd_start "$@";;
+    stop) cmd_stop;;
+    -h|--help|"") usage;;
+    *) usage; exit 64;;
+  esac
+}
+main "$@"

@@ -40,6 +40,11 @@ public final class DisuBroker {
     private static final String SOCKET = BASE + "/su.sock";
     private static final String DISU_BIN_DIR = resolveDisuBinDir();
     private static final String POLICY = BASE + "/policy.json";
+    // THEORIZED / NOT YET DEVICE-VERIFIED: persistent "allow always" grants live in a
+    // separate root-private sidecar so policy.json keeps its existing format.
+    private static final String PERSISTENT_GRANTS = BASE + "/persistent-grants.json";
+    private static final String BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id";
+    private static final Object PERSISTENT_LOCK = new Object();
     private static final String AUDIT = BASE + "/audit.log";
     private static final long AUDIT_MAX_BYTES = resolveAuditMaxBytes();
     private static final int MAX_AUDIT_ROTATIONS = 3;
@@ -140,6 +145,17 @@ public final class DisuBroker {
         int managerUid;
         boolean allowAllCli;
         final List<Grant> grants = new ArrayList<Grant>();
+        // Persistent allow-always grants active for the current boot (sidecar).
+        final List<PersistentGrant> persistent = new ArrayList<PersistentGrant>();
+    }
+
+    private static final class PersistentGrant {
+        final int uid;
+        final String bootId;
+        final long createdAt;
+        PersistentGrant(int uid, String bootId, long createdAt) {
+            this.uid = uid; this.bootId = bootId; this.createdAt = createdAt;
+        }
     }
 
     private static final class PendingRequest {
@@ -151,6 +167,7 @@ public final class DisuBroker {
         final String command;
         String decision;
         long grantTtl;
+        boolean persistentGrant;
         PendingRequest(String id, Peer peer, long createdAt, String command) {
             this.id = id; this.uid = peer.uid; this.gid = peer.gid; this.pid = peer.pid;
             this.createdAt = createdAt; this.command = command;
@@ -430,7 +447,9 @@ public final class DisuBroker {
                         int at = findGrant(p, uid);
                         if (at >= 0) p.grants.remove(at);
                         savePolicy(p);
-                        result = "denied uid=" + uid;
+                        boolean persistentRemoved = removePersistentGrantLocked(uid);
+                        result = "denied uid=" + uid +
+                            (persistentRemoved ? ";persistent_grant_revoked" : "");
                     }
                 }
             } else if ("manager_uid".equals(op)) {
@@ -469,6 +488,14 @@ public final class DisuBroker {
                         b.append("uid=").append(g.uid)
                             .append(" expires_at=").append(g.expiresAt)
                             .append(" active=").append(g.expiresAt == 0 || g.expiresAt > nowSeconds());
+                    }
+                    String boot = currentBootId();
+                    for (PersistentGrant g : p.persistent) {
+                        if (b.length() > 0) b.append('\n');
+                        b.append("uid=").append(g.uid)
+                            .append(" persistent=until_reboot_or_revoke")
+                            .append(" created_at=").append(g.createdAt)
+                            .append(" active=").append(DisuApprovalPolicy.persistentGrantActive(g.bootId, boot));
                     }
                     result = b.length() == 0 ? "no grants" : b.toString();
                 }
@@ -523,6 +550,33 @@ public final class DisuBroker {
                         pending.decision = decision;
                         REQUEST_LOCK.notifyAll();
                         result = "request " + id + " " + decision;
+                    } else if (DisuApprovalPolicy.DECISION_ALLOW_ALWAYS.equals(decision)) {
+                        // THEORIZED / NOT YET DEVICE-VERIFIED. Persistent grant requires the
+                        // explicit confirmation token and a readable boot ID; otherwise the
+                        // request stays pending and nothing is granted.
+                        DisuApprovalPolicy.Outcome outcome = DisuApprovalPolicy.evaluate(
+                            decision, -1L, jsonString(request, "confirm"));
+                        if (!outcome.valid()) {
+                            err = EINVAL;
+                            result = outcome.error;
+                        } else if (currentBootId() == null) {
+                            err = EIO;
+                            result = "boot id unavailable; persistent grant refused";
+                        } else {
+                            try {
+                                synchronized (POLICY_LOCK) { putPersistentGrantLocked(pending.uid); }
+                            } catch (Exception e) {
+                                err = EIO;
+                                result = "persistent grant could not be recorded";
+                            }
+                            if (err == 0) {
+                                pending.persistentGrant = true;
+                                pending.decision = DisuApprovalPolicy.DECISION_ALLOW_ALWAYS;
+                                REQUEST_LOCK.notifyAll();
+                                result = "persistent grant uid=" + pending.uid +
+                                    " scope=until_reboot_or_revoke for request=" + id;
+                            }
+                        }
                     } else if ("grant".equals(decision)) {
                         long ttl = jsonLong(request, "ttl", -1L);
                         if (ttl < 60L || ttl > 31536000L) {
@@ -550,7 +604,7 @@ public final class DisuBroker {
                         }
                     } else {
                         err = EINVAL;
-                        result = "decision must be allow_once, grant, or deny";
+                        result = "decision must be allow_once, grant, allow_always, or deny";
                     }
                 }
             }
@@ -1043,7 +1097,8 @@ public final class DisuBroker {
             if (pending != null) {
                 auditEvent(peer, "exec_pending", "id=" + pending.id + " command=" + pending.command, 0);
                 String decision = awaitPendingDecision(pending);
-                allowed = "allow_once".equals(decision) || "grant".equals(decision);
+                allowed = "allow_once".equals(decision) || "grant".equals(decision) ||
+                    DisuApprovalPolicy.DECISION_ALLOW_ALWAYS.equals(decision);
                 auditEvent(peer, "exec_pending_decision", "id=" + pending.id + " decision=" +
                     (decision == null ? "timeout" : decision), allowed ? 0 : EACCES);
             } else {
@@ -1574,6 +1629,7 @@ public final class DisuBroker {
                 p.managerUid = 0;
                 p.allowAllCli = false;
                 savePolicyLocked(p);
+                p.persistent.addAll(loadPersistentGrantsLocked());
                 return p;
             }
             Object stat = callStatic("android.system.Os", "lstat",
@@ -1606,8 +1662,136 @@ public final class DisuBroker {
                 p.grants.add(new Grant((int) uid, expires));
             }
             if (!json.contains("\"grants\"")) throw new IOException("policy missing grants array");
+            p.persistent.addAll(loadPersistentGrantsLocked());
             return p;
         }
+    }
+
+    // ---- THEORIZED / NOT YET DEVICE-VERIFIED: boot-scoped persistent grants ----
+
+    /** Returns the current kernel boot ID, or null when it cannot be read or is malformed. */
+    private static String currentBootId() {
+        try {
+            String id = readSmallFile(new File(BOOT_ID_PATH), 128).trim().toLowerCase(Locale.ROOT);
+            return DisuApprovalPolicy.validBootId(id) ? id : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Reads the persistent-grant sidecar. A missing file means no persistent grants.
+     * Any unsafe owner/type/mode, malformed content or unreadable file yields an empty
+     * list (fail closed) rather than authorizing anything.
+     */
+    private static List<PersistentGrant> loadPersistentGrantsLocked() {
+        List<PersistentGrant> out = new ArrayList<PersistentGrant>();
+        synchronized (PERSISTENT_LOCK) {
+            File file = new File(PERSISTENT_GRANTS);
+            if (!file.exists()) return out;
+            try {
+                if (androidOsAvailable()) {
+                    Object stat = callStatic("android.system.Os", "lstat",
+                        new Class<?>[] { String.class }, PERSISTENT_GRANTS);
+                    int owner = intField(stat, "st_uid");
+                    int mode = intField(stat, "st_mode");
+                    if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0) return out;
+                } else if (!file.isFile()) {
+                    return out;
+                }
+                String json = readSmallFile(file, 32768);
+                if (!json.contains("\"persistent_grants\"")) return out;
+                Matcher m = Pattern.compile(
+                    "\\{\\s*\"uid\"\\s*:\\s*(\\d+)\\s*,\\s*\"boot_id\"\\s*:\\s*\"([^\"]*)\"\\s*,\\s*\"created_at\"\\s*:\\s*(\\d+)\\s*\\}"
+                ).matcher(json);
+                while (m.find()) {
+                    if (out.size() >= MAX_GRANTS) return new ArrayList<PersistentGrant>();
+                    long uid = Long.parseLong(m.group(1));
+                    if (uid < 0 || uid > Integer.MAX_VALUE) return new ArrayList<PersistentGrant>();
+                    out.add(new PersistentGrant((int) uid, m.group(2), Long.parseLong(m.group(3))));
+                }
+            } catch (Exception e) {
+                return new ArrayList<PersistentGrant>();
+            }
+        }
+        return out;
+    }
+
+    private static void savePersistentGrantsLocked(List<PersistentGrant> grants) throws Exception {
+        synchronized (PERSISTENT_LOCK) {
+            StringBuilder b = new StringBuilder();
+            b.append("{\"version\":1,\"scope\":\"until_reboot_or_revoke\",\"persistent_grants\":[");
+            for (int i = 0; i < grants.size(); i++) {
+                PersistentGrant g = grants.get(i);
+                if (i > 0) b.append(',');
+                if (!DisuApprovalPolicy.validBootId(g.bootId))
+                    throw new IOException("refusing to persist grant with invalid boot id");
+                b.append("{\"uid\":").append(g.uid)
+                    .append(",\"boot_id\":\"").append(g.bootId)
+                    .append("\",\"created_at\":").append(g.createdAt).append('}');
+            }
+            b.append("]}\n");
+            String tmp = PERSISTENT_GRANTS + ".tmp." + System.nanoTime();
+            boolean renamed = false;
+            try {
+                FileOutputStream out = new FileOutputStream(tmp, false);
+                try {
+                    out.write(b.toString().getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    out.getFD().sync();
+                } finally {
+                    out.close();
+                }
+                chown(tmp, 0, 0);
+                chmod(tmp, 0600);
+                if (androidOsAvailable()) {
+                    callStatic("android.system.Os", "rename",
+                        new Class<?>[] { String.class, String.class }, tmp, PERSISTENT_GRANTS);
+                } else if (!new File(tmp).renameTo(new File(PERSISTENT_GRANTS))) {
+                    throw new IOException("cannot replace persistent grant sidecar");
+                }
+                renamed = true;
+                fsyncDirectory(BASE);
+            } finally {
+                if (!renamed) new File(tmp).delete();
+            }
+        }
+    }
+
+    /** Adds or replaces a persistent grant for uid, bound to the current boot. */
+    private static void putPersistentGrantLocked(int uid) throws Exception {
+        String boot = currentBootId();
+        if (boot == null) throw new IOException("boot id unavailable; persistent grant refused");
+        List<PersistentGrant> all = loadPersistentGrantsLocked();
+        List<PersistentGrant> kept = new ArrayList<PersistentGrant>();
+        for (PersistentGrant g : all) {
+            // Drop entries from earlier boots and any previous entry for this UID.
+            if (DisuApprovalPolicy.persistentGrantActive(g.bootId, boot) && g.uid != uid) kept.add(g);
+        }
+        if (kept.size() >= MAX_GRANTS) throw new IOException("persistent grant table full");
+        kept.add(new PersistentGrant(uid, boot, nowSeconds()));
+        savePersistentGrantsLocked(kept);
+    }
+
+    /** Removes any persistent grant for uid. Returns true when one was removed. */
+    private static boolean removePersistentGrantLocked(int uid) throws Exception {
+        List<PersistentGrant> all = loadPersistentGrantsLocked();
+        List<PersistentGrant> kept = new ArrayList<PersistentGrant>();
+        boolean removed = false;
+        for (PersistentGrant g : all) {
+            if (g.uid == uid) removed = true; else kept.add(g);
+        }
+        if (removed) savePersistentGrantsLocked(kept);
+        return removed;
+    }
+
+    private static boolean hasPersistentGrant(Policy p, int uid) {
+        if (p.persistent.isEmpty()) return false;
+        String boot = currentBootId();
+        for (PersistentGrant g : p.persistent) {
+            if (g.uid == uid && DisuApprovalPolicy.persistentGrantActive(g.bootId, boot)) return true;
+        }
+        return false;
     }
 
     private static void savePolicy(Policy p) throws Exception {
@@ -1617,6 +1801,7 @@ public final class DisuBroker {
     }
 
     private static void fsyncDirectory(String path) throws Exception {
+        if (!androidOsAvailable()) return;
         FileDescriptor fd = (FileDescriptor) callStatic("android.system.Os", "open",
             new Class<?>[] { String.class, int.class, int.class }, path,
             Integer.valueOf(0), Integer.valueOf(0));
@@ -1838,7 +2023,7 @@ public final class DisuBroker {
         for (Grant g : p.grants) {
             if (g.uid == uid && (g.expiresAt == 0 || g.expiresAt > now)) return true;
         }
-        return false;
+        return hasPersistentGrant(p, uid);
     }
 
     private static int findGrant(Policy p, int uid) {
@@ -1896,12 +2081,22 @@ public final class DisuBroker {
             new Class<?>[] { String.class }, path);
     }
 
+    // Host-side unit tests run on a JVM without android.system.Os. Only when the
+    // android.system.Os class itself is absent (never on Android) the owner/mode
+    // enforcement below is skipped so sidecar logic can be exercised on the host.
+    private static boolean androidOsAvailable() {
+        try { Class.forName("android.system.Os"); return true; }
+        catch (ClassNotFoundException e) { return false; }
+    }
+
     private static void chmod(String path, int mode) throws Exception {
+        if (!androidOsAvailable()) return;
         callStatic("android.system.Os", "chmod",
             new Class<?>[] { String.class, int.class }, path, Integer.valueOf(mode));
     }
 
     private static void chown(String path, int uid, int gid) throws Exception {
+        if (!androidOsAvailable()) return;
         callStatic("android.system.Os", "chown",
             new Class<?>[] { String.class, int.class, int.class },
             path, Integer.valueOf(uid), Integer.valueOf(gid));
