@@ -410,3 +410,7 @@ The Android shell syntax check for the staged broker daemon launcher also passed
 
 
 Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
+
+## KernelSU device-readiness checkpoint — 2026-12-21
+
+Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readiness-20261221.md](notes/kernelsu-device-readiness-20261221.md). The device confirms SCS and CFI are disabled and exposes the stock module vermagic, but exact `Module.symvers`, matching kernel build artifacts, signing requirements and KDP/DEFEX source compatibility are not established. No custom module was loaded; a vermagic-only build is not accepted as safe.
