@@ -1,0 +1,44 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+
+DIRTYINIT="${DISU_DIRTYINIT:-$HOME/dirtyinit}"
+DEXEC="${DISU_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+CTL="${DISU_CTL_BIN:-/data/local/tmp/disu/bin/disu-ctl}"
+SOCKET="${DISU_SOCKET:-/data/local/tmp/disu/su.sock}"
+PACKAGE="${DISU_MANAGER_PACKAGE:-com.onnxscibroccoli.disumanager}"
+TMP_DIR="${DISU_UID_TMP_DIR:-/data/local/tmp}"
+TOKEN="$$.$RANDOM"
+OUT="$TMP_DIR/disu-manager-uid.$TOKEN.out"
+RC="$TMP_DIR/disu-manager-uid.$TOKEN.rc"
+
+cleanup() {
+  "$DIRTYINIT" rm -f "$OUT" "$RC" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT HUP INT TERM
+
+[ -x "$DIRTYINIT" ] || { echo "DISU manager UID: DirtyInit relay unavailable" >&2; exit 69; }
+[ -x "$DEXEC" ] || { echo "DISU manager UID: stable DEXEC unavailable" >&2; exit 69; }
+[ -x "$CTL" ] || { echo "DISU manager UID: disu-ctl unavailable" >&2; exit 69; }
+[ -S "$SOCKET" ] || { echo "DISU manager UID: broker socket unavailable" >&2; exit 69; }
+
+# PackageManager is queried in the Android shell domain because toolbox has no
+# package-service Binder access. DEXEC stdout is intentionally not inherited;
+# redirect the exact command result to a temporary root-owned file and read it
+# through the already-authorized DirtyInit relay.
+cmd="/system/bin/cmd package list packages -U '$PACKAGE' > '$OUT' 2>&1; rc=\$?; echo \$rc > '$RC'; chmod 0644 '$OUT' '$RC'"
+"$DEXEC" dexec -d shell /system/bin/sh -c "$cmd" >/dev/null
+
+INFO="$("$DIRTYINIT" cat "$OUT" 2>/dev/null || true)"
+CHILD_RC="$("$DIRTYINIT" cat "$RC" 2>/dev/null | tr -d '[:space:]' || true)"
+[ "$CHILD_RC" = "0" ] || { echo "DISU manager UID: PackageManager query failed rc=${CHILD_RC:-missing}: $INFO" >&2; exit 1; }
+
+UID_VALUE="$(printf '%s\n' "$INFO" | awk -v pkg="package:$PACKAGE" '$1==pkg {for(i=2;i<=NF;i++) if($i ~ /^uid:/) {sub(/^uid:/,"",$i); print $i; exit}}')"
+case "$UID_VALUE" in ''|*[!0-9]*) echo "DISU manager UID: PackageManager returned no numeric UID: $INFO" >&2; exit 1 ;; esac
+
+"$CTL" --socket "$SOCKET" manager-uid --uid "$UID_VALUE" >/dev/null
+STATUS="$("$CTL" --socket "$SOCKET" status)"
+printf '%s\n' "$STATUS" | grep -Fq "manager_uid=$UID_VALUE" || {
+  echo "DISU manager UID: broker status did not confirm manager_uid=$UID_VALUE: $STATUS" >&2
+  exit 1
+}
+printf 'DISU_MANAGER_UID_REGISTERED uid=%s package=%s\n' "$UID_VALUE" "$PACKAGE"

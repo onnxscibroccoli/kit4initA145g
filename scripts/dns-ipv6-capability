@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# dns-ipv6-capability — read-only report of the IPv6 DNS interception boundary.
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+#
+# Verified SM-A146U history (README "IPv6 interception barriers"): the IPv6
+# loopback resolver [::1]:5353 works; IPv6 NAT is not built (CONFIG_IP6_NF_NAT
+# unset); TPROXY insertion into OUTPUT returned EINVAL; a custom transparent
+# socket helper was SIGKILLed through DEXEC. This tool installs no rule, mark,
+# route or socket. It only reads kernel config and reports the documented
+# boundary so nothing claims transparent external IPv6 DNS interception.
+set -euo pipefail
+
+echo "status=THEORIZED_NOT_DEVICE_VERIFIED"
+echo "ipv6_loopback_resolver=verified historically on [::1]:5353 (UDP and TCP)"
+cfg=""
+if [ -r /proc/config.gz ] && command -v zcat >/dev/null 2>&1; then
+  cfg="$(zcat /proc/config.gz 2>/dev/null | grep -E '^CONFIG_IP6_NF_NAT(=| is not set)' || true)"
+elif [ -r "/boot/config-$(uname -r)" ]; then
+  cfg="$(grep -E '^CONFIG_IP6_NF_NAT(=| is not set)' "/boot/config-$(uname -r)" || true)"
+fi
+echo "kernel_config_ip6_nf_nat=${cfg:-unknown}"
+echo "external_ipv6_dns_transparent_interception=NOT VERIFIED; not claimed"
+echo "mitigation_available_to_apps=hosts file bind (mandatory default-on) applies to lookups that use the hosts file"
+echo "changes_made=none"

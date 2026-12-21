@@ -6,6 +6,7 @@ STATUS=/data/local/tmp/broccoli-dns/state/v4-production.status
 REMOTE=/data/local/tmp/apply-v4-production.sh
 bash "$ROOT/start-dnsproxy.sh"
 bash "$ROOT/start-dnsmasq.sh"
+bash "$HOME/kit4initA145g/scripts/start-kali-dns-listener.sh"
 "$RELAY" mkdir -p /data/local/tmp/broccoli-dns/firewall /data/local/tmp/broccoli-dns/state /data/local/tmp/broccoli-dns/logs
 "$RELAY" touch /data/local/tmp/broccoli-dns/firewall/apply-v4.sh "$REMOTE" "$STATUS"
 "$RELAY" cp "$ROOT/firewall/apply-v4.sh" /data/local/tmp/broccoli-dns/firewall/apply-v4.sh

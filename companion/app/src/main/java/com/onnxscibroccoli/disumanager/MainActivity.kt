@@ -9,6 +9,8 @@ import android.net.LocalSocket
 import android.net.Uri
 import android.net.LocalSocketAddress
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -28,6 +30,7 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var statusText: TextView
@@ -42,6 +45,27 @@ class MainActivity : Activity() {
     )
     private lateinit var repoText: TextView
     private lateinit var targetUid: EditText
+
+    // THEORIZED / NOT YET DEVICE-VERIFIED: foreground approval pop-up.
+    // While the Manager is visible it polls the authenticated request_list RPC and
+    // opens the decision dialog for a newly observed pending request. Polling never
+    // decides anything by itself; dismissal, errors and timeouts leave the broker's
+    // default-deny in force. No SYSTEM_ALERT_WINDOW overlay is used.
+    private val promptHandler = Handler(Looper.getMainLooper())
+    private val promptPollIntervalMs = 2000L
+    private val promptedRequestIds = LinkedHashSet<String>()
+    private var promptDialogVisible = false
+    private var promptPollingActive = false
+    private val promptPollInFlight = AtomicBoolean(false)
+    private var promptFollowUpPending = false
+    private var autoPromptEnabled = false
+    private val promptPoll = object : Runnable {
+        override fun run() {
+            if (!promptPollingActive) return
+            pollPendingRequestsForPrompt()
+            promptHandler.postDelayed(this, promptPollIntervalMs)
+        }
+    }
 
     private val socketPath = "/data/local/tmp/disu/su.sock"
     private val maxFrameBytes = 65536
@@ -105,6 +129,31 @@ class MainActivity : Activity() {
             "Review the requesting app, UID and command before approving. Unknown requests remain denied."
         ))
         requestsCard.addView(button("Review pending requests") { showPendingRequests() })
+        requestsCard.addView(button("Toggle in-app queue prompts") {
+            autoPromptEnabled = !autoPromptEnabled
+            statusText.text = if (autoPromptEnabled)
+                "Foreground queue prompts enabled while DISU Manager is visible."
+            else "Foreground queue prompts disabled. The background monitor is managed separately."
+        })
+        requestsCard.addView(button("Enable real-time background approvals") {
+            getSharedPreferences("disu_monitor", MODE_PRIVATE).edit()
+                .putBoolean("requested", true).apply()
+            if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                !android.provider.Settings.canDrawOverlays(this)) {
+                startActivity(Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
+            } else {
+                startApprovalMonitor()
+            }
+        })
+        requestsCard.addView(button("Stop background approval monitor") {
+            getSharedPreferences("disu_monitor", MODE_PRIVATE).edit()
+                .putBoolean("requested", false).apply()
+            stopService(Intent(this, SuPromptMonitorService::class.java))
+            Toast.makeText(this, "DISU background approval monitor stopped.", Toast.LENGTH_SHORT).show()
+        })
         page.addView(requestsCard)
 
         val policyCard = card()
@@ -124,9 +173,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { bottomMargin = dp(8) })
         policyCard.addView(button("Manage UID permission…") { showPolicyMenu() })
-        policyCard.addView(button("View active grants") {
-            rpcAsync(JSONObject().put("op", "list"), statusText)
-        })
+        policyCard.addView(button("View active grants — tap to revoke") { showActiveGrants() })
         page.addView(policyCard)
 
         val modulesCard = card()
@@ -195,6 +242,78 @@ class MainActivity : Activity() {
         probeModuleBackend()
     }
 
+    override fun onResume() {
+        super.onResume()
+        val monitorRequested = getSharedPreferences("disu_monitor", MODE_PRIVATE)
+            .getBoolean("requested", false)
+        if (monitorRequested && android.provider.Settings.canDrawOverlays(this)) {
+            startApprovalMonitor()
+        }
+        promptPollingActive = true
+        promptHandler.removeCallbacks(promptPoll)
+        promptHandler.post(promptPoll)
+    }
+
+
+    private fun startApprovalMonitor() {
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            !android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Enable Display over other apps for DISU Manager first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val service = Intent(this, SuPromptMonitorService::class.java)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service)
+            else startService(service)
+            Toast.makeText(this, "DISU real-time approval monitor starting.", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not start approval monitor: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onPause() {
+        promptPollingActive = false
+        promptHandler.removeCallbacks(promptPoll)
+        super.onPause()
+    }
+
+    private fun pollPendingRequestsForPrompt() {
+        if (!autoPromptEnabled || promptDialogVisible ||
+            !promptPollInFlight.compareAndSet(false, true)) return
+        Thread {
+            var handedToUi = false
+            try {
+                val result = try { rpc(JSONObject().put("op", "request_list")) } catch (_: Exception) { null }
+                // Fail closed: an unavailable/unauthorized queue never opens or resolves a prompt.
+                if (result == null || !result.optBoolean("ok", false)) return@Thread
+                val body = result.optString("result", "")
+                if (body == "no pending requests") return@Thread
+                val pattern = Regex("^id=([a-z0-9-]+) uid=(\\d+) gid=(\\d+) pid=(\\d+) created_at=(\\d+) command=(.*)$")
+                val pending = body.lineSequence().mapNotNull { line ->
+                    val match = pattern.matchEntire(line) ?: return@mapNotNull null
+                    UiPendingRequest(match.groupValues[1], match.groupValues[2].toInt(),
+                        match.groupValues[3].toInt(), match.groupValues[4].toInt(),
+                        match.groupValues[5].toLong(), match.groupValues[6])
+                }.toList()
+                runOnUiThread {
+                    try {
+                        // Recheck lifecycle and request identity on the UI thread; the set is main-thread-only.
+                        if (!promptPollingActive || promptDialogVisible || !autoPromptEnabled ||
+                            isFinishing || isDestroyed) return@runOnUiThread
+                        val next = pending.firstOrNull { it.id !in promptedRequestIds } ?: return@runOnUiThread
+                        promptedRequestIds.add(next.id)
+                        if (promptedRequestIds.size > 256) promptedRequestIds.remove(promptedRequestIds.first())
+                        showPendingRequestDecision(next)
+                    } finally {
+                        promptPollInFlight.set(false)
+                    }
+                }
+                handedToUi = true
+            } finally {
+                if (!handedToUi) promptPollInFlight.set(false)
+            }
+        }.start()
+    }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun roundedBackground(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
@@ -321,18 +440,115 @@ class MainActivity : Activity() {
         val created = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(request.createdAt * 1000L))
         val message = "Package: $packages\nUID/GID: ${request.uid}/${request.gid}\nPID: ${request.pid}\n" +
             "Time: $created\nCommand: ${request.command}\n\n" +
-            "Allow once resumes this waiting request only. A one-hour grant applies to subsequent requests too."
-        AlertDialog.Builder(this).setTitle("Approve request ${request.id}").setMessage(message)
+            "Allow once resumes this waiting request only.\n" +
+            "Allow always (bounded) grants this UID for a chosen duration.\n" +
+            "Allow always (until reboot) keeps a revocable grant for this UID until reboot or revocation.\n" +
+            "Deny, dismissing this dialog, or no answer within the broker's 45-second window denies the request."
+        promptDialogVisible = true
+        AlertDialog.Builder(this).setTitle("Superuser request ${request.id}").setMessage(message)
             .setPositiveButton("Allow once") { _, _ -> decidePendingRequest(request.id, "allow_once") }
-            .setNeutralButton("Grant 1 hour") { _, _ -> decidePendingRequest(request.id, "grant", 3600L) }
+            .setNeutralButton("Allow always…") { _, _ ->
+                promptFollowUpPending = true
+                showAllowAlwaysChoices(request)
+            }
             .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
+            .setOnDismissListener {
+                if (promptFollowUpPending) promptFollowUpPending = false else promptDialogVisible = false
+            }
             .show()
     }
 
-    private fun decidePendingRequest(id: String, decision: String, ttl: Long = 0L) {
+    private fun showAllowAlwaysChoices(request: UiPendingRequest) {
+        val labels = arrayOf(
+            "Bounded: 15 minutes",
+            "Bounded: 1 hour",
+            "Bounded: 24 hours",
+            "Until revoked (persistent across device reboot)"
+        )
+        promptDialogVisible = true
+        AlertDialog.Builder(this).setTitle("Allow always for UID ${request.uid}?")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> decidePendingRequest(request.id, "grant", 900L)
+                    1 -> decidePendingRequest(request.id, "grant", 3600L)
+                    2 -> decidePendingRequest(request.id, "grant", 86400L)
+                    else -> {
+                        promptFollowUpPending = true
+                        confirmPersistentGrant(request)
+                    }
+                }
+            }
+            .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
+            .setOnDismissListener {
+                if (promptFollowUpPending) promptFollowUpPending = false else promptDialogVisible = false
+            }
+            .show()
+    }
+
+    private fun confirmPersistentGrant(request: UiPendingRequest) {
+        promptDialogVisible = true
+        AlertDialog.Builder(this).setTitle("Persistent grant for UID ${request.uid}?")
+            .setMessage(
+                "This UID will be allowed to run root commands without another prompt across " +
+                    "broker restarts and device reboots. Revoke it from App permissions. " +
+                    "The broker records it in the audit log and stores expires_at=0 in policy.json. " +
+                    "Confirm by accepting: I_ACCEPT_PERSISTENT_ROOT_RISK"
+            )
+            .setPositiveButton("I accept persistent root risk") { _, _ ->
+                decidePendingRequest(request.id, "allow_always", 0L, "I_ACCEPT_PERSISTENT_ROOT_RISK")
+            }
+            .setNegativeButton("Deny") { _, _ -> decidePendingRequest(request.id, "deny") }
+            .setOnDismissListener {
+                if (promptFollowUpPending) promptFollowUpPending = false else promptDialogVisible = false
+            }
+            .show()
+    }
+
+    private fun decidePendingRequest(id: String, decision: String, ttl: Long = 0L, confirm: String? = null) {
         val request = JSONObject().put("op", "request_decide").put("id", id).put("decision", decision)
         if (decision == "grant") request.put("ttl", ttl)
+        if (confirm != null) request.put("confirm", confirm)
         rpcAsync(request, statusText)
+    }
+
+    private fun showActiveGrants() {
+        statusText.text = "Loading active grants…"
+        Thread {
+            val result = try { rpc(JSONObject().put("op", "list")) }
+            catch (e: Exception) {
+                JSONObject().put("ok", false).put("result", e.message ?: e.javaClass.simpleName)
+            }
+            runOnUiThread {
+                val body = result.optString("result", "No response")
+                statusText.text = body
+                if (!result.optBoolean("ok", false)) {
+                    AlertDialog.Builder(this).setTitle("Grants unavailable")
+                        .setMessage(body).setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val grants = DisuRpcClient.parseActiveGrants(body).filter { it.active }
+                if (grants.isEmpty()) {
+                    Toast.makeText(this, "No active grants", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val labels = grants.map { grant ->
+                    val packages = packageManager.getPackagesForUid(grant.uid)?.joinToString()
+                        ?: "no visible package mapping"
+                    val expiry = if (grant.permanent) "Persistent — until revoked"
+                        else "Expires " + java.text.DateFormat.getDateTimeInstance()
+                            .format(java.util.Date(grant.expiresAt * 1000L))
+                    "UID ${grant.uid} ($packages)\n$expiry — tap to revoke"
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Active grants — tap once to revoke")
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        val uid = grants[which].uid
+                        rpcAsync(JSONObject().put("op", "deny").put("uid", uid.toLong()), statusText)
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun showPolicyMenu() {
@@ -342,28 +558,36 @@ class MainActivity : Activity() {
             return
         }
         val options = arrayOf(
-            "Allow once (60 seconds)",
-            "Allow session (1 hour)",
+            "Allow 60 seconds",
+            "Allow 1 hour",
             "Allow 365 days",
+            "Allow always (persistent, until revoked)",
             "Deny / revoke"
         )
         AlertDialog.Builder(this)
             .setTitle("Policy for UID $uid")
             .setItems(options) { _, which ->
-                if (which == 3) {
-                    rpcAsync(JSONObject().put("op", "deny").put("uid", uid.toLong()), statusText)
-                } else {
-                    val ttl = when (which) {
-                        0 -> 60L
-                        1 -> 3600L
-                        else -> 31_536_000L
-                    }
-                    rpcAsync(
+                when (which) {
+                    4 -> rpcAsync(JSONObject().put("op", "deny").put("uid", uid.toLong()), statusText)
+                    3 -> rpcAsync(
                         JSONObject().put("op", "grant")
                             .put("uid", uid.toLong())
-                            .put("ttl", ttl),
+                            .put("permanent", true),
                         statusText
                     )
+                    else -> {
+                        val ttl = when (which) {
+                            0 -> 60L
+                            1 -> 3600L
+                            else -> 31_536_000L
+                        }
+                        rpcAsync(
+                            JSONObject().put("op", "grant")
+                                .put("uid", uid.toLong())
+                                .put("ttl", ttl),
+                            statusText
+                        )
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)

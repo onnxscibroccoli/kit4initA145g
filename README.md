@@ -16,7 +16,7 @@ See **[agent.md](agent.md)** for the approved hosts-file source set and updater 
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- DISU production broker updated to the `425f866` DEX/JNI build on 2026-12-20 (PID 19320); Manager package UID 10411 is registered. Gate 5 inert package-store backend is deployed; the live request queue passed allow-once/resume and deny tests. Gate 6 remains partial pending a fresh Manager UI/RPC refresh. No Magisk/KernelSU hooks or boot-time module activation are performed. See [DISU engineering status](disu/README.md).
+- DISU production broker runs the verified Java/Dalvik app_process + JNI transport (current PID 24447); Manager package UID 10416 is registered, allow_all_cli=false, and two grants remain. Post-reboot ~/init restoration and a second idempotency run passed; overlays, approved hosts and Broccoli DNS are active. Kali PRoot guest + DISU host-root bridge passed device checks; direct chroot remains blocked by Samsung DEFEX SafePlace. Manager overlay AppOp is allowed, but the foreground monitor has not been started and visible prompt decisions remain NOT_PROVEN. See [DISU engineering status](disu/README.md).
 - Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
@@ -91,10 +91,10 @@ After reboot, Android does not preserve the DirtyInit relay, mount namespace, bi
    chmod 700 "$HOME/init"
    "$HOME/init"
    ```
-3. The bootstrap verifies the live `u:r:init:s0` relay, reconciles the existing scratch image and `/vendor`, `/system_ext`, `/product` overlays, verifies and binds the approved hosts file, starts/verifies Broccoli DNS, and attempts a freeze-safe SD LKG snapshot.
-4. If the relay is not live, stop and repeat external app initialization. Do not run privileged operations through an unprivileged shell.
+3. The bootstrap verifies the live `u:r:init:s0` relay, reconciles the existing scratch image and `/vendor`, `/system_ext`, `/product` overlays, verifies and binds the approved hosts file, and starts/verifies Broccoli DNS. It then verifies staged CI artifacts and reconciles the detached app_process broker without restarting a healthy process, registers the installed Manager UID, and attempts a freeze-safe SD LKG snapshot.
+4. If the relay is not live, stop and repeat external app initialization. If the artifact bundle is absent, broker start is skipped with an explicit status; do not run privileged operations through an unprivileged shell.
 
-**Current integration gap:** the committed `init` script reconciles OverlayFS, hosts, DNS and image backup, but does not itself start the detached DISU broker. The production broker was deployed manually through the documented app_process DEX/JNI path. Therefore, “one `~/init` run restores the complete broker state” is a target acceptance requirement, not a verified property of the committed bootstrap. Add an idempotent, health-checked broker start/reconcile step after relay validation, without weakening default-deny or restarting a healthy broker.
+**Current RC1 integration state:** branch feat/disu-kali-production-rc1 reconciles the staged broker JAR/JNI/control client after hosts and Broccoli DNS checks. It verifies the commit-bound SHA256SUMS manifest, stages through the manually initialized DirtyInit relay, and delegates duplicate-process/socket checks to scripts/disu-broker-start. A healthy broker is a strict no-op. A reboot-stale socket is reclaimed only when /proc/net/unix has no matching entry, no broker process exists, and a numeric PID file proves the recorded process is dead; ambiguous or kernel-visible sockets remain untouched. The updated helper passes 10 regression checks. The 2026-12-21 post-reboot device run restored the broker and repeated ~/init idempotently. See [the canonical DISU/NetHunter specification](docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md).
 
 ### CLI command reference
 
@@ -106,7 +106,7 @@ After reboot, Android does not preserve the DirtyInit relay, mount namespace, bi
 | `~/dirtyinit overlay setup /vendor` | Reconcile vendor overlay |
 | `~/dirtyinit overlay setup /system_ext` | Reconcile system_ext overlay |
 | `~/dirtyinit overlay setup /product` | Reconcile product overlay |
-| `~/init` | Termux bootstrap for overlays, hosts, DNS and safe LKG snapshot |
+| `~/init` | Termux bootstrap for overlays, hosts, DNS, staged broker reconciliation, Manager UID registration and safe LKG snapshot |
 | `~/bin/overlay-image-backup` | Freeze-safe verified SD snapshot; defers on freeze failure |
 | `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` | Explicit offline restore; refuses while image mounted/attached |
 | `disu-ctl status` | Query broker status (requires broker and authorized control identity) |
@@ -119,12 +119,12 @@ DISU CLI requests remain subject to `SO_PEERCRED`, default-deny policy, bounded 
 ### Persistence and reboot model
 
 - **Persistent on storage:** repository checkout, DirtyInit CLI files, stable DEXEC binary, staged DISU DEX/JNI/shim/control artifacts, approved hosts backing file, DNS configuration, and verified SD LKG image/manifest.
-- **Not persistent across reboot:** manual DirtyInit relay, init mount namespace, loop attachment and `/dev/.overlay`, OverlayFS mounts, `/system/etc/hosts` bind, DNS processes/firewall rules, and detached DISU broker.
+- **Not persistent across reboot:** manual DirtyInit relay, init mount namespace, loop attachment and `/dev/.overlay`, OverlayFS mounts, `/system/etc/hosts` bind, DNS processes/firewall rules, and detached DISU broker. The staged app_process JAR/JNI/control binaries and policy file remain on storage; `~/init` restores the broker only after relay activation and artifact/hash checks.
 - **External app prerequisite:** after reboot, initialize DirtyInit through the external SamsungRootKit/DirtyInit app. Then run `~/init` from Termux. Termux:Boot is unprivileged; its existing hook starts the backup supervisor and requests a backup only.
 - **Restore boundary:** `overlay-image-restore` is guarded manual recovery, not the normal boot path. Never restore over an attached or mounted image.
-- **Broker restoration gap:** stage DISU artifacts in persistent storage with a hash manifest. The automatic broker start/health-check step is still required in `init`; do not claim full one-command restoration until implemented and tested.
+- **Broker restoration boundary:** a complete commit-bound artifact bundle is required in $HOME/.local/share/disu/staged. A healthy broker is never restarted. A socket inode is removed only after proving no matching kernel listener, no broker process, and a numeric dead PID; otherwise startup fails closed. An orphan broker is never killed.
 
-See [Termux CLI, reboot, BusyBox and NetHunter guide](https://github.com/onnxscibroccoli/kit4initA145g/blob/feature/kali-nethunter/docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md) for the detailed command map and integration blueprint.
+See [the unified DISU + NetHunter RC1 specification and SM-A146U acceptance runbook](docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md). The older feature/kali-nethunter guide is historical context only.
 
 ## Goals
 
@@ -342,11 +342,11 @@ The Galaxy A14 production broker now runs the commit-bound `425f866` DEX/JNI bui
 
 The production `su` client was exercised end-to-end: an ungranted UID 10347 request entered the pending queue; authenticated `allow_once` resumed `/system/bin/id` as UID 0 and returned exit 0; a second request was denied with EACCES/exit 126. The queue drained and no UID 10347 grant was created.
 
-The module manager is an inert private package store. It supports repository browsing and metadata-validated staging, but does not execute module scripts, install system overlays, or activate Magisk/KernelSU boot hooks. The Manager app should be reopened to refresh its module-backend probe. The current app is a standard Activity and does not request `SYSTEM_ALERT_WINDOW`; no display-overlay permission was granted or is required by its current UI.
+Historical note (superseded by the RC1 foreground-monitor follow-up): the module manager is an inert private package store. It supports repository browsing and metadata-validated staging, but does not execute module scripts, install system overlays, or activate Magisk/KernelSU boot hooks. The current Manager now requests `SYSTEM_ALERT_WINDOW` solely for the explicitly user-enabled superuser approval overlay; the permission must be granted manually in Android Settings.
 
 ## DISU Manager UI and module compatibility — 2026-12-20
 
-The companion Activity is being refined around familiar superuser-manager workflows: broker health, pending requests, per-UID permissions, module catalogs, staged packages, and audit activity. The current UI remains a standard Activity/dialog flow; it is not a floating overlay. See the module compatibility and test matrix at docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md for backend boundaries and safe candidate modules.
+Historical note (superseded): the Manager UI began as a standard Activity/dialog flow. The RC1 follow-up adds a user-started foreground approval monitor and permission-gated floating overlay for pending DISU requests. See the module compatibility and test matrix at docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md for backend boundaries and safe candidate modules.
 
 Important: the current production module package store validates and stages ZIPs but does not execute Magisk/KernelSU hooks or install systemless mounts. Device-side inspection from the unprivileged Termux context did not establish a Magisk or KernelSU backend. A subsequent privileged DEXEC preflight exited 137 before returning evidence; no module installation, broker mutation, or system change was attempted. Do not enable real modules until backend detection and isolated lifecycle gates pass.
 
@@ -368,3 +368,49 @@ The new DEX was launched in an isolated Android app_process and its provider sta
 ### Production provider-RPC cutover — 2026-12-20
 
 The commit-bound broker JAR was deployed to the production DISU broker with a pre-deployment backup at /data/local/tmp/disu-update-pre-provider-24931. The broker restarted from PID 19320 to PID 8854. Production status still reports admin UID 10347, Manager UID 10411, allow_all_cli=false and two existing grants. The new module_backend_status RPC is live and reports Magisk/KernelSU unavailable; a provider install attempt fails closed when the provider is absent. The production module list remains empty and policy was not changed.
+
+## 2026-12-21 post-reboot acceptance update
+
+After reboot, the manually initialized DirtyInit relay was verified as UID 0 in init context. The production app_process broker was recovered and is healthy at PID 24447; status reports admin UID 10347, Manager UID 10416, allow_all_cli=false, and two grants. The approved overlay/hosts state and Broccoli DNS stack were restored. Running ~/init a second time passed idempotency without restarting the healthy broker or disturbing the live overlay/DNS state.
+
+Kali PRoot execution passed on device. Guest UID 0 remains emulated with CapEff=0 and NoNewPrivs=1; invoking su -c id from Kali returned actual host UID/GID 0 with CapEff 000001ffffffffff. Android filesystem paths were visible. The already-run DNS checks confirmed blocked A/AAAA answers and normal A/AAAA resolution. Direct root-mode chroot preflight returned error 77 because Samsung DEFEX SafePlace kills the child; no mounts were created and no DEFEX/SELinux weakening was attempted.
+
+The DISU Manager overlay AppOp is allowed, but the Manager process and foreground monitor were not running at inspection. Actual Android 15 overlay visibility and live Allow Once / confirmed Allow Always / Deny remain NOT_PROVEN. Broker restart persistence also remains NOT_PROVEN. See docs/ANDROID15-PROMPT-ACCEPTANCE.md.
+
+## Unified DISU + NetHunter RC1 integration
+
+The reconciliation branch `feat/disu-kali-production-rc1` integrates the blocker-resolution and GUI-prompt branches without moving their refs. Permanent approvals are represented by `expires_at=0` in the single root-owned atomic `policy.json`; the previous boot-scoped sidecar is not authoritative. The Manager's user-started `SuPromptMonitorService` runs as a specialUse foreground service, polls authenticated broker requests, and displays a `TYPE_APPLICATION_OVERLAY` approval panel after the user explicitly grants Display over other apps permission. It shows broker-verified UID/GID/PID and PackageManager mapping, and provides Allow Once, confirmed Allow Always, and Deny. The broker no longer attempts to force-start a background Activity. UID grants can be revoked from the Manager UI or `disu-ctl`.
+
+`scripts/kit-nethunter` now exposes one CLI for `--mode root` (DISU-authorized chroot attempt) and `--mode proot` (PRoot guest UID 0 emulation with a DISU host-root bridge). The root helper tracks only its own mounts and unwinds them in reverse order. Both modes point Kali DNS at Broccoli DNS on 127.0.0.1.
+
+The updated init stages the commit-bound broker JAR/JNI/control client from $HOME/.local/share/disu/staged through the manually initialized DirtyInit relay after DNS checks. It leaves a healthy broker untouched and reclaims only a proven reboot-stale socket/PID pair; kernel-visible or ambiguous endpoints and orphan processes remain protected. The existing production su shim is preserved by routine bootstrap; the new CI shim is delivered as a separately verifiable artifact.
+
+The original RC1 Termux-host tests and exact-commit GitHub Actions build passed. The current worktree adds UID registration, live-image backup safety, DEFEX-aware root preflight, Kali DNS and reboot-stale broker endpoint recovery; final commit-bound CI is pending. On 2026-12-21, the post-reboot ~/init run and repeat idempotency run passed; broker PID 24447 is healthy with Manager UID 10416, default-deny and two grants. Kali PRoot runtime, actual host-root bridge and A/AAAA DNS checks passed; direct chroot preflight returns 77 due DEFEX. Manager overlay AppOp is allowed, but the Manager monitor process/service is not running. Android 15 visible prompt decisions and broker-restart persistence remain NOT_PROVEN. See [the canonical implementation document](docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md).
+
+## Historical blocker-resolution notes
+
+The following follow-up records describe the state of the repository at the time they were written. Their old statements that the GUI grant was boot-scoped or that NetHunter execution was only a preflight plan are superseded by the RC1 integration above. Preserve them as historical evidence, not as current implementation instructions.
+
+## Agentic blocker-resolution follow-up — 2026-12-21
+
+Branch feat/agentic-blocker-resolution uses the exact persistent-grant confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK; the Manager displays the phrase before sending the authenticated allow_always decision. Foreground request polling is guarded against overlapping RPC calls and rechecks Activity state before opening a prompt.
+
+Historical as of the blocker-resolution follow-up: NetHunter execution was intentionally fail-closed because scoped mounts and reverse cleanup had not yet been implemented. That statement is superseded by the RC1 scripts/kit-nethunter root/proot implementation and host dry-run tests. The new direct chroot path is still NOT_PROVEN on the target until the current acceptance runbook is executed; the old device-tested PRoot session does not prove the new launcher.
+
+Historical device-verified Kali update (2026-12-20; prior launcher, not the RC1 code): the existing Kali GNU/Linux Rolling 2025.4 rootfs is at /data/local/tmp/kali/rootfs and PRoot is at /data/local/tmp/kali/bin/proot. Direct PRoot under Termux initially returned Function not implemented because Termux LD_PRELOAD was active; unsetting LD_PRELOAD and supplying a Termux-private libtalloc.so.2 copy resolved it. scripts/kit-nethunter now supports check --mode disu-proot and start --mode disu-proot --execute. This mode runs PRoot as Termux UID with guest UID 0 emulation, binds Android / at /android, and puts the DISU su shim first in guest PATH. Device execution verified id inside Kali as emulated UID 0, command -v su resolving to /android/data/local/tmp/disu/bin/su, and su -c id returning actual UID 0 in u:r:toolbox:s0. /android exposes the Android filesystem view, but ordinary PRoot operations retain Termux permissions; actual Android-root operations must explicitly use su -c. This is not a true chroot or a grant of raw kernel capabilities to the PRoot process. The ~/bin/nh-disu wrapper is installed. The old direct chroot remains killed and PRoot launched under DISU root still returns 137; true disu-root chroot mode remains fail-closed. The DISU broker remains admin UID 10347, Manager UID 10411, allow_all_cli=false, with the previously observed three grants; no grant was added. The protected persistent-grant sidecar remains unavailable to unprivileged inspection. The live ~/init broker-reconcile block was updated with a byte-for-byte backup; no broker, grant, mount, module or Kali rootfs runtime state was changed. The Termux-private libtalloc copy and nh-disu wrapper are user-space support artifacts.
+
+
+Historical init implementation before RC1: a read-only DISU health gate ran immediately after manual relay verification. RC1 removes that duplicate early gate and performs a single broker reconciliation after hosts/DNS validation. The new path verifies the staged manifest, copies the DEX/JNI/control client through DirtyInit, and invokes the existing broker-start helper, which keeps the healthy no-op and stale-socket/orphan-process refusal behavior. This new post-reboot path is not yet device-accepted.
+
+
+Historical helper behavior: the broker-start helper was previously invoked directly after relay verification, but the bootstrap did not stage all the newly built JAR/JNI/control artifacts into its runtime paths. RC1 now performs manifest-verified staging after DNS checks and invokes that same helper. The helper's healthy no-op, duplicate-process refusal and stale-socket refusal retain their prior host/device evidence; the new init-to-stage-to-start sequence has only been source- and host-tested so far.
+
+
+The Android shell syntax check for the staged broker daemon launcher also passed under toolbox DEXEC; the temporary protected copy was hash-checked and removed. No second broker was launched.
+
+
+Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
+
+## KernelSU device-readiness checkpoint — 2026-12-21
+
+Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readiness-20261221.md](notes/kernelsu-device-readiness-20261221.md). The device confirms SCS and CFI are disabled and exposes the stock module vermagic, but exact `Module.symvers`, matching kernel build artifacts, signing requirements and KDP/DEFEX source compatibility are not established. No custom module was loaded; a vermagic-only build is not accepted as safe.

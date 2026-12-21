@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "repository": "onnxscibroccoli/kit4initA145g",
-  "branch": "feat/dirtyinit-sud-shim",
+  "branch": "feat/disu-kali-production-rc1",
   "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
-  "updated_at": "2026-12-20T19:36:00Z",
+  "updated_at": "2026-12-21T06:21:55Z",
   "active_gate": "6",
   "gates": {
     "3": {
@@ -305,6 +305,257 @@
       "new_rpc_test": "module_backend_status responds with Magisk and KernelSU unavailable; module_provider_install fails closed with EIO when Magisk is absent",
       "production_status": "status responds; admin_uid=10347; manager_uid=10411; allow_all_cli=false; grants=2; module_list=no modules",
       "policy": "unchanged; no grant or UID mutation"
+    }
+  },
+  "agentic_blocker_resolution": {
+    "status": "THEORIZED / NOT YET DEVICE-VERIFIED",
+    "branch": "feat/agentic-blocker-resolution",
+    "base": "ca689c36fd732af6ace6e81bee8967b617b36cce (feat/dirtyinit-sud-shim)",
+    "built_on_branch_commits": [
+      "ed29f90",
+      "6edf760",
+      "64e69bc",
+      "dec09a8"
+    ],
+    "changes": [
+      "Manager foreground approval pop-up: polls authenticated request_list while resumed; atomic in-flight guard prevents overlapping polls; UI lifecycle and request identity are rechecked before display.",
+      "Persistent allow-always requires the exact confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK, displayed in the final Manager confirmation dialog; root-private grants remain bound to current boot and revocable.",
+      "kit-nethunter supports device-verified disu-proot mode (PRoot guest UID0 emulation + DISU su bridge); true disu-root chroot still fails closed pending mount namespace and cleanup acceptance.",
+      "DISU status/list verified allow_all_cli=false; Kali disu-proot test shows emulated UID0 and su -c id actual UID0 in toolbox context. True chroot remains blocked."
+    ],
+    "safety": [
+      "default-deny unchanged; 45 s pending timeout unchanged",
+      "SO_PEERCRED identity unchanged; decisions only from root/admin/registered Manager UID",
+      "no silent grants; persistent grant requires explicit confirmation",
+      "inspection never executes installer/rootfs content",
+      "frozen infrastructure and mandatory hosts/DNS defaults unchanged"
+    ],
+    "device_verification": "PARTIAL READ-ONLY/EXECUTION PROBES: DISU status/list and Termux su -c id verified; Manager UI, persistent grant, and true-root Kali execution not accepted."
+  },
+  "agentic_blocker_followup": {
+    "timestamp": "2026-12-21T01:10:00Z",
+    "branch": "feat/agentic-blocker-resolution",
+    "starting_head": "dec09a8339db9af2a8431ff596b1984d92c001c1",
+    "changes": [
+      "Aligned persistent-grant confirmation token to I_ACCEPT_PERSISTENT_ROOT_RISK and displayed it in the Manager confirmation dialog.",
+      "Added an AtomicBoolean in-flight guard to Manager foreground request polling and UI-thread lifecycle/request rechecks.",
+      "Changed kit-nethunter execute to fail closed (exit 78) because scoped bind mounts and reverse-order cleanup were not implemented; stale stop markers are no longer silently removed.",
+      "Detected Kali 2025.4 rootfs and PRoot; kit-nethunter disu-proot mode now passes preflight and device execution.",
+      "Read-only broker status/list verified three active grants including Termux UID 10347; su -c id returned UID 0. No grant mutation was performed.",
+      "True chroot remains blocked (direct chroot killed; PRoot under DISU root returned 137); direct Termux PRoot Function-not-implemented was resolved by unsetting LD_PRELOAD and staging libtalloc privately.",
+      "Integrated a read-only DISU health gate into init immediately after manual relay verification; it requires matching admin UID and allow_all_cli=false, and fails before overlay/DNS changes if unhealthy.",
+      "Automatic broker startup remains disabled: two app_process brokers were observed (PID 8854 admin_uid=0; PID 30330 admin_uid=10347) while the PID file contains 8854; a DirtyInit DEXEC toolbox no-op probe returned 0. No broker or PID file was changed.",
+      "Added scripts/launch-disu-broker-daemon.sh and scripts/disu-broker-start; init now invokes the idempotent reconcile helper after manual relay verification.",
+      "The helper no-ops on a healthy broker; otherwise it requires no socket/no live broker, verifies stale PID death and pinned JAR/JNI hashes, stages a daemon launcher, runs DEXEC in toolbox domain, and polls default-deny health.",
+      "Added fake-relay tests for healthy no-op, missing-broker start, stale socket, orphan process, and live PID fail-closed paths. The device exercised only the healthy no-op path; post-reboot start remains unaccepted.",
+      "DirtyInit DEXEC toolbox no-op probe passed; launcher copy/chmod/hash/cleanup passed; DirtyInit ps -eAT correctly identified broker processes (pgrep pattern did not).",
+      "Staged launcher was parsed with Android /system/bin/sh -n under toolbox DEXEC, hash-checked, and removed; no broker start was attempted.",
+      "Resolved direct Termux PRoot Function-not-implemented failure by unsetting LD_PRELOAD and providing a Termux-private libtalloc copy; PRoot -0 now runs with / mapped to /android and DISU su shim available.",
+      "Device verified inside Kali: id reports emulated UID 0; su -c id returns actual UID 0 in u:r:toolbox:s0. Installed ~/bin/nh-disu and added scripts/kit-nethunter disu-proot mode."
+    ],
+    "local_termux_tests": {
+      "shell_syntax": "PASS",
+      "blocker_resolution_shell": "PASS: 42 checks + broker-start 7 + disu-proot 8",
+      "filtering_defaults": "PASS",
+      "java_regressions": "PASS: approval policy (28), request queue, module archive, provider adapter; Android-only control harness not run",
+      "broker_start_test": "PASS: 7 fake-relay cases",
+      "disu_proot_mode": "PASS: 8 fake-proot checks"
+    },
+    "read_only_device_observations": {
+      "device": "SM-A146U / Android 15 / Termux user context",
+      "nethunter_archive_default": "NOT_PRESENT",
+      "disu_socket": "VISIBLE",
+      "disu_ctl_in_termux_path": "PRESENT: /data/local/tmp/disu/bin/disu-ctl",
+      "persistent_sidecar": "NOT_VISIBLE_TO_TERMUX_FILESYSTEM_CHECK",
+      "broker_policy_health": "READ_ONLY_STATUS_AND_LIST_VERIFIED",
+      "nethunter_home_default": "NOT_PRESENT",
+      "existing_kali_rootfs": "PRESENT: /data/local/tmp/kali/rootfs; Kali GNU/Linux Rolling 2025.4",
+      "existing_proot_binary": "PRESENT: /data/local/tmp/kali/bin/proot",
+      "legacy_nh_wrapper": "PRoot -0 via rish; binds Android / at /android; UID 0 emulated, host permissions remain Shizuku shell",
+      "kit_nethunter_preflight": "PASS using existing rootfs candidate; execution still blocked",
+      "disu_broker_status": "READ_ONLY_VERIFIED: admin_uid=10347;manager_uid=10411;allow_all_cli=false;grants=3;transport=app_process",
+      "active_grant_uids": [
+        0,
+        10411,
+        10347
+      ],
+      "termux_uid_10347_grant": "ACTIVE; expires 2027-12-20T19:49:14Z; no new grant added",
+      "direct_chroot_probe": "KILLED; no chroot shell launched",
+      "proot_via_disu_root": "EXIT_137",
+      "proot_direct_termux": "FUNCTION_NOT_IMPLEMENTED",
+      "termux_su_probe": "PASS: su -c id returned uid=0 gid=0 context=u:r:toolbox:s0",
+      "broker_processes": [
+        {
+          "pid": 8854,
+          "admin_uid": 0,
+          "selinux": "u:r:toolbox:s0"
+        },
+        {
+          "pid": 30330,
+          "admin_uid": 10347,
+          "selinux": "u:r:toolbox:s0"
+        }
+      ],
+      "broker_pidfile": "8854 (does not match active socket broker admin_uid=10347; no mutation performed)",
+      "init_health_gate": "BROKER RECONCILE HELPER WIRED INTO init; current healthy no-op path verified; actual start not run to avoid disrupting live broker",
+      "dirtyinit_dexec_probe": "PASS: dexec -d toolbox /system/bin/sh -c exit 0",
+      "launcher_stage_copy_chmod_hash_cleanup": "PASS; temporary probe file removed",
+      "dirtyinit_process_scan": "PASS: ps -eAT sees broker; pgrep pattern returned no match and is not used by helper",
+      "broker_start_helper": "PASS healthy no-op on current active broker; start path not run to avoid disrupting live broker",
+      "android_shell_launcher_syntax": "PASS: toolbox DEXEC /system/bin/sh -n; temporary file hash-checked and removed",
+      "live_init": "UPDATED: guarded broker reconcile block inserted after manual relay check; syntax checked; backup hash 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3",
+      "live_init_sha256": "28ef4ec52e8ed9d2d59e5e8c5a1ea3436285ef1e931933cb57bf9560fcdfb692",
+      "live_init_matches_repo": "YES",
+      "live_init_backup_path": "~/init.pre-agentic-broker-reconcile-20261220.bak",
+      "live_init_backup_sha256": "87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3",
+      "kali_proot_termux": "PASS after unset LD_PRELOAD and Termux-private libtalloc copy",
+      "kali_guest_id": "uid=0 (PRoot emulation)",
+      "kali_disu_su": "PASS: su -c id returned uid=0 context=u:r:toolbox:s0",
+      "kali_android_root_view": "PASS: /android exposes Android /; host access remains Termux UID unless explicit su -c",
+      "proot_binary_sha256": "f25ac0a0258e18671c699154cdc88001fbd1cbe09df75c960a1ee8dad29d88ae",
+      "proot_libtalloc_path": "~/.local/lib/kali-proot/libtalloc.so.2",
+      "proot_libtalloc_sha256": "368262b345120a4e09ae961f4bda92e0cdfc18004145317f923abe403df6facf",
+      "nh_disu_wrapper": "~/bin/nh-disu installed; SHA-256 c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "nh_disu_wrapper_installed": "YES: ~/bin/nh-disu; hash c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "kali_proot_exec": "PASS: nh-disu /bin/sh -c id; su -c id",
+      "kali_android_root_access": "PASS: /android, /android/system and DISU shim visible; su -c listed host /data, /system, /data/local/tmp/disu",
+      "proot_ld_preload_fix": "PASS: unset LD_PRELOAD; PRoot launches"
+    },
+    "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Termux-private libtalloc copy and ~/.cache/kali-proot directory created; ~/bin/nh-disu installed. No Kali rootfs, broker, grant, mount, or module state changed.",
+    "status": "DEVICE VERIFIED HYBRID DISU-PROOT ROOT BRIDGE / TRUE CHROOT NOT ACCEPTED"
+  },
+  "integration_work": {
+    "status": "POST_REBOOT_DEVICE_INIT_AND_PROOT_VERIFIED_MANAGER_UI_PENDING_CI_PENDING",
+    "branch": "feat/disu-kali-production-rc1",
+    "base_branch": "feat/agentic-blocker-resolution",
+    "base_tip": "644973436f9f01a8d7d0b42830d6047aab77feb6",
+    "integrated_branch": "feat/kali-root-gui-prompt-spec-resolution",
+    "integrated_tip": "f25bd57ccc4695f82c6fd239778e8f37b5d605b6",
+    "shared_ancestor": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
+    "architecture": {
+      "protocol": "DISU v1 unchanged: 12-byte header, magic 0x44495355, max payload 65536, opcodes 0x01-0x0C",
+      "persistent_grants": "Single root-owned policy.json; expires_at=0 permanent until revoked; boot-scoped sidecar not authoritative",
+      "approval": "Allow Once request-scoped; Allow Always requires explicit confirmation; Deny removes UID grant; Manager can revoke one tap",
+      "identity": "SO_PEERCRED authoritative; Intent carries only broker-generated request ID; PackageManager maps peer UID",
+      "prompt": "Broker never force-starts a background Activity. A user-started specialUse foreground service polls authenticated request_list RPC and presents TYPE_APPLICATION_OVERLAY only after explicit SYSTEM_ALERT_WINDOW grant. SuPromptActivity is non-exported. Missing monitor/permission remains default-deny.",
+      "nethunter": "scripts/kit-nethunter unified --mode root and --mode proot; root helper tracks owned mounts and reverse-unwinds; PRoot remains emulated UID 0",
+      "init": "After DNS checks: verify staged SHA256SUMS, stage DEX/JNI/disu-ctl by DirtyInit, invoke safe broker-start helper, register Manager UID; healthy broker is no-op",
+      "constraints": "No stock-hosts fallback, no /system/etc directory bind, no full /system overlay, no external IPv6 transparent DNS claim; broker startup reclaims a socket only with absent kernel listener, absent broker process and numeric dead PID evidence; otherwise fail closed."
+    },
+    "local_termux_host_tests": {
+      "scripts/test-filtering-defaults.sh": "PASS",
+      "disu/tests/test-shim-uid.sh": "PASS",
+      "disu/tests/test-disu-ctl-cli.sh": "PASS",
+      "scripts/test-blocker-resolution.sh": "PASS (27 checks)",
+      "scripts/test-disu-broker-start.sh": "PASS (10 checks: healthy no-op, staged hash, stable DEXEC, ambiguous socket preservation, kernel-visible socket protection, proven reboot-stale endpoint recovery, orphan/live PID refusal)",
+      "scripts/test-disu-proot-mode.sh": "PASS",
+      "scripts/test-kit-nethunter.sh": "PASS",
+      "javac": "PASS (--release 8 -Xlint:all,-options -Werror)",
+      "DisuApprovalPolicyTest": "PASS (24 checks)",
+      "DisuBrokerPolicyAndPromptTest": "PASS",
+      "DisuBrokerRequestQueueTest": "PASS",
+      "DisuModuleArchiveTest": "PASS",
+      "DisuModuleProviderTest": "PASS",
+      "C syntax": "PASS (clang -std=c11 -Wall -Wextra -Werror -fsyntax-only disu/disu-ctl.c)",
+      "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)",
+      "scripts/test-manager-prompt-monitor.sh": "PASS",
+      "full_foreground_monitor_matrix": "PASS (all listed shell tests, Java 8 strict compile/tests, and C syntax check completed in one set -e run)",
+      "latest_suite": "PASS: shell tests including filtering defaults, shim UID, disu-ctl CLI, blocker resolution, broker start, PRoot mode, NetHunter, Manager UID registration, live-image safety and Kali DNS; strict Java 8 tests and C syntax checks were completed in the prior integration matrix. DNS suite was not rerun for this broker-only change."
+    },
+    "ci": {
+      "status": "BASELINE_GREEN_CURRENT_WORKTREE_CI_PENDING",
+      "workflow": ".github/workflows/disu-native.yml",
+      "expected_artifact": "disu-aarch64-manager-<commit>",
+      "required_outputs": [
+        "SHA256SUMS",
+        "BUILD_COMMIT",
+        "disu-broker-pty.jar",
+        "libdisu_pty.so",
+        "su",
+        "disu-ctl",
+        "disu-manager-debug.apk"
+      ],
+      "first_run_id": 50729802516,
+      "first_run_failure": "Android Lint QueryAllPackagesPermission on Manager manifest. The permission is required for arbitrary UID-to-package identity display in a superuser prompt; added a narrowly scoped tools:ignore with manifest justification.",
+      "rerun_status": "PENDING_AFTER_LINT_FIX",
+      "last_green_commit": "dfea8b5cd604f7f979bc517be4c29cd41916f197",
+      "last_green_run_id": 50730219366,
+      "followup_required": "Commit current validated worktree, run the exact-commit DISU native/Manager workflow, verify BUILD_COMMIT and SHA256SUMS, then record run/artifact identifiers."
+    },
+    "device": {
+      "status": "POST_REBOOT_INIT_AND_KALI_PROOT_VERIFIED_MANAGER_PROMPT_PENDING",
+      "VERIFIED_ON_DEVICE": {
+        "model": "SM-A146U",
+        "sdk": "35",
+        "abi": "arm64-v8a",
+        "kernel": "6.6.127-android15-8-abA146USQUKEZJ3-4k",
+        "termux_uid": "10347",
+        "termux_context": "u:r:untrusted_app_27:s0",
+        "manager_package": "com.onnxscibroccoli.disumanager",
+        "manager_uid": "10416",
+        "manager_installed_version": "0.3.0-phase3 (installed build predates foreground-monitor follow-up)",
+        "broker_policy_read_via_dirtyinit": "admin_uid=10347; manager_uid=10411; allow_all_cli=false",
+        "broker_pidfile": "8854",
+        "overlay_permission": "NOT_GRANTED (cmd appops reports SYSTEM_ALERT_WINDOW default mode)",
+        "dirtyinit_relay": "uid=0(root), context=u:r:init:s0",
+        "production_broker_pid": "24447",
+        "isolated_gate5_test_broker_pid": "30330 (listens on /data/local/tmp/disu-gate5-mod/su.sock; not the production endpoint)",
+        "production_broker_status": "admin_uid=10347; manager_uid=10416; allow_all_cli=false; grants=2; transport=app_process",
+        "manager_overlay_appop": "allow (AppOp only; rendered overlay not verified)",
+        "post_reboot_init": "~/init passed after reboot; second invocation passed idempotency",
+        "kali_proot": "guest UID 0 emulated; CapEff=0; NoNewPrivs=1; su -c id returned host UID/GID 0 and CapEff 000001ffffffffff",
+        "kali_android_path": "Android filesystem visible at /android",
+        "kali_dns": "blocked adservice.google.com A/AAAA; normal example.com A/AAAA resolved",
+        "kali_teardown": "PRoot stop passed; no managed mounts leaked"
+      },
+      "NOT_PROVEN": [
+        "DISU Manager foreground monitor startup and ongoing notification",
+        "Visible Android 15 / One UI TYPE_APPLICATION_OVERLAY prompt while another app is foreground",
+        "Live Allow Once / confirmed Allow Always / Deny through the visible overlay",
+        "Persistent grant survival after a controlled actual production broker restart"
+      ],
+      "NOT_AVAILABLE_ON_TARGET": [
+        "Direct Kali chroot child execution: Samsung DEFEX SafePlace kills child process; root preflight returns 77 before creating mounts"
+      ]
+    },
+    "evidence_labels": {
+      "SOURCE_DOCUMENTED": "Unified RC1 architecture, permission-gated Manager monitor, NetHunter modes and post-reboot acceptance runbook.",
+      "VERIFIED_BY_HOST_CI": "Prior exact-commit workflows are green; current worktree changes await new exact-commit CI.",
+      "VERIFIED_ON_DEVICE": "Post-reboot ~/init and repeat idempotency; broker PID 24447 and policy; overlay/hosts/DNS restoration; PRoot guest plus actual DISU host-root bridge; A/AAAA DNS behavior and PRoot teardown.",
+      "THEORIZED": "Visible overlay behavior after the user starts the Manager foreground monitor.",
+      "NOT_PROVEN": "Manager monitor startup, rendered overlay, live UI decisions and broker restart persistence.",
+      "UNAVAILABLE": "Direct Kali chroot on this firmware due Samsung DEFEX SafePlace; external IPv6 transparent DNS interception."
+    },
+    "execution_safety": "After reboot, the operator manually initialized DirtyInit. ~/init ran and a second run passed idempotency; broker PID 24447 remained healthy with default-deny and two grants. Approved hosts, OverlayFS and Broccoli DNS were restored. Kali PRoot was started/stopped and verified without leaked managed mounts. Direct chroot preflight returned 77 before mount creation. No production broker restart, grant mutation, global CLI enablement, DEFEX weakening, frozen artifact replacement, or live scratch-image copy/fsck was performed.",
+    "merge_commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
+    "source_branch_tips_unchanged": true,
+    "target_branch": "feat/dirtyinit-sud-shim",
+    "target_base_at_integration": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "foreground_monitor_followup": {
+      "implementation": "SuPromptMonitorService specialUse foreground service; authenticated 900ms request_list polling; TYPE_APPLICATION_OVERLAY; package identity from PackageManager; obscured-touch filtering; notification; explicit overlay permission; Start/Stop UI; SuPromptActivity non-exported; broker no longer force-starts Activity",
+      "host_test": "scripts/test-manager-prompt-monitor.sh PASS",
+      "full_host_matrix": "PASS",
+      "device_observations": {
+        "manager_uid": "10411",
+        "termux_uid": "10347",
+        "manager_overlay_appop": "default (not granted)",
+        "manager_service": "not yet installed from follow-up build",
+        "production_broker_changed": false,
+        "overlay_or_dns_or_mount_state_changed": false
+      },
+      "ci_status": "PENDING_NEW_COMMIT"
+    },
+    "latest_reboot_acceptance": {
+      "date": "2026-12-21",
+      "broker_pid": "24447",
+      "manager_uid": "10416",
+      "manager_overlay_appop": "allow",
+      "manager_monitor": "not running at inspection; operator action required",
+      "init": "post-reboot pass and second idempotency pass",
+      "kali": "PRoot guest and DISU host-root bridge verified; direct chroot blocked by DEFEX preflight",
+      "dns": "Existing DNS tests sufficient; no DNS policy changes made during broker endpoint work",
+      "broker_start_recovery": "Host regression passes 10 checks; kernel-visible/ambiguous endpoints preserved; proven stale endpoint reclaimed only with dead PID evidence"
     }
   }
 }

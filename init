@@ -1,8 +1,26 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -Eeuo pipefail
 
-DIRTYINIT="$HOME/dirtyinit"
-DNS_START="${BROCCOLI_DNS_START:-$HOME/broccoli-dns/start.sh}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -d "$SCRIPT_DIR/scripts" ] && [ -d "$HOME/kit4initA145g/scripts" ]; then
+  SCRIPT_DIR="$HOME/kit4initA145g"
+fi
+DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}"
+resolve_dns_start() {
+  if [ -n "${BROCCOLI_DNS_START:-}" ]; then
+    printf '%s\n' "$BROCCOLI_DNS_START"
+  elif [ -x "$SCRIPT_DIR/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$SCRIPT_DIR/scripts/start-broccoli-dns.sh"
+  elif [ -x "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh"
+  else
+    printf '%s\n' "$HOME/broccoli-dns/start.sh"
+  fi
+}
+DNS_START="$(resolve_dns_start)"
+DISU_SOCKET="${DISU_SOCKET:-/data/local/tmp/disu/su.sock}"
+DISU_STAGE_DIR="${DISU_STAGE_DIR:-$HOME/.local/share/disu/staged}"
+DISU_CTL_BIN="${DISU_CTL_BIN:-/data/local/tmp/disu/bin/disu-ctl}"
 HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
 HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
 OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
@@ -32,8 +50,9 @@ printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "relay is not uid=0"
 printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "relay context mismatch"
 status_class initialized "manual relay verified"
 
+# DISU runtime staging and broker startup occur after the default-on DNS checks below.
 # Recovery helper checks mount state first and never fscks a mounted image.
-RECOVER_HELPER="$HOME/kit4initA145g/scripts/overlay-image-recover"
+RECOVER_HELPER="$SCRIPT_DIR/scripts/overlay-image-recover"
 [ -x "$RECOVER_HELPER" ] || fail "overlay recovery helper missing/not executable"
 "$RECOVER_HELPER" --image "$OVERLAY_IMAGE" --backup-dir "$BACKUP_DIR" --dirtyinit "$DIRTYINIT" || fail "scratch image recovery/preflight failed"
 
@@ -59,9 +78,9 @@ for target in /vendor /system_ext /product; do
   printf '%s\n' "$OV_STATUS" | grep -Fq "mount:  $target" || fail "OverlayFS target not active: $target"
 done
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect init mount table"
-printf '%s\n' "$MOUNTS" | grep -Fq ' /dev/.overlay ' || fail "/dev/.overlay ext4 mount missing"
+printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}' || fail "/dev/.overlay ext4 mount missing"
 for target in /vendor /system_ext /product; do
-  printf '%s\n' "$MOUNTS" | grep -Fq " $target " || fail "mount-table entry missing: $target"
+  printf '%s\n' "$MOUNTS" | awk -v target="$target" '$5 == target {found=1} END {exit !found}' || fail "mount-table entry missing: $target"
 done
 if [ "$OVERLAY_CHANGED" -eq 1 ]; then
   status_class initialized "OverlayFS targets reconciled"
@@ -73,7 +92,7 @@ fi
 CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
 [ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
-if printf '%s\n' "$MOUNTS" | grep -Fq ' /system/etc/hosts '; then
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/system/etc/hosts" {found=1} END {exit !found}'; then
   status_class already-healthy "approved hosts bind already active"
 else
   "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
@@ -154,53 +173,125 @@ print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopb
 PY
 status_class already-healthy "DNS functional queries passed"
 
-# Create a fresh, single last-known-good SD image only after a frozen copy
-# passes hash verification and offline e2fsck. Never fsck the mounted source.
+# Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
+# For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
+# JNI library and control client through the already-initialized DirtyInit relay,
+# then delegate duplicate-process/socket protection and app_process startup to the
+# tested broker-start helper. Existing su shim files are not overwritten here.
+reconcile_disu_broker() {
+  local base="/data/local/tmp/disu"
+  local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
+  local lib_src="$DISU_STAGE_DIR/bin/libdisu_pty.so"
+  local ctl_src="$DISU_STAGE_DIR/bin/disu-ctl"
+  local su_src="$DISU_STAGE_DIR/bin/su"
+  local jar_sha lib_sha ctl_sha su_sha
+  local jar_dst="$base/disu-broker-pty.jar"
+  local lib_dst="$base/lib/libdisu_pty.so"
+  local ctl_dst="$base/bin/disu-ctl"
+
+  if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] &&
+     env DISU_EXPECTED_ADMIN_UID="$(id -u)" DISU_CTL="$DISU_CTL_BIN" DISU_BASE="$base" bash "$SCRIPT_DIR/scripts/disu-broker-health" >/dev/null 2>&1; then
+    status_class already-healthy "DISU broker healthy; no process, socket, policy or runtime artifact touched"
+    return 0
+  fi
+
+  if [ ! -f "$DISU_STAGE_DIR/SHA256SUMS" ] || [ ! -f "$jar_src" ] ||
+     [ ! -f "$lib_src" ] || [ ! -f "$ctl_src" ] || [ ! -f "$su_src" ]; then
+    status_class skipped "DISU broker start skipped: complete CI artifact set/SHA256SUMS not present in $DISU_STAGE_DIR"
+    return 0
+  fi
+
+  (cd "$DISU_STAGE_DIR" && sha256sum -c SHA256SUMS >/dev/null) ||
+    fail "DISU staged artifact SHA-256 verification failed"
+  jar_sha="$(awk '$2=="disu-broker-pty.jar" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  lib_sha="$(awk '$2=="bin/libdisu_pty.so" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  ctl_sha="$(awk '$2=="bin/disu-ctl" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  su_sha="$(awk '$2=="bin/su" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  [ -n "$jar_sha" ] && [ -n "$lib_sha" ] && [ -n "$ctl_sha" ] && [ -n "$su_sha" ] ||
+    fail "DISU manifest is missing one or more required artifact entries"
+
+  "$DIRTYINIT" mkdir -p "$base/bin" "$base/lib" || fail "cannot prepare DISU runtime directories"
+  "$DIRTYINIT" cp "$jar_src" "$jar_dst" || fail "cannot stage broker DEX/JAR"
+  "$DIRTYINIT" cp "$lib_src" "$lib_dst" || fail "cannot stage broker JNI library"
+  "$DIRTYINIT" cp "$ctl_src" "$ctl_dst" || fail "cannot stage disu-ctl"
+  "$DIRTYINIT" chmod 0644 "$jar_dst" "$lib_dst" || fail "cannot set broker JAR/JNI modes"
+  "$DIRTYINIT" chmod 0755 "$ctl_dst" || fail "cannot set disu-ctl mode"
+
+  [ "$("$DIRTYINIT" sha256sum "$jar_dst" | awk '{print $1}')" = "$jar_sha" ] ||
+    fail "staged broker JAR hash mismatch"
+  [ "$("$DIRTYINIT" sha256sum "$lib_dst" | awk '{print $1}')" = "$lib_sha" ] ||
+    fail "staged broker JNI hash mismatch"
+  [ "$("$DIRTYINIT" sha256sum "$ctl_dst" | awk '{print $1}')" = "$ctl_sha" ] ||
+    fail "staged disu-ctl hash mismatch"
+
+  (
+    export DISU_DIRTYINIT="$DIRTYINIT"
+    export DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN"
+    export DISU_ADMIN_UID="$(id -u)"
+    export DISU_CTL="$ctl_dst"
+    export DISU_BASE="$base"
+    export DISU_SOCKET="$DISU_SOCKET"
+    export DISU_BROKER_JAR="$jar_dst"
+    export DISU_PTY_LIBRARY="$lib_dst"
+    export DISU_BROKER_JAR_SHA256="$jar_sha"
+    export DISU_PTY_LIB_SHA256="$lib_sha"
+    bash "$SCRIPT_DIR/scripts/disu-broker-start"
+  ) || fail "DISU broker reconcile/start helper failed"
+
+  # Keep the staged su binary available for explicit operator deployment; never
+  # replace an existing production shim as a side effect of routine init.
+  status_class initialized "DISU DEX/JNI/control client staged and broker health checked; su artifact SHA-256=$su_sha (existing runtime shim preserved)"
+}
+reconcile_disu_broker
+
+# Register the installed Manager UID using the broker's admin-only operation.
+# SO_PEERCRED remains authoritative: this is only the UID authorized to inspect
+# pending requests and submit Allow Once / Allow Always / Deny decisions.
+MANAGER_UID_HELPER="$SCRIPT_DIR/scripts/disu-register-manager-uid"
+[ -x "$MANAGER_UID_HELPER" ] || fail "DISU Manager UID registration helper missing"
+DISU_DIRTYINIT="$DIRTYINIT" \
+DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN" \
+DISU_CTL_BIN="$DISU_CTL_BIN" \
+DISU_SOCKET="$DISU_SOCKET" \
+bash "$MANAGER_UID_HELPER" || fail "DISU Manager UID registration failed"
+status_class initialized "DISU Manager PackageManager UID registered and broker status verified"
+
+# Never copy or fsck a scratch image while /dev/.overlay is mounted or its
+# backing loop device is attached. Normal boot keeps it live; retain the previous
+# LKG and defer the snapshot to an offline maintenance window.
 [ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
 [ -d /storage/3639-6563 ] || fail "external SD unavailable"
 command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
 mkdir -p "$BACKUP_DIR"
-TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
-MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
-FROZEN=0
-WATCHDOG=""
-thaw_overlay() {
-  if [ "$FROZEN" -eq 1 ]; then
-    "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 || true
-    FROZEN=0
-  fi
-}
-cleanup_backup() {
-  thaw_overlay
-  [ -z "$WATCHDOG" ] || kill "$WATCHDOG" 2>/dev/null || true
-  rm -f "$TMP" "$MTMP"
-}
-trap cleanup_backup EXIT HUP INT TERM
-"$DIRTYINIT" sync || fail "sync before snapshot failed"
-( sleep 120; "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >/dev/null 2>&1 ) >/dev/null 2>&1 &
-WATCHDOG=$!
-if ! FREEZE_OUTPUT="$("$DIRTYINIT" fsfreeze --freeze /dev/.overlay 2>&1)"; then
-  printf '%s\n' "$FREEZE_OUTPUT" >&2
-  status_class skipped "SD image backup deferred: OverlayFS filesystem could not be frozen; previous LKG preserved"
-  cleanup_backup
-  trap - EXIT HUP INT TERM
-  echo "BOOTSTRAP COMPLETE (SD backup deferred)"
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offline LKG backup"
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
+  status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
+  echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"
   exit 0
 fi
-FROZEN=1
-cp -p "$OVERLAY_IMAGE" "$TMP" || fail "SD snapshot copy failed"
+for bf in /sys/block/loop*/loop/backing_file; do
+  [ -r "$bf" ] || continue
+  if grep -Fq "$(basename "$OVERLAY_IMAGE")" "$bf"; then
+    status_class skipped "SD LKG backup deferred: scratch image remains loop-attached; previous LKG preserved"
+    echo "BOOTSTRAP COMPLETE (SD backup deferred: loop attached)"
+    exit 0
+  fi
+done
+# At this point the image is offline and detached; only now is e2fsck/copy safe.
+e2fsck -fn "$OVERLAY_IMAGE" || fail "offline source image failed e2fsck; previous LKG preserved"
+TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
+MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
+trap 'rm -f "$TMP" "$MTMP"' EXIT HUP INT TERM
+cp -p "$OVERLAY_IMAGE" "$TMP" || fail "offline SD snapshot copy failed"
 SRC_HASH="$(sha256sum "$OVERLAY_IMAGE" | awk '{print $1}')"
 TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
-[ "$SRC_HASH" = "$TMP_HASH" ] || fail "snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
+[ "$SRC_HASH" = "$TMP_HASH" ] || fail "offline snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
 e2fsck -fn "$TMP" || fail "offline e2fsck rejected snapshot; previous LKG preserved"
-thaw_overlay
-kill "$WATCHDOG" 2>/dev/null || true
-WATCHDOG=""
 printf '%s  %s\n' "$SRC_HASH" "$(basename "$LKG")" > "$MTMP"
 mv -f "$TMP" "$LKG" || fail "atomic LKG image replacement failed"
 mv -f "$MTMP" "$MANIFEST" || fail "LKG manifest replacement failed"
 (cd "$BACKUP_DIR" && sha256sum -c "$(basename "$MANIFEST")") || fail "installed LKG manifest verification failed"
 e2fsck -fn "$LKG" || fail "installed LKG offline filesystem verification failed"
 trap - EXIT HUP INT TERM
-status_class initialized "single-LKG SD snapshot verified sha256=$SRC_HASH"
+status_class initialized "single offline LKG SD snapshot verified sha256=$SRC_HASH"
 echo "BOOTSTRAP COMPLETE"

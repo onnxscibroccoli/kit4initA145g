@@ -139,6 +139,8 @@ public final class DisuBroker {
         int adminUid;
         int managerUid;
         boolean allowAllCli;
+        // A grant with expiresAt == 0 is permanent until explicitly revoked.
+        // Timed and permanent grants share policy.json and its atomic write path.
         final List<Grant> grants = new ArrayList<Grant>();
     }
 
@@ -411,7 +413,10 @@ public final class DisuBroker {
                         err = EINVAL;
                     } else if ("grant".equals(op)) {
                         long ttl = jsonLong(request, "ttl", -1L);
-                        if (ttl < 1 || ttl > 31536000L) {
+                        boolean permanent = jsonBoolean(request, "permanent", false);
+                        if (permanent && ttl != -1L && ttl != 0L) {
+                            err = EINVAL;
+                        } else if (!permanent && (ttl < 1L || ttl > 31536000L)) {
                             err = EINVAL;
                         } else {
                             int uid = (int) target;
@@ -419,10 +424,12 @@ public final class DisuBroker {
                             if (at < 0 && p.grants.size() >= MAX_GRANTS) {
                                 err = ENOSPC;
                             } else {
-                                Grant g = new Grant(uid, nowSeconds() + ttl);
+                                long expiresAt = permanent ? 0L : nowSeconds() + ttl;
+                                Grant g = new Grant(uid, expiresAt);
                                 if (at >= 0) p.grants.set(at, g); else p.grants.add(g);
                                 savePolicy(p);
-                                result = "granted uid=" + uid + " ttl=" + ttl;
+                                result = permanent ? "granted uid=" + uid + " permanent=true" :
+                                    "granted uid=" + uid + " ttl=" + ttl;
                             }
                         }
                     } else {
@@ -467,8 +474,9 @@ public final class DisuBroker {
                     for (Grant g : p.grants) {
                         if (b.length() > 0) b.append('\n');
                         b.append("uid=").append(g.uid)
-                            .append(" expires_at=").append(g.expiresAt)
-                            .append(" active=").append(g.expiresAt == 0 || g.expiresAt > nowSeconds());
+                            .append(" expires_at=").append(g.expiresAt);
+                        if (g.expiresAt == 0L) b.append(" permanent=true");
+                        b.append(" active=").append(g.expiresAt == 0L || g.expiresAt > nowSeconds());
                     }
                     result = b.length() == 0 ? "no grants" : b.toString();
                 }
@@ -523,6 +531,41 @@ public final class DisuBroker {
                         pending.decision = decision;
                         REQUEST_LOCK.notifyAll();
                         result = "request " + id + " " + decision;
+                    } else if (DisuApprovalPolicy.DECISION_ALLOW_ALWAYS.equals(decision)) {
+                        // Persistent approval is an explicit user action. It is stored as
+                        // expires_at=0 in the same root-owned, fsync+rename policy.json used
+                        // for timed grants, so restart and reboot semantics cannot diverge.
+                        DisuApprovalPolicy.Outcome outcome = DisuApprovalPolicy.evaluate(
+                            decision, -1L, jsonString(request, "confirm"));
+                        if (!outcome.valid()) {
+                            err = EINVAL;
+                            result = outcome.error;
+                        } else {
+                            try {
+                                synchronized (POLICY_LOCK) {
+                                    Policy current = loadPolicy(peer.uid);
+                                    int at = findGrant(current, pending.uid);
+                                    if (at < 0 && current.grants.size() >= MAX_GRANTS) {
+                                        err = ENOSPC;
+                                        result = "grant table full";
+                                    } else {
+                                        Grant grant = new Grant(pending.uid, 0L);
+                                        if (at < 0) current.grants.add(grant);
+                                        else current.grants.set(at, grant);
+                                        savePolicyLocked(current);
+                                    }
+                                }
+                            } catch (Exception e) {
+                                err = EIO;
+                                result = "persistent grant could not be recorded";
+                            }
+                            if (err == 0) {
+                                pending.decision = DisuApprovalPolicy.DECISION_ALLOW_ALWAYS;
+                                REQUEST_LOCK.notifyAll();
+                                result = "persistent grant uid=" + pending.uid +
+                                    " scope=until_revoked for request=" + id;
+                            }
+                        }
                     } else if ("grant".equals(decision)) {
                         long ttl = jsonLong(request, "ttl", -1L);
                         if (ttl < 60L || ttl > 31536000L) {
@@ -550,7 +593,7 @@ public final class DisuBroker {
                         }
                     } else {
                         err = EINVAL;
-                        result = "decision must be allow_once, grant, or deny";
+                        result = "decision must be allow_once, grant, allow_always, or deny";
                     }
                 }
             }
@@ -1042,8 +1085,16 @@ public final class DisuBroker {
             PendingRequest pending = createPendingRequest(peer, request);
             if (pending != null) {
                 auditEvent(peer, "exec_pending", "id=" + pending.id + " command=" + pending.command, 0);
+                // Android 10+ background Activity launches are not a reliable prompt
+                // transport. The user-started Manager foreground monitor polls this
+                // authenticated queue and displays a SYSTEM_ALERT_WINDOW approval UI.
+                // If that monitor is absent or cannot display, the request times out
+                // and remains default-deny; the broker never tries to force an Activity.
+                auditEvent(peer, "exec_prompt_monitor_wait",
+                    "id=" + pending.id + " manager_uid=" + policy.managerUid, 0);
                 String decision = awaitPendingDecision(pending);
-                allowed = "allow_once".equals(decision) || "grant".equals(decision);
+                allowed = "allow_once".equals(decision) || "grant".equals(decision) ||
+                    DisuApprovalPolicy.DECISION_ALLOW_ALWAYS.equals(decision);
                 auditEvent(peer, "exec_pending_decision", "id=" + pending.id + " decision=" +
                     (decision == null ? "timeout" : decision), allowed ? 0 : EACCES);
             } else {
@@ -1576,12 +1627,16 @@ public final class DisuBroker {
                 savePolicyLocked(p);
                 return p;
             }
-            Object stat = callStatic("android.system.Os", "lstat",
-                new Class<?>[] { String.class }, POLICY);
-            int owner = intField(stat, "st_uid");
-            int mode = intField(stat, "st_mode");
-            if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
-                throw new IOException("unsafe policy file owner/type/mode");
+            if (androidOsAvailable()) {
+                Object stat = callStatic("android.system.Os", "lstat",
+                    new Class<?>[] { String.class }, POLICY);
+                int owner = intField(stat, "st_uid");
+                int mode = intField(stat, "st_mode");
+                if ((mode & 0170000) != 0100000 || owner != 0 || (mode & 0077) != 0)
+                    throw new IOException("unsafe policy file owner/type/mode");
+            } else if (!file.isFile()) {
+                throw new IOException("policy path is not a regular file");
+            }
 
             String json = readSmallFile(file, 32768);
             Policy p = new Policy();
@@ -1617,6 +1672,7 @@ public final class DisuBroker {
     }
 
     private static void fsyncDirectory(String path) throws Exception {
+        if (!androidOsAvailable()) return;
         FileDescriptor fd = (FileDescriptor) callStatic("android.system.Os", "open",
             new Class<?>[] { String.class, int.class, int.class }, path,
             Integer.valueOf(0), Integer.valueOf(0));
@@ -1657,8 +1713,12 @@ public final class DisuBroker {
             chmod(tmp, 0600);
             FileOutputStream metadataSync = new FileOutputStream(tmp, true);
             try { metadataSync.getFD().sync(); } finally { metadataSync.close(); }
-            callStatic("android.system.Os", "rename",
-                new Class<?>[] { String.class, String.class }, tmp, POLICY);
+            if (androidOsAvailable()) {
+                callStatic("android.system.Os", "rename",
+                    new Class<?>[] { String.class, String.class }, tmp, POLICY);
+            } else if (!new File(tmp).renameTo(new File(POLICY))) {
+                throw new IOException("cannot atomically replace policy file");
+            }
             renamed = true;
             fsyncDirectory(BASE);
         } finally {
@@ -1896,12 +1956,22 @@ public final class DisuBroker {
             new Class<?>[] { String.class }, path);
     }
 
+    // Host-side unit tests run on a JVM without android.system.Os. Only when the
+    // android.system.Os class itself is absent (never on Android) the owner/mode
+    // enforcement below is skipped so sidecar logic can be exercised on the host.
+    private static boolean androidOsAvailable() {
+        try { Class.forName("android.system.Os"); return true; }
+        catch (ClassNotFoundException e) { return false; }
+    }
+
     private static void chmod(String path, int mode) throws Exception {
+        if (!androidOsAvailable()) return;
         callStatic("android.system.Os", "chmod",
             new Class<?>[] { String.class, int.class }, path, Integer.valueOf(mode));
     }
 
     private static void chown(String path, int uid, int gid) throws Exception {
+        if (!androidOsAvailable()) return;
         callStatic("android.system.Os", "chown",
             new Class<?>[] { String.class, int.class, int.class },
             path, Integer.valueOf(uid), Integer.valueOf(gid));
