@@ -1,0 +1,227 @@
+name: Build and Verify SM-A146U KernelSU LKM & libksud.so
+
+on:
+  push:
+    branches:
+      - feat/kernelsu-lkm-a146u
+    paths:
+      - ".github/workflows/build-kernelsu-a146u.yml"
+      - "kernelsu/**"
+      - "scripts/verify-kernelsu-ko-a146u.py"
+      - "scripts/kernelsu-a146u-stage.sh"
+  workflow_dispatch:
+    inputs:
+      ksu_ref:
+        description: "diabl0w/KernelSU git ref (tag or commit)"
+        required: false
+        default: "samsung-v2.2"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  KSU_REPO: "https://github.com/diabl0w/KernelSU.git"
+  KSU_REF: ${{ github.event.inputs.ksu_ref || 'samsung-v2.2' }}
+  TARGET_UTS_RELEASE: "6.6.127-android15-8-abA146USQUKEZJ3-4k"
+
+jobs:
+  build-kernelsu-ko-a146u:
+    name: Build & Verify SM-A146U kernelsu.ko
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:android15-6.6-20260828
+      options: --privileged
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Clone diabl0w/KernelSU (${{ env.KSU_REF }})
+        run: |
+          git clone --depth 1 --branch "${KSU_REF}" "${KSU_REPO}" /tmp/KernelSU
+          git -C /tmp/KernelSU rev-parse HEAD
+
+      - name: Inspect and adapt DDK KDIR for SM-A146U ABI (LTO_NONE, CFI=n, SCS=n, exact vermagic)
+        run: |
+          set -euo pipefail
+          echo "KDIR=${KDIR:-<unset>}"
+          ls -la "${KDIR}"
+          cp -a "${KDIR}" /tmp/kdir-a146u
+
+          python3 - /tmp/kdir-a146u "${TARGET_UTS_RELEASE}" <<'PY'
+          import pathlib, re, sys
+          kdir = pathlib.Path(sys.argv[1])
+          uts = sys.argv[2]
+
+          # 1. Disable CFI, LTO, SCS, BTI_KERNEL in .config and auto.conf; enable LTO_NONE
+          disable_syms = [
+              "CONFIG_CFI_CLANG",
+              "CONFIG_CFI_PERMISSIVE",
+              "CONFIG_CFI_ICALL_NORMALIZE_INTEGERS",
+              "CONFIG_LTO_CLANG",
+              "CONFIG_LTO_CLANG_THIN",
+              "CONFIG_LTO_CLANG_FULL",
+              "CONFIG_SHADOW_CALL_STACK",
+              "CONFIG_ARM64_BTI_KERNEL",
+              "CONFIG_TRIM_UNUSED_KSYMS",
+          ]
+          enable_syms = {
+              "CONFIG_LTO_NONE": "y",
+              "CONFIG_MODVERSIONS": "y",
+              "CONFIG_ARM64_PTR_AUTH": "y",
+              "CONFIG_ARM64_PTR_AUTH_KERNEL": "y",
+          }
+
+          for rel in [".config", "include/config/auto.conf"]:
+              p = kdir / rel
+              if not p.exists():
+                  continue
+              lines = p.read_text().splitlines()
+              out = []
+              seen = set()
+              for line in lines:
+                  m = re.match(r"^(CONFIG_[A-Z0-9_]+)=", line)
+                  if m:
+                      sym = m.group(1)
+                      if sym in disable_syms:
+                          if rel == ".config":
+                              out.append(f"# {sym} is not set")
+                          continue
+                      if sym in enable_syms:
+                          out.append(f"{sym}={enable_syms[sym]}")
+                          seen.add(sym)
+                          continue
+                  out.append(line)
+              for sym, val in enable_syms.items():
+                  if sym not in seen:
+                      out.append(f"{sym}={val}")
+              p.write_text("\n".join(out) + "\n")
+              print(f"Patched {p}")
+
+          # 2. Patch include/generated/autoconf.h
+          ac = kdir / "include/generated/autoconf.h"
+          if ac.exists():
+              lines = ac.read_text().splitlines()
+              out = []
+              for line in lines:
+                  if any(re.match(rf"^#define\s+{sym}\b", line) for sym in disable_syms):
+                      continue
+                  out.append(line)
+              for sym in enable_syms:
+                  out.append(f"#ifndef {sym}\n#define {sym} 1\n#endif")
+              ac.write_text("\n".join(out) + "\n")
+              print(f"Patched {ac}")
+
+          # 3. Patch UTS_RELEASE for exact SM-A146U vermagic
+          uts_h = kdir / "include/generated/utsrelease.h"
+          uts_h.write_text(f'#define UTS_RELEASE "{uts}"\n')
+          print(f"Patched {uts_h} -> {uts}")
+          PY
+
+          grep -E 'CONFIG_(LTO|CFI|SHADOW_CALL_STACK|MODVERSIONS|ARM64_BTI_KERNEL)' /tmp/kdir-a146u/include/config/auto.conf || true
+          cat /tmp/kdir-a146u/include/generated/utsrelease.h
+
+      - name: Compile kernelsu.ko for SM-A146U
+        run: |
+          set -euo pipefail
+          cd /tmp/KernelSU/kernel
+          KDIR=/tmp/kdir-a146u CONFIG_KSU=m CC=clang make -j"$(nproc)"
+          llvm-strip -d kernelsu.ko
+          ls -la kernelsu.ko
+
+      - name: Patch __versions module_layout CRC and run full SM-A146U ELF/ABI/kCFI/SCS/CRC verification
+        run: |
+          set -euo pipefail
+          mkdir -p out/a146u
+          cp /tmp/KernelSU/kernel/kernelsu.ko out/a146u/kernelsu-a146u.ko
+          python3 scripts/verify-kernelsu-ko-a146u.py \
+            out/a146u/kernelsu-a146u.ko \
+            --patch-module-layout \
+            --objdump llvm-objdump \
+            --manifest-out out/a146u/kernelsu-a146u-manifest.json
+          sha256sum out/a146u/kernelsu-a146u.ko > out/a146u/kernelsu-a146u.ko.sha256
+          cat out/a146u/kernelsu-a146u.ko.sha256
+
+      - name: Upload kernelsu-a146u.ko artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelsu-a146u-ko
+          path: |
+            out/a146u/kernelsu-a146u.ko
+            out/a146u/kernelsu-a146u.ko.sha256
+            out/a146u/kernelsu-a146u-manifest.json
+
+  build-libksud-a146u:
+    name: Build & Verify SM-A146U libksud.so (cdylib)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Clone diabl0w/KernelSU (${{ env.KSU_REF }})
+        run: |
+          git clone --depth 1 --branch "${KSU_REF}" "${KSU_REPO}" /tmp/KernelSU
+          git -C /tmp/KernelSU rev-parse HEAD
+
+      - name: Inject libksud cdylib crate into KernelSU workspace
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/KernelSU/userspace/libksud/src
+          cp kernelsu/libksud/Cargo.toml /tmp/KernelSU/userspace/libksud/Cargo.toml
+          cp kernelsu/libksud/src/lib.rs /tmp/KernelSU/userspace/libksud/src/lib.rs
+          python3 - /tmp/KernelSU/Cargo.toml <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          txt = p.read_text()
+          if '"userspace/libksud"' not in txt:
+              txt = txt.replace('"userspace/ksuinit",', '"userspace/ksuinit",\n    "userspace/libksud",', 1)
+              p.write_text(txt)
+          print(p.read_text())
+          PY
+
+      - name: Setup Rust stable + aarch64-linux-android
+        run: |
+          rustup update stable
+          rustup target add aarch64-linux-android
+
+      - name: Setup Android NDK r29
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r29
+
+      - name: Build libksud.so for aarch64-linux-android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          cd /tmp/KernelSU
+          source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+          cargo build --target aarch64-linux-android --release --manifest-path ./userspace/libksud/Cargo.toml
+
+      - name: Verify libksud.so ELF64 AArch64 & C ABI exports
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/a146u
+          cp /tmp/KernelSU/target/aarch64-linux-android/release/libksud.so out/a146u/libksud.so
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "${READELF}" -h out/a146u/libksud.so
+          "${READELF}" --dyn-syms out/a146u/libksud.so | grep -E 'ksud_(init|has_kernelsu|load_module_file|load_module_mem|a146u_version)'
+          for sym in ksud_init ksud_has_kernelsu ksud_load_module_file ksud_load_module_mem ksud_a146u_version; do
+            "${READELF}" --dyn-syms out/a146u/libksud.so | grep -q "\b${sym}\b" || { echo "Missing export: ${sym}" >&2; exit 1; }
+          done
+          sha256sum out/a146u/libksud.so > out/a146u/libksud.so.sha256
+          cat out/a146u/libksud.so.sha256
+
+      - name: Upload libksud.so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libksud-a146u-so
+          path: |
+            out/a146u/libksud.so
+            out/a146u/libksud.so.sha256
+            kernelsu/include/libksud.h

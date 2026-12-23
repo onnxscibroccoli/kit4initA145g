@@ -1,0 +1,17 @@
+[package]
+name = "libksud"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "ksud"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+libc = "0.2"
+ksuinit = { path = "../ksuinit" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = { version = "0.15", default-features = false }
