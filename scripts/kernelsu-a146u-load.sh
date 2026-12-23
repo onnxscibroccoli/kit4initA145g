@@ -78,12 +78,15 @@ check_sha "$JAR" "$JAR_SHA_FILE" "JAR"
 "$SCRIPT_DIR/kernelsu-a146u-stage.sh" "$KO" "$LIB"
 
 echo "=== Gate B: Temporary kptr_restrict=1 Non-Zero Kallsyms Resolution ==="
+KPTR_ORIG="$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
+echo "kptr_before=$KPTR_ORIG"
+set +e
 GATE_B_OUT="$(su -c '
   ORIG=$(cat /proc/sys/kernel/kptr_restrict)
   trap "echo $ORIG > /proc/sys/kernel/kptr_restrict" EXIT
   echo 1 > /proc/sys/kernel/kptr_restrict
   cat /proc/kallsyms
-' | python3 - "$MANIFEST" <<'PY'
+' | python3 -c '
 import json, sys
 needed = set(json.load(open(sys.argv[1]))["undef_symbols"])
 found = {}
@@ -102,10 +105,17 @@ missing = len(needed - set(found))
 print(f"GATE_B_RESULT: needed={len(needed)} found={len(found)} nonzero={nonzero} missing={missing}")
 if nonzero != len(needed) or missing != 0:
     sys.exit(1)
-PY
-)"
+' "$MANIFEST")"
+GATE_B_EXIT=$?
+set -e
+KPTR_AFTER="$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
 echo "$GATE_B_OUT"
-echo "kptr_after=$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
+echo "kptr_after=$KPTR_AFTER"
+if [ "$KPTR_AFTER" != "$KPTR_ORIG" ]; then
+  su -c "echo '$KPTR_ORIG' > /proc/sys/kernel/kptr_restrict" || true
+  fail "kptr_restrict mismatch after Gate B: before=$KPTR_ORIG after=$KPTR_AFTER"
+fi
+[ "$GATE_B_EXIT" -eq 0 ] || fail "Gate B kallsyms verification failed (exit=$GATE_B_EXIT)"
 
 echo "=== Staging Verified Runtime Artifacts to $RUNTIME_DIR (0644/0755) ==="
 su -c "mkdir -p '$RUNTIME_DIR' && chmod 0755 '$RUNTIME_DIR'"
