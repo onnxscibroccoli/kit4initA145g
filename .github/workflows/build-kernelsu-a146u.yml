@@ -9,6 +9,8 @@ on:
       - "kernelsu/**"
       - "scripts/verify-kernelsu-ko-a146u.py"
       - "scripts/kernelsu-a146u-stage.sh"
+      - "scripts/launch-kernelsu-a146u-loader.sh"
+      - "scripts/kernelsu-a146u-load.sh"
   workflow_dispatch:
     inputs:
       ksu_ref:
@@ -45,8 +47,6 @@ jobs:
       - name: Inspect and adapt DDK KDIR for SM-A146U ABI (LTO_NONE, CFI=n, SCS=n, exact vermagic)
         run: |
           set -euo pipefail
-          echo "KDIR=${KDIR:-<unset>}"
-          ls -la "${KDIR}"
           cp -a "${KDIR}" /tmp/kdir-a146u
 
           python3 - /tmp/kdir-a146u "${TARGET_UTS_RELEASE}" <<'PY'
@@ -54,7 +54,6 @@ jobs:
           kdir = pathlib.Path(sys.argv[1])
           uts = sys.argv[2]
 
-          # 1. Disable CFI, LTO, SCS, BTI_KERNEL in .config and auto.conf; enable LTO_NONE
           disable_syms = [
               "CONFIG_CFI_CLANG",
               "CONFIG_CFI_PERMISSIVE",
@@ -97,9 +96,7 @@ jobs:
                   if sym not in seen:
                       out.append(f"{sym}={val}")
               p.write_text("\n".join(out) + "\n")
-              print(f"Patched {p}")
 
-          # 2. Patch include/generated/autoconf.h
           ac = kdir / "include/generated/autoconf.h"
           if ac.exists():
               lines = ac.read_text().splitlines()
@@ -111,16 +108,10 @@ jobs:
               for sym in enable_syms:
                   out.append(f"#ifndef {sym}\n#define {sym} 1\n#endif")
               ac.write_text("\n".join(out) + "\n")
-              print(f"Patched {ac}")
 
-          # 3. Patch UTS_RELEASE for exact SM-A146U vermagic
           uts_h = kdir / "include/generated/utsrelease.h"
           uts_h.write_text(f'#define UTS_RELEASE "{uts}"\n')
-          print(f"Patched {uts_h} -> {uts}")
           PY
-
-          grep -E 'CONFIG_(LTO|CFI|SHADOW_CALL_STACK|MODVERSIONS|ARM64_BTI_KERNEL)' /tmp/kdir-a146u/include/config/auto.conf || true
-          cat /tmp/kdir-a146u/include/generated/utsrelease.h
 
       - name: Compile kernelsu.ko for SM-A146U
         run: |
@@ -128,7 +119,6 @@ jobs:
           cd /tmp/KernelSU/kernel
           KDIR=/tmp/kdir-a146u CONFIG_KSU=m CC=clang make -j"$(nproc)"
           llvm-strip -d kernelsu.ko
-          ls -la kernelsu.ko
 
       - name: Patch __versions module_layout CRC and run full SM-A146U ELF/ABI/kCFI/SCS/CRC verification
         run: |
@@ -153,7 +143,7 @@ jobs:
             out/a146u/kernelsu-a146u-manifest.json
 
   build-libksud-a146u:
-    name: Build & Verify SM-A146U libksud.so (cdylib)
+    name: Build & Verify SM-A146U libksud.so (C ABI + JNI cdylib)
     runs-on: ubuntu-latest
 
     steps:
@@ -178,7 +168,6 @@ jobs:
           if '"userspace/libksud"' not in txt:
               txt = txt.replace('"userspace/ksuinit",', '"userspace/ksuinit",\n    "userspace/libksud",', 1)
               p.write_text(txt)
-          print(p.read_text())
           PY
 
       - name: Setup Rust stable + aarch64-linux-android
@@ -201,7 +190,7 @@ jobs:
           source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
           cargo build --target aarch64-linux-android --release --manifest-path ./userspace/libksud/Cargo.toml
 
-      - name: Verify libksud.so ELF64 AArch64 & C ABI exports
+      - name: Verify libksud.so ELF64 AArch64, C ABI & JNI exports
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
@@ -210,9 +199,19 @@ jobs:
           cp /tmp/KernelSU/target/aarch64-linux-android/release/libksud.so out/a146u/libksud.so
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "${READELF}" -h out/a146u/libksud.so
-          "${READELF}" --dyn-syms out/a146u/libksud.so | grep -E 'ksud_(init|has_kernelsu|load_module_file|load_module_mem|a146u_version)'
-          for sym in ksud_init ksud_has_kernelsu ksud_load_module_file ksud_load_module_mem ksud_a146u_version; do
-            "${READELF}" --dyn-syms out/a146u/libksud.so | grep -q "\b${sym}\b" || { echo "Missing export: ${sym}" >&2; exit 1; }
+          for sym in \
+            ksud_init \
+            ksud_has_kernelsu \
+            ksud_load_module_file \
+            ksud_load_module_mem \
+            ksud_a146u_version \
+            ksud_last_error \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeVersion \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLastError \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeInit \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeHasKernelSU \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLoadModuleFile; do
+            "${READELF}" --dyn-syms -W out/a146u/libksud.so | grep -q "\b${sym}\b" || { echo "Missing export: ${sym}" >&2; exit 1; }
           done
           sha256sum out/a146u/libksud.so > out/a146u/libksud.so.sha256
           cat out/a146u/libksud.so.sha256
@@ -225,3 +224,40 @@ jobs:
             out/a146u/libksud.so
             out/a146u/libksud.so.sha256
             kernelsu/include/libksud.h
+
+  build-loader-jar-a146u:
+    name: Build & Verify SM-A146U app_process DEX Loader JAR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Compile KsuA146uLoader.java to Android DEX JAR
+        run: |
+          set -euo pipefail
+          mkdir -p build/classes out/a146u
+          javac --release 11 -d build/classes kernelsu/loader/src/org/onnxscibroccoli/kernelsu/KsuA146uLoader.java
+          "${ANDROID_HOME}/build-tools/35.0.0/d8" --min-api 26 --output out/a146u/ksu-a146u-loader.jar build/classes/org/onnxscibroccoli/kernelsu/KsuA146uLoader.class
+          unzip -l out/a146u/ksu-a146u-loader.jar | grep -q 'classes.dex'
+          sha256sum out/a146u/ksu-a146u-loader.jar > out/a146u/ksu-a146u-loader.jar.sha256
+          cat out/a146u/ksu-a146u-loader.jar.sha256
+
+      - name: Upload ksu-a146u-loader.jar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksu-a146u-loader-jar
+          path: |
+            out/a146u/ksu-a146u-loader.jar
+            out/a146u/ksu-a146u-loader.jar.sha256

@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 anyhow.workspace = true
 log.workspace = true
 libc = "0.2"
+jni = { version = "0.21", default-features = false }
 ksuinit = { path = "../ksuinit" }
 
 [target.'cfg(target_os = "android")'.dependencies]
