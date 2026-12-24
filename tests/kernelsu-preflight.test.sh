@@ -122,6 +122,19 @@ grep -Fq 'KSU:POST_FS_DATA_ALREADY_RUN' "$TMP/sui.out"
 grep -Fq 'KSU:SUI_SYSTEM_SERVER_INJECTED' "$TMP/sui.out"
 grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui.out"
 
+# Global kernel_umount is distinct from per-app umount_modules. Enabled must
+# block Sui injection acceptance without changing the feature.
+sed 's/kernel_umount_value=Status: disabled/kernel_umount_value=Status: enabled/' "$TMP/sui-state" > "$TMP/sui-state-enabled"
+export KSU_TEST_SUI_STATE="$TMP/sui-state-enabled"
+bash "$SCRIPT" --ensure > "$TMP/kernel-umount-enabled.out" 2>&1
+grep -Fq 'KSU:SUI_KERNEL_UMOUNT_NOT_READY' "$TMP/kernel-umount-enabled.out"
+if grep -Fq 'KSU:SUI_SYSTEM_SERVER_INJECTED' "$TMP/kernel-umount-enabled.out"; then
+  echo 'FAIL: Sui injection accepted while kernel_umount is enabled' >&2
+  exit 1
+fi
+export KSU_TEST_SUI_STATE="$TMP/sui-state"
+
+
 # If KSU root is not yet available, the native loader runs only after the
 # DirtyInit init-context gate; the resulting su root is then verified.
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
