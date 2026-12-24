@@ -69,6 +69,18 @@ if [ -f "$NEO_UP/bin/zygisk-ptrace64" ] && [ -f "$NEO_UP/lib64/libzygisk.so" ]; 
     pass "NeoZygisk staged tracer and injector payload are complete"
 fi
 
+if [ -x "$NEO/bin/zygisk-ptrace64" ]; then
+    echo "NEO_ACTIVE_TRACER_VERSION=$("$NEO/bin/zygisk-ptrace64" version 2>&1 | head -n 1)"
+fi
+if [ -f "$NEO_UP/late-load.sh" ] &&
+   [ -x "$NEO_UP/bin/zygisk-ptrace64" ] &&
+   [ -f "$NEO_UP/lib64/libzygisk.so" ]; then
+    pass "NeoZygisk staged late-load candidate is complete"
+    if [ ! -f "$NEO/late-load.sh" ]; then
+        warn "active module payload is still pre-late-load; KernelSU activation is pending"
+    fi
+fi
+
 # Do not infer late-load support from a running monitor or a version string.
 # Calling the tracer with no arguments is read-only and prints its supported CLI.
 if [ -x "$NEO/bin/zygisk-ptrace64" ]; then
