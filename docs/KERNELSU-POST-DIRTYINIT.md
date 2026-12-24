@@ -197,3 +197,8 @@ Upstream references:
 - On reconnect, first establish whether Android completed a new boot and collect the current boot ID, SystemServer PID and recovery reason. Then reconcile/terminate any stale trace client, run zygisk-ptrace64 status, and read ksud feature list/get/check kernel_umount.
 - Only if the monitor is healthy and kernel_umount is disabled, use the documented direct mode against the current SystemServer PID: TMP_PATH=/data/adb/neozygisk zygisk-ptrace64 trace <current-system_server-pid> --system_server. This must be bounded and followed by checking that the Sui marker matches the current boot ID and SystemServer PID.
 - Final acceptance remains: Sui Binder service published, rish -c 'id -u' succeeds, and a Shizuku-compatible client can request/use the service. Do not call Sui production-ready before these device checks pass.
+### Latest regression/build run — 2026-12-24 18:52 EST
+
+- Run #51686349055 (run 127) has passed the Shell/Python regression suite, including the new negative test that rejects Sui readiness when global kernel_umount is enabled, and the DEX loader JAR build.
+- The SM-A146U KernelSU LKM and libksud.so build jobs remain in progress at this query. The preceding run #51686302275 also passed Shell/Python and DEX; its remaining native build jobs were still running.
+- The test fixture path typo found in run #51686171903 was corrected before run 127. The ksud executable path fallback ( /data/adb/ksu/bin/ksud, then /data/adb/ksud ) is included in the latest preflight script and is under run 127 validation.
