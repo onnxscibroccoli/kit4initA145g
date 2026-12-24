@@ -37,5 +37,3 @@ LOG="$HOME/logs/kernelsu-boot-persistence.log"
   echo "KERNELSU_BOOT_CHECK_EXIT=$RC"
   exit "$RC"
 } >> "$LOG" 2>&1
-
-[executed on device: localhost (566d623e-df45-4b16-b2be-4cbd08567a49)]
