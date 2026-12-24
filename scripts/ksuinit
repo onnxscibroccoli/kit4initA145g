@@ -59,8 +59,12 @@ probe_dirtyinit() {
 resolve_ksu_su() {
   local candidate probe
   local -a candidates=()
-  [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
-  candidates+=("$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  if [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+    IFS=: read -r -a candidates <<< "$KSU_SU_CANDIDATES"
+  else
+    [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
+    candidates+=("$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  fi
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
     probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
