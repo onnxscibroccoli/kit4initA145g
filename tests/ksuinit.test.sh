@@ -31,6 +31,8 @@ exec sleep 10
 SH
 cat > "$TMP/preflight" <<'SH'
 #!/bin/sh
+echo 'KSU:POST_FS_DATA_VERIFIED'
+printf 'ok\n' > "$KSU_POST_FS_DATA_MARKER"
 echo 'KSU:LATE_LOAD_VERIFIED'
 printf 'ok\n' > "$KSU_LATE_LOAD_MARKER"
 SH
@@ -71,6 +73,7 @@ export KSU_TEST_SU_OUTPUT="$TMP/ksu-state"
 export KSU_TEST_LKM_LOADED="$TMP/lkm-loaded"
 export KSU_PREFLIGHT="$TMP/preflight"
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
+export KSU_POST_FS_DATA_MARKER="$TMP/post-fs-data.marker"
 export KSU_LKM_MARKER="$TMP/lkm-only.marker"
 export KSU_INIT_ENTRYPOINT="$TMP/init-good"
 export KSUINIT_SU_TIMEOUT_SECONDS=2
@@ -80,8 +83,11 @@ export KSUINIT_RISH_TIMEOUT_SECONDS=1
 export KSU_TEST_SU_FAIL=0
 export KSU_RISH_BIN="$TMP/rish-good"
 touch "$KSU_LATE_LOAD_MARKER"
+rm -f "$KSU_POST_FS_DATA_MARKER"
 bash "$ROOT/scripts/ksuinit" > "$TMP/full.out" 2>&1
 grep -Fq 'KSUINIT:KSU_ROOT_VERIFIED' "$TMP/full.out"
+grep -Fq 'KSUINIT:LATE_LOAD_START' "$TMP/full.out"
+[ -f "$KSU_POST_FS_DATA_MARKER" ]
 grep -Fq 'KSUINIT:COMPLETE' "$TMP/full.out"
 [ -f "$HOME/.ksu-env.sh" ]
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
