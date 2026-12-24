@@ -180,7 +180,7 @@ CURRENT BOOT (after profile save):
 - SystemServer PID remains 1498; /proc/1498/maps contains no Sui/Zygisk mapping.
 - Sui supervisor PID 28931 still logs "waiting for Zygisk injection in current system_server; not starting servers".
 - The current kernel boot ID remains different from the Sui persisted handoff/install boot ID.
-- Termux rish now reports "Server is not running"; Sui/Shizuku Binder acceptance is therefore still NOT_PROVEN.
+- Termux rish is now verified from the Termux app UID: it receives the Shizuku Binder, reports serverUid=0 / Shizuku version 14, and executes id as UID 0 with context u:r:ksu:s0. The root server process is named shizuku_server and runs as UID 0 in u:r:ksu:s0.
 - Profile changes do not retroactively inject into an already-running SystemServer. A new Zygisk fork is still required.
 
 NEXT ACCEPTANCE GATE:
@@ -190,3 +190,26 @@ NEXT ACCEPTANCE GATE:
 4. Keep global Umount modules by default ON; do not grant root to SystemServer or SystemUI.
 
 No module/profile setting was changed outside the two per-UID App Profile exceptions. No framework restart, soft reboot, or hard reboot was performed.
+
+
+## Sui Binder / root-shell acceptance update — 2026-12-24 16:52 EST
+
+VERIFIED_BY_EXECUTION:
+- A direct Termux-side rish invocation (not nested from the root shell) succeeded: UID 0, context u:r:ksu:s0, exit 0, and printed SHIZUKU_RISH_API_OK.
+- Sui/Shizuku client logs show Termux receiving the server Binder; the attached server reports UID 0 and Shizuku version 14.
+- Root-side process inspection identifies the service process as shizuku_server, UID 0, context u:r:ksu:s0.
+- The Sui database schema is uid_configs(uid, flags). Its only current row is UID 10207 with flags 8. Sui source defines FLAG_HIDDEN = 1<<3, and package-manager mapping identifies UID 10207 as Google Play services / GSF. No explicit Termux UID rule is stored.
+- This proves the Sui/Shizuku root-shell path works. It does not prove the SystemServer permission interception/UI path.
+
+STILL NOT_PROVEN:
+- Sui's SystemServer injection into the current system_server (PID 1498); the process maps contain no Sui/Zygisk mapping.
+- Sui supervisor's current-boot injection acceptance; it continues to log that it is waiting for injection into the current system_server.
+- The persisted system_server handoff marker still belongs to the prior boot.
+- SystemUI permission dialog rendering, Settings management surface, allow/deny persistence, and Binder API permission enforcement.
+- The Sui provider log includes "Initialize Sui: false"; this is consistent with the Sui-specific SystemServer integration not yet being accepted, despite the root shell Binder being available.
+
+Interpretation:
+- Sui's root/shizuku_server backend is running and can serve rish.
+- The SystemServer Zygisk hook is the remaining missing layer for Sui's integrated permission flow. The KernelSU per-UID mount exceptions have now been saved, but they cannot inject into the already-running SystemServer. A new Zygote/SystemServer fork is required.
+
+No reboot or framework restart has been performed.
