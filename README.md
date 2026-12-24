@@ -16,7 +16,7 @@ Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n
 
 ### Historical Verified State (Screenshot + `REPORT-013`; not current-boot evidence)
 
-> **Current-boot qualification (2026-12-24):** The historical REPORT-013 load remains valid for the earlier boot, but a new non-mutating native probe on the current boot returned `HAS_KSU_BEFORE=0`. The KSU fallback must be reinitialized through the tracked DirtyInit DEXEC `ksuinit` path before claiming a live LKM on this boot. NeoZygisk's `Root: KernelSU` label is not a substitute for the native post-load audit.
+> **Current-boot qualification (2026-12-24):** The initial non-mutating probe returned `HAS_KSU_BEFORE=0`. The tracked DirtyInit DEXEC fallback subsequently completed (`LOAD_RC=0`, `HAS_KSU_AFTER=1`); KSU `su -M` root, `u:r:ksu:s0`, KMI `android15-6.6`, and PID 1 mount namespace passed. `ksud late-load` returned 0. Sui rish responds, but current SystemServer/SystemUI injection remains `NOT_PROVEN` until its handoff marker and Binder service are verified.
 
 - **KernelSU Manager Status:** `Working [Jailbreak mode]`
 - **KernelSU Version / Mode:** `32687-5 Custom` (`LKM`)
@@ -453,6 +453,6 @@ The canonical temporary-root reattachment entrypoint is:
 bash "$HOME/kit4initA145g/scripts/ksuinit"
 ```
 
-Run only after SamsungRootKit and DirtyInit have been initialized for the current boot. The wrapper verifies an existing KSU/rish handoff first; otherwise it validates DirtyInit UID 0 / `u:r:init:s0` and invokes the full `~/init` bootstrap. The tracked init runs KernelSU reconciliation last through the firmware-matched JNI loader and DirtyInit DEXEC. It does not rely on Termux `su`, raw `insmod`, or a soft reboot.
+Run after SamsungRootKit and DirtyInit have been initialized when KSU is not yet active. The wrapper verifies KernelSU root with `su -M` first and runs the tracked `ksud late-load` preflight once per boot. If KSU root is absent, it validates DirtyInit UID 0 / `u:r:init:s0` and invokes the full `~/init` bootstrap. The tracked init loads the firmware-matched LKM through DirtyInit DEXEC and runs module lifecycle stages through KSU root. It does not rely on raw `insmod` or a kernel reboot.
 
-See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygisk/Sui acceptance checklist](docs/ZYGISK-RUNTIME-ACCEPTANCE.md). The latest device checkpoint has NeoZygisk reporting Zygote64 injection, while Sui SystemServer handoff and the reported lockscreen keypad regression remain unresolved; do not claim Sui API acceptance or reboot until those gates are recovered.
+See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygisk/Sui acceptance checklist](docs/ZYGISK-RUNTIME-ACCEPTANCE.md). The latest device checkpoint has KSU root and late-load verified, with rish responding. Sui's supervisor still reports waiting for current-SystemServer injection; SystemServer/SystemUI injection and a fresh app permission prompt remain `NOT_PROVEN`. Before the targeted Zygote restart, WindowManager reported the device was not logically locked (`mKeyguardShowing=false`, `deviceLocked=0`). The restart request returned 0, but post-restart PID/marker/keypad verification is pending RDC reconnection.
