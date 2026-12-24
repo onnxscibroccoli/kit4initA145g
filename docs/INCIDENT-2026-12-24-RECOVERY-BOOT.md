@@ -2,12 +2,12 @@
 
 ## Evidence classification
 
-- Recovery entry trigger: NOT_PROVEN. The phone entered recovery once, then booted normally on a subsequent attempt. Recovery logs and pstore were not readable from the unprivileged Termux session. A root-only collection request is awaiting explicit approval.
+- Recovery entry trigger: PARTIALLY ESTABLISHED. Samsung recovery recorded prompt_and_wipe_app_data with reason RescueParty by bootchecker; Dropbox recorded a fatal system_server exception in FlashNotificationThread immediately beforehand. The complete bootchecker decision chain is not yet proven.
 - Termux:Boot directly invoking a JAR: NOT_SUPPORTED by the inspected launcher contents. The three current launchers are Bash scripts. 20-dirtyinit-watchdog starts dirtyinit-watchdog.sh --daemon; 20-overlay-image-backup starts runsvdir and the overlay backup service; core-automation starts a Python automation service. None directly invokes app_process or a JAR.
 - Current boot ID: ec50fed3-cff5-4ffd-b487-19e641ce13cb.
 - Device build: Samsung SM-A146U, Android 15 / SDK 35, fingerprint samsung/a14xmsq/a14xm:15/AP3A.240905.015.A2/A146USQUKEZJ3:user/release-keys, bootloader A146USQUKEZJ3, security patch 2026-09-05.
 - Boot properties observed without root: verifiedbootstate=green, vbmeta device_state=locked, flash.locked=1; bootmode=unknown; bootreason properties were blank.
-- pstore, last_kmsg, recovery logs and /data/misc/recovery were inaccessible in the unprivileged session.
+- Privileged RDC collection is now available through KernelSU su (UID 0, u:r:ksu:s0). /proc/last_kmsg, recovery logs, Dropbox and tombstones were inspected.
 
 ## ART / app_process observations
 
@@ -63,11 +63,50 @@ After explicit root-log collection approval:
 - The updated Termux:Boot launcher was run manually in the recovered normal boot. It reclaimed the legacy empty lock directory and started a new watcher process.
 - Watcher log: DAEMON_STARTED interval_seconds=30 boot_id=ec50fed3-cff5-4ffd-b487-19e641ce13cb pid=21162, followed by WAITING_FOR_DIRTYINIT at 17:32:30 and 17:33:02.
 - Lock owner file matches current boot ID and PID 21162. This verifies stale-lock recovery and live daemon startup in the current boot.
-- DirtyInit still returns no valid identity from its relay, so KSUINIT has not been dispatched.
-- SELinux mode could not be read from the unprivileged Termux shell. The explicit privileged setenforce 0 + log collection command was presented for approval; it has not executed unless the user approves it in the device prompt.
-- GitHub Actions incident run: https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51679000935 (running at time of update).
+- The watcher subsequently verified DirtyInit UID 0 / u:r:init:s0, dispatched ksuinit once, verified KernelSU LKM/root and ksud late-load, and exited with rc=0.
+- RDC root verified SELinux is already Permissive; no additional setenforce action was needed.
+- GitHub Actions run #51679268162 completed with all 4 jobs successful: shell/Python, SM-A146U KernelSU LKM, DEX loader JAR, and libksud.so build/ABI verification.
 
 
 ## Additional recovery candidate to correlate
 
-The KernelSU post-fs-data auto-enable hook was installed before the incident boot. It only processes directories in /data/adb/modules_update and removes a staged disable marker when the corresponding installed module was not already user-disabled. If modules_update contained a newly staged module or update, that module could have become active on that boot. This is a candidate requiring evidence, not a conclusion. The next privileged collection must include /data/adb/broccoli-auto-enable-modules.log, a listing of modules_update and modules (module IDs/status only), and KernelSU boot logs. Do not disable the policy globally or mass-enable/disable modules without identifying what was staged.
+Privileged inspection found /data/adb/modules_update empty. The installed modules are zygisksu (NeoZygisk) and zygisk-sui, both enabled; no disable, remove, or update marker was found in their module directories. The installed auto-enable hook exists, but /data/adb/broccoli-auto-enable-modules.log does not. A staged-module activation is not supported by the current evidence. Do not mass-disable or mass-enable modules.
+
+## Privileged recovery evidence update — 2026-12-24 17:55 EST
+
+### Recovery reason and chronology
+
+- Recovery last_log and SYSTEM_RECOVERY_LOG show prompt_and_wipe_app_data, reason=RescueParty by bootchecker, and reboot_reason=UNKNOWN. The recovery UI showed the RescueParty menu. The recorded operator path selected Try again, then Power Off; recovery cleared the BCB command. The inspected log does not show a completed data-wipe operation.
+- Dropbox system_server_crash at 2026-12-24 16:54:17.126 EST records a fatal system process exception in FlashNotificationThread. The failing component is com.android.server.accessibility.FlashNotificationsController.doCameraFlashNotification(); setTorchMode rejected camera ID 0 as invalid. The exception was uncaught.
+- Dropbox tombstone 17 records /vendor/bin/hw/camerahalserver crashing at 16:44:50.469 EST with SIGSEGV/null pointer dereference. Its stack traverses MediaTek proprietary camera ISP/NVRAM/pipeline libraries.
+- The recovery rescueparty_log contains repeated linker errors claiming camerahalserver cannot find libudf.so. The live filesystem contains /vendor/lib64/libudf.so (60,192 bytes, vendor_file label), and the current linker configuration includes vendor library search paths. Why the previous-boot linker could not resolve it remains NOT_PROVEN.
+- Current camera service is healthy: camerahalserver and cameraserver are running; dumpsys media.camera reports two normal camera devices, including camera ID 0. This is current-state evidence, not proof the prior boot was healthy.
+- Five Samsung Routines system-app crash records show a recurring null SemUnionManager.getSemSystemService() failure between 14:40 and 16:43 EST. This is a secondary Samsung framework defect; direct causation of the bootchecker recovery flow is NOT_PROVEN.
+- Tombstones 11–16 are screencap processes aborting in MediaTek mapper.mediatek.so with a destroyed-mutex FORTIFY failure. These are separate screen-capture process crashes, not the recorded system_server failure. Avoid further automated screencap attempts while investigating the mapper defect.
+
+### Causal assessment
+
+- VERIFIED_BY_EXECUTION: a MediaTek camera HAL native crash occurred at 16:44:50.
+- VERIFIED_BY_EXECUTION: Android system_server fatally crashed at 16:54:17 because the accessibility camera-flash notification thread attempted to set the torch for invalid camera ID 0.
+- SOURCE_DOCUMENTED_IN_DEVICE_LOG: Samsung recovery was entered with RescueParty by bootchecker.
+- LIKELY_PRIMARY_TRIGGER: the camera HAL outage made camera ID 0 unavailable; camera-flash notification handling then threw an uncaught exception in system_server, followed by Samsung bootchecker RescueParty recovery.
+- NOT_PROVEN: whether the HAL linker failures, HAL native null dereference, Samsung framework bug, or a combination initiated the complete failure chain. No kernel panic/watchdog cause has been established.
+- The earlier ART/OAT and Termux:Boot JAR hypothesis is not supported as the primary trigger by the newly recovered evidence.
+
+### Reversible accessibility mitigation
+
+- Before mitigation, Settings.System reported camera_flash_notification=1 and screen_flash_notification=0.
+- Notification feedback was switched from camera flash to screen flash: camera_flash_notification=0 and screen_flash_notification=1.
+- Original values are backed up at $HOME/.cache/kit4initA145g/flash-notification-settings.20261224-175650.env with mode 0600.
+- No reboot was requested. Current camera HAL and camera service remain running.
+- Restore the original preference only after the camera HAL/SystemServer issue is fixed and accepted: su -c 'settings put system camera_flash_notification 1; settings put system screen_flash_notification 0'.
+
+### Current boot and validation
+
+- Current boot ID remains ec50fed3-cff5-4ffd-b487-19e641ce13cb; no reboot was initiated during this investigation.
+- RDC is online; su -c id verifies UID 0, context u:r:ksu:s0; SELinux is already Permissive.
+- KernelSU reports samsung-v2.2, KMI android15-6.6, live LKM and verified su -M root. NeoZygisk and Sui are enabled. Sui current-SystemServer integration remains a separate acceptance item.
+- DirtyInit watcher completed ksuinit with rc=0; its attempt marker prevents repeated dispatch in this boot.
+- Device tests passed: ksuinit.test.sh, dirtyinit-watchdog.test.sh, kernelsu-preflight.test.sh, ksu-auto-enable-modules.test.sh, init-order.test.sh, and test-zygisk-runtime-verifier.sh.
+- /data/adb/modules_update is empty. The two installed modules are enabled; no module state was changed.
+- Next work: establish why the previous-boot linker could not resolve the existing vendor libudf.so, inspect camera HAL restart history and MediaTek ISP crash context, and observe stability without reboot. Do not modify vendor libraries, framework binaries, boot images, or module enablement as an exploratory step.
