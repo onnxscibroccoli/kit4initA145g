@@ -1,22 +1,25 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Idempotent SM-A146U KernelSU bootstrap/recovery entrypoint.
-# Run after SamsungRootKit and DirtyInit have initialized for this Android boot.
+# KSU su -M proves the root shell; rish separately proves the Sui bridge.
 set -Eeuo pipefail
 
 TAG="KSUINIT"
+KSU_SU_BIN="${KSU_SU_BIN:-$(command -v su 2>/dev/null || true)}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
+KSU_SU_TIMEOUT="${KSUINIT_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
 DIRTYINIT="${KSU_DIRTYINIT:-$HOME/dirtyinit}"
 INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
+PREFLIGHT="${KSU_PREFLIGHT:-$HOME/kit4initA145g/scripts/kernelsu-preflight.sh}"
 LOCK_DIR="${TMPDIR:-$HOME/.cache}/ksuinit.lock"
 
 log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
 
-verify_ksu() {
-  [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
+verify_ksu_root() {
+  [ -n "$KSU_SU_BIN" ] && [ -x "$KSU_SU_BIN" ] || return 1
   local state uid context self_ns pid1_ns
-  state="$(timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
   context="$(printf '%s\n' "$state" | sed -n '2p')"
   self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
@@ -28,10 +31,25 @@ verify_ksu() {
   printf '%s\n' "$state" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' || return 1
   printf '%s\n' "$state" | grep -Fxq 'android15-6.6' || return 1
   printf '%s\n' "$state"
-  log VERIFIED "LKM active; UID=0; context=u:r:ksu:s0; KMI=android15-6.6; mount namespace=$self_ns matches PID 1"
+  log KSU_ROOT_VERIFIED "UID=0; u:r:ksu:s0; LKM Live; KMI=android15-6.6; mount namespace matches PID 1"
 }
 
-# Avoid concurrent attempts to stage/load the same firmware-specific module.
+verify_sui_rish() {
+  [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
+  timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1
+}
+
+run_preflight_if_needed() {
+  local marker="$HOME/.cache/kernelsu-late-load.$BOOT_ID"
+  if [ -f "$marker" ]; then
+    log LATE_LOAD_ALREADY_RUN "current boot marker exists"
+    return 0
+  fi
+  [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
+  log LATE_LOAD_START "running tracked preflight to execute ksud late-load"
+  bash "$PREFLIGHT" --ensure || die "KernelSU preflight/late-load failed"
+}
+
 mkdir -p "$(dirname "$LOCK_DIR")"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing the lock"
@@ -41,25 +59,29 @@ trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
 log START "boot_id=$BOOT_ID"
 
-# Fast path: a complete KSU root handoff is already live. Do not rerun DirtyInit
-# or attempt a second module insertion; the relay may be inaccessible to the
-# untrusted Termux domain after the SELinux transition.
-if verify_ksu; then
-  log ALREADY_INITIALIZED "KernelSU is healthy for this boot; no loader or mount operation needed"
-  exit 0
+# Fast path: do not depend on DirtyInit after KSU has established its own root
+# context. If the Sui bridge is still unavailable, report SUI_PENDING without
+# rerunning overlays, DNS, or module insertion.
+if verify_ksu_root; then
+  run_preflight_if_needed
+  verify_ksu_root || die "KernelSU root verification failed after late-load"
+  if verify_sui_rish; then
+    log COMPLETE "KernelSU root, module lifecycle, and Sui rish bridge verified for boot_id=$BOOT_ID"
+    exit 0
+  fi
+  log SUI_PENDING "KernelSU root and late-load verified; Sui/SystemServer Binder bridge remains NOT_PROVEN"
+  exit 2
 fi
 
-log INCOMPLETE "KernelSU root handoff is not fully verified; checking SamsungRootKit/DirtyInit prerequisite"
+log INCOMPLETE "KernelSU root is not verified; checking SamsungRootKit/DirtyInit prerequisite"
 [ -x "$DIRTYINIT" ] || die "DirtyInit client missing. Run SamsungRootKit, initialize DirtyInit for this boot, then rerun ~/ksuinit."
 [ -f "$INIT_ENTRYPOINT" ] || die "~/init missing: $INIT_ENTRYPOINT"
 
-IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit relay is not reachable from Termux. Run SamsungRootKit first, then initialize DirtyInit for this boot. Detail: $IDENTITY"
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit relay is not reachable. Run SamsungRootKit first, then initialize DirtyInit for this boot. Detail: $IDENTITY"
 printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit did not provide UID 0: $IDENTITY"
 printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit SELinux context mismatch: $IDENTITY"
 log PREREQUISITES_VERIFIED "SamsungRootKit/DirtyInit privilege relay is active for this boot"
 
-# ~/init is the canonical full bootstrap. It runs OverlayFS, approved hosts,
-# Broccoli DNS and DISU reconciliation before the tracked KernelSU DEXEC loader.
 INIT_LOG="${KSUINIT_LOG:-$HOME/ksuinit.$BOOT_ID.log}"
 set +e
 bash "$INIT_ENTRYPOINT" >"$INIT_LOG" 2>&1
@@ -68,14 +90,10 @@ set -e
 cat "$INIT_LOG"
 [ "$INIT_RC" -eq 0 ] || die "canonical ~/init failed (rc=$INIT_RC); inspect $INIT_LOG"
 
-# Never report success solely because ~/init returned zero. The LKM gate and
-# Sui/rish root-handoff gate are separate acceptance criteria.
-if verify_ksu; then
-  log COMPLETE "full bootstrap and KernelSU root handoff verified for boot_id=$BOOT_ID"
+verify_ksu_root || die "canonical init returned without a verified KernelSU su -M root handoff; inspect $INIT_LOG"
+if verify_sui_rish; then
+  log COMPLETE "full bootstrap, KSU root, late-load, and Sui rish bridge verified for boot_id=$BOOT_ID"
   exit 0
 fi
-if grep -Fq 'KSU:LKM_VERIFIED' "$INIT_LOG"; then
-  log PARTIAL "KernelSU LKM initialized through DirtyInit DEXEC; Sui/rish root handoff remains NOT_PROVEN"
-  exit 2
-fi
-die "canonical init returned without an explicit KSU:LKM_VERIFIED result; inspect $INIT_LOG"
+log SUI_PENDING "KernelSU root and late-load verified; Sui/SystemServer Binder bridge remains NOT_PROVEN"
+exit 2
