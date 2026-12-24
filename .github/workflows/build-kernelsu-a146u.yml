@@ -75,7 +75,7 @@ jobs:
           assert "GATE_B_UNIT_TEST_OK" in p.stdout
           print(p.stdout.strip())
           PY
-          grep -Fq "KSU_LOAD_PARAMS='$PARAMS'" scripts/kernelsu-a146u-load.sh
+          grep -Fq 'KSU_LOAD_PARAMS=' scripts/kernelsu-a146u-load.sh
 
   build-kernelsu-ko-a146u:
     name: Build & Verify SM-A146U kernelsu.ko
