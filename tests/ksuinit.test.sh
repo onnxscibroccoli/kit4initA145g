@@ -97,15 +97,17 @@ grep -Fq 'KSUINIT:LATE_LOAD_ALREADY_RUN' "$TMP/repeat.out"
 rm -f "$KSU_LATE_LOAD_MARKER"
 touch "$KSU_LATE_LOAD_MARKER"
 export KSU_RISH_BIN="$TMP/rish-unavailable"
+rc=0
 bash "$ROOT/scripts/ksuinit" > "$TMP/pending.out" 2>&1 || rc=$?
-[ "${rc:-0}" -eq 2 ]
+[ "$rc" -eq 0 ]
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/pending.out"
 [ ! -e "$TMP/ksuinit.log" ]
 
 # If late-load has not run, fast path invokes the tracked preflight once.
 rm -f "$KSU_LATE_LOAD_MARKER"
+rc=0
 bash "$ROOT/scripts/ksuinit" > "$TMP/late.out" 2>&1 || rc=$?
-[ "$rc" -eq 2 ]
+[ "$rc" -eq 0 ]
 grep -Fq 'KSUINIT:LATE_LOAD_START' "$TMP/late.out"
 [ -f "$KSU_LATE_LOAD_MARKER" ]
 
@@ -113,8 +115,9 @@ grep -Fq 'KSUINIT:LATE_LOAD_START' "$TMP/late.out"
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
 export KSU_TEST_SU_FAIL=1
 export KSU_RISH_BIN="$TMP/rish-unavailable"
+rc=0
 bash "$ROOT/scripts/ksuinit" > "$TMP/fallback.out" 2>&1 || rc=$?
-[ "$rc" -eq 2 ]
+[ "$rc" -eq 0 ]
 grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/fallback.out"
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/fallback.out"
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
@@ -139,7 +142,7 @@ set +e
 bash "$ROOT/scripts/ksuinit" > "$TMP/hang.out" 2>&1
 rc=$?
 set -e
-[ "$rc" -eq 2 ]
+[ "$rc" -eq 0 ]
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/hang.out"
 
 # State-aware fallback: DirtyInit is live and KSU LKM is present, but the
