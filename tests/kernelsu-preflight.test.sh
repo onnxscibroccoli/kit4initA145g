@@ -94,7 +94,7 @@ grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fallback.out"
 
 # check-only must not load the LKM or run late-load; it uses the non-mutating
 # native probe and leaves root handoff explicitly unproven.
-rm -f "$KSU_LATE_LOAD_MARKER"
+rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
 export KSU_TEST_SU_FAIL=1
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
