@@ -7,7 +7,7 @@ test -f "$SCRIPT"
 sh -n "$SCRIPT"
 bash -n "$SCRIPT"
 
-for token in '/proc/modules' '/data/adb/modules_update' 'zygote64' 'system_server' 'com.android.systemui' 'update'; do
+for token in '/proc/modules' '/data/adb/modules_update' 'zygote64' 'system_server' 'com.android.systemui' 'update' 'late-load.sh' 'stage late-load'; do
   grep -Fq "$token" "$SCRIPT" || {
     echo "FAIL: verifier missing required probe: $token" >&2
     exit 1
