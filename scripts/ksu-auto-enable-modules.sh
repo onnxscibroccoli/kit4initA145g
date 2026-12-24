@@ -12,9 +12,14 @@ umask 077
 LC_ALL=C
 export LC_ALL
 
-if [ "$BROCCOLI_KSU_AUTO_ENABLE_TEST_MODE" = "1" ]; then
-  [ -n "$BROCCOLI_KSU_ADB_DIR" ] || exit 64
-  ADB_DIR="$BROCCOLI_KSU_ADB_DIR"
+# Read optional test-only overrides without requiring unset variables in production.
+set +u
+TEST_MODE="$BROCCOLI_KSU_AUTO_ENABLE_TEST_MODE"
+TEST_ADB_DIR="$BROCCOLI_KSU_ADB_DIR"
+set -u
+if [ "$TEST_MODE" = "1" ]; then
+  [ -n "$TEST_ADB_DIR" ] || exit 64
+  ADB_DIR="$TEST_ADB_DIR"
 else
   ADB_DIR="/data/adb"
 fi
