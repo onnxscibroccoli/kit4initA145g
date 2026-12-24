@@ -49,6 +49,8 @@ echo 'BOOTSTRAP COMPLETE'
 exit 0
 SH
 chmod 0755 "$TMP/dirtyinit" "$TMP/su" "$TMP/rish-good" "$TMP/rish-unavailable" "$TMP/rish-hang" "$TMP/preflight" "$TMP/init-good" "$TMP/init-no-ksu"
+cp "$TMP/dirtyinit" "$TMP/home/dirtyinit-stable-v2"
+chmod 0755 "$TMP/home/dirtyinit-stable-v2"
 
 cat > "$TMP/ksu-state" <<'EOF'
 0
