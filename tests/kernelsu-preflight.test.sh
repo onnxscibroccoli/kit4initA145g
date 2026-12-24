@@ -33,6 +33,12 @@ SH
 cat > "$TMP/su" <<'SH'
 #!/bin/sh
 case "$*" in
+  *post-fs-data*)
+    [ "${KSU_TEST_POST_FS_DATA_FAIL:-0}" != 1 ] || exit 42
+    echo 'KSUD_POST_FS_DATA_TEST_OK'
+    exit 0
+    ;;
+  *system_server*) cat "$KSU_TEST_SUI_STATE"; exit 0 ;;
   *late-load*) echo 'KSUD_LATE_LOAD_TEST_OK'; exit 0 ;;
 esac
 if [ "${KSU_TEST_SU_FAIL:-0}" = 1 ] && [ ! -f "${KSU_TEST_LKM_LOADED:-/nonexistent}" ]; then exit 1; fi
@@ -76,6 +82,20 @@ export KSU_RISH_TIMEOUT_SECONDS=1
 export KSU_LATE_LOAD_TIMEOUT_SECONDS=10
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
 export KSU_LATE_LOAD_LOG="$TMP/late-load.log"
+export KSU_POST_FS_DATA_MARKER="$TMP/post-fs-data.marker"
+export KSU_POST_FS_DATA_LOG="$TMP/post-fs-data.log"
+BOOT_ID_TEST="$(cat /proc/sys/kernel/random/boot_id)"
+cat > "$TMP/sui-state" <<EOF
+sui_module=present
+provider_module=present
+current_boot=$BOOT_ID_TEST
+system_server_pid=1518
+monitor_pid=3136
+socket_state=present
+marker_boot=$BOOT_ID_TEST
+marker_pid=1518
+EOF
+export KSU_TEST_SUI_STATE="$TMP/sui-state"
 
 # Existing KSU root must not depend on DirtyInit; late-load runs once and
 # a missing Sui bridge remains a separate non-fatal acceptance gate.
@@ -84,13 +104,19 @@ export KSU_RISH_BIN="$TMP/rish-unavailable"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/fast.out"
 grep -Fq 'KSU:ROOT_VERIFIED' "$TMP/fast.out"
 grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fast.out"
+grep -Fq 'KSU:POST_FS_DATA_VERIFIED' "$TMP/fast.out"
+grep -Fq 'KSU:SUI_SYSTEM_SERVER_INJECTED' "$TMP/fast.out"
 grep -Fq 'KSU:SUI_HANDOFF_NOT_PROVEN' "$TMP/fast.out"
+[ -f "$KSU_POST_FS_DATA_MARKER" ]
+grep -Fq 'KSUD_POST_FS_DATA_TEST_OK' "$KSU_POST_FS_DATA_LOG"
 [ -f "$KSU_LATE_LOAD_MARKER" ]
 grep -Fq 'KSUD_LATE_LOAD_TEST_OK' "$KSU_LATE_LOAD_LOG"
 
 # A responsive Sui rish endpoint is reported separately from KSU root.
 export KSU_RISH_BIN="$TMP/rish-good"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/sui.out"
+grep -Fq 'KSU:POST_FS_DATA_ALREADY_RUN' "$TMP/sui.out"
+grep -Fq 'KSU:SUI_SYSTEM_SERVER_INJECTED' "$TMP/sui.out"
 grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui.out"
 
 # If KSU root is not yet available, the native loader runs only after the
@@ -151,4 +177,4 @@ grep -Fq 'KSU:INITIALIZED_PARTIAL' "$TMP/lkm-only.out"
 [ -f "$KSU_LKM_MARKER" ]
 [ ! -f "$KSU_LATE_LOAD_MARKER" ]
 
-echo 'KERNELSU_PREFLIGHT_TESTS_PASS: KSU-su root, init-context fallback, ksud late-load, Sui separation, bounded rish, check-only'
+echo 'KERNELSU_PREFLIGHT_TESTS_PASS: KSU-su root, post-fs-data before late-load, Sui injection marker, init-context fallback, bounded rish, check-only'
