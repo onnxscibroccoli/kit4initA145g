@@ -268,8 +268,8 @@ MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offlin
 # Run KernelSU after all DirtyInit-dependent work, then verify the KSU root
 # handoff and PID 1 mount namespace before finishing the bootstrap.
 KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
-[ -x "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit loader missing: $KSU_PREFLIGHT"
-"$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit load/verification failed"
+[ -f "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit loader missing: $KSU_PREFLIGHT"
+bash "$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit load/verification failed"
 if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
   status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
   echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"
