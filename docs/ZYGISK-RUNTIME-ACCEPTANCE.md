@@ -1,91 +1,111 @@
 # KernelSU + NeoZygisk + Sui runtime acceptance
 
-Device target: Samsung Galaxy A14 5G SM-A146U / Android 15 / SDK 35.
-This procedure is read-only until the explicit reboot gate.
+Device: Samsung Galaxy A14 5G SM-A146U / A145G project family, Android 15 / SDK 35.
+Target kernel: `6.6.127-android15-8-abA146USQUKEZJ3-4k`.
 
-## Evidence model
+## Evidence labels
 
-- VERIFIED_BY_EXECUTION: command output observed on the device.
-- STAGED_NOT_ACTIVE: KernelSU has an update in /data/adb/modules_update; it is not the active module payload.
-- NOT_PROVEN: a runtime claim that has not passed its functional test.
-- A running zygote, zygote64, system_server, or SystemUI process does not prove Zygisk injection.
-- A Sui APK or native library in a staged directory does not prove Sui injection or Binder service availability.
+- `VERIFIED_BY_EXECUTION`: command output observed on the device.
+- `INSTALLED`: package metadata exists.
+- `INJECTED`: runtime status or process callback confirms injection.
+- `NOT_PROVEN`: the required functional test has not passed.
+- A running zygote, SystemServer, or SystemUI process is not injection proof.
+- An installed module or APK is not runtime proof.
 
-## Read-only preflight
+## 1. Current-boot initialization
 
-Run from Termux:
+Use the documented manual chain:
 
-    su -c 'sh /data/data/com.termux/files/home/kit4initA145g/scripts/verify-zygisk-runtime.sh'
+1. Run SamsungRootKit for this boot.
+2. Initialize the DirtyInit relay.
+3. Confirm `~/dirtyinit id` returns UID 0 and `u:r:init:s0`.
+4. Run `bash "$HOME/kit4initA145g/scripts/ksuinit"`.
+5. The wrapper checks an existing KSU/rish root handoff first. If not healthy, it verifies DirtyInit and invokes `~/init`.
+6. `~/init` reconciles OverlayFS, approved hosts, Broccoli DNS, and DISU before running the KernelSU preflight.
+7. The preflight uses the firmware-matched JNI loader through DirtyInit DEXEC; it does not require Termux `su`, raw `insmod`, or a direct `ksud` exec from the init domain.
 
-The verifier checks:
-- KernelSU in /proc/modules or /sys/module/kernelsu.
-- ksud module list registry state.
-- active versus staged module payloads and update markers.
-- expected Android process PIDs.
-- NeoZygisk monitor/daemon and Sui supervisor visibility.
-- recent Zygisk/Sui log records.
+Use `bash scripts/kernelsu-preflight.sh --check-only` for a non-mutating native probe. Use `--ensure` only after the current-boot SamsungRootKit and DirtyInit stages are complete.
 
-It does not move directories, invoke module scripts, install packages, change SELinux, alter grants, or reboot.
+## 2. KernelSU acceptance
 
-## KernelSU update semantics
+LKM gate:
+- DirtyInit identity: UID 0, `u:r:init:s0`.
+- Gate A: exact SHA-256, ARM64 ELF, vermagic, module_layout CRC, kCFI/SCS.
+- Gate B: all manifest symbols resolve to non-zero addresses; original `kptr_restrict` restored.
+- Gate C: `/system/bin/app_process` JNI loader reports `LOAD_RC=0` and `HAS_KSU_AFTER=1`.
 
-KernelSU stages a normal module install/update in /data/adb/modules_update/<id>. The new version becomes active through the normal boot update path. A hot install is a separate opt-in supported only when the module installer requests it. The current KernelSU registry reports update=true and retains update markers, proving that these installs were not hot-applied. The extracted module payload alone is not used to infer what an installer-time customize.sh requested.
+Root handoff gate (separate):
+- `rish` returns UID 0 and `u:r:ksu:s0`.
+- `/proc/modules` contains the live `kernelsu` entry.
+- `/data/adb/ksud -V` reports the expected Samsung KSU version.
+- KMI is `android15-6.6`.
+- `readlink /proc/self/ns/mnt` equals `readlink /proc/1/ns/mnt`.
 
-Do not manually copy or rename module directories between modules_update and modules. Do not run post-fs-data.sh or service.sh from a staged directory as a substitute for KernelSU's update transaction. That would bypass the provider lifecycle and can leave stale policy, labels, or module state.
+If rish is unavailable, report LKM verified / root handoff not proven. Do not conflate the two.
 
-mount=false in ksud module list is not by itself proof that a Zygisk module is broken. KernelSU's metamodule requirement concerns system-file mounting; these two staged modules do not ship a system/ tree. The decisive pending-update indicator is update=true plus the update marker and staged payload.
+## 3. NeoZygisk acceptance
 
-## Activation gate
+Check installed metadata:
 
-A full reboot is required to apply these normal staged updates. This device's root chain is temporary and reboot recovery requires the operator to manually initialize SamsungRootKit/DirtyInit before running the documented ~/init workflow. Therefore do not reboot unattended or claim post-reboot activation before that manual prerequisite is completed.
+```sh
+cat /data/adb/modules/zygisksu/module.prop
+```
 
-After the operator has restored the documented root relay, rerun the verifier. Confirm:
-- update markers and staged directories are gone;
-- active NeoZygisk tracer/injector payloads exist;
-- active Sui zygisk/arm64-v8a.so, sui.apk, and supervisor exist;
-- NeoZygisk monitor/daemon starts and reports successful Zygote attachment;
-- Sui root/shell server and SystemServer/SystemUI injection initialize without fatal errors.
+Required runtime evidence:
+- NeoZygisk monitor is tracing.
+- Zygote64 reports injected.
+- daemon64 is running.
+- The Sui Zygisk module is listed as loaded.
+- SystemServer, SystemUI, and Settings are not excluded by the active denylist.
+- The current SystemServer instance receives the Zygisk module callback.
 
-## Functional acceptance
+An empty `/proc/<pid>/maps` grep is not automatically a failure because NeoZygisk may clean up transient injection traces. Prefer its status output and the Sui runtime handoff.
 
-Process presence and /proc/<pid>/maps alone are insufficient. NeoZygisk intentionally cleans up injection traces after module unload, so an empty maps grep is not an automatic failure.
+## 4. Sui acceptance
 
-Sui acceptance requires an actual test app using the Shizuku-compatible API:
-1. Set the app UID to Ask/default in Sui.
-2. Call Shizuku.pingBinder() and request permission.
-3. Confirm SystemUI displays the prompt.
-4. Approve and verify the callback plus Shizuku.checkSelfPermission() == PERMISSION_GRANTED.
-5. Execute a harmless shell command through the API and verify the returned identity is the intended backend (shell UID 2000 for Allow Shell, or root only when explicitly granted).
-6. Repeat with Deny and verify the request is rejected.
+Sui is not a standalone root provider. It requires KernelSU plus a compatible Zygisk implementation. SystemUI and Settings must not be in the Zygisk DenyList, and a reboot after module installation/update is normally required.
 
-A shell-only inspection cannot prove the visible prompt, user decision callback, or app-side Binder round trip. Record those as NOT_PROVEN until tested in the app.
+Required stages:
+1. NeoZygisk loads Sui into the current SystemServer.
+2. Sui supervisor recognizes the current SystemServer PID/start-time handoff and starts its root/shell servers.
+3. Sui injects SystemUI and Settings.
+4. A Shizuku-compatible test app calls `Shizuku.pingBinder()` and `Shizuku.requestPermission()`.
+5. The SystemUI permission dialog appears.
+6. Approve: callback reports `PERMISSION_GRANTED`; execute harmless `id` through Sui and confirm the expected backend UID (2000 for shell, 0 only for explicit root grant).
+7. Deny: callback reports denial and the app cannot execute the privileged operation.
 
-## Device checkpoint — 2026-12-24
+A Sui toast, manager UI, service log, or Binder availability alone does not prove the permission dialog and API round-trip.
+
+## 5. Lock-screen recovery gate
+
+After the soft reboot, the user reported that the PIN keypad is missing. This is a user-visible SystemUI/Keyguard regression. Do not:
+- clear credential or lock-settings data;
+- use `wm dismiss-keyguard` or other lockscreen bypasses;
+- change PIN/password settings;
+- restart or kill SystemUI without a captured diagnosis;
+- reboot until the recovery chain and user-visible keypad state are understood.
+
+Acceptance requires the normal PIN keypad to be visible and responsive, followed by a normal credential unlock by the device owner.
+
+## 6. Device evidence checkpoint — 2026-12-24
 
 VERIFIED_BY_EXECUTION:
-- SM-A146U, Android 15 / SDK 35, kernel 6.6.127-android15-8-abA146USQUKEZJ3-4k.
-- Root shell is UID 0 in u:r:ksu:s0; SELinux is Enforcing.
-- kernelsu appears Live in /proc/modules.
-- zygote, zygote64, system_server, and com.android.systemui are running.
+- DirtyInit: UID 0, `u:r:init:s0`.
+- DirtyInit DEXEC: stock `/system/bin/id` executes as UID 0 in `u:r:toolbox:s0`.
+- Android userspace is boot-complete; zygote64, zygote, system_server, and SystemUI are running.
+- NeoZygisk v2.4 status: `monitor: tracing`, `zygote64: injected`, `daemon64: running`, `Root: KernelSU`, Sui listed as the active Zygisk module.
+- Module payload promotion completed: `/data/adb/modules_update` is empty and the full payloads are in `/data/adb/modules`.
 
-STAGED_NOT_ACTIVE:
-- NeoZygisk v2.4 (289-08080ef-release), versionCode 289.
-- Zygisk - Sui v13.5.4.3 (619-51e13db-release), versionCode 619.
-- Both appear in ksud module list with enabled=true, update=true, and mount=false.
-- Both have a module.prop and update marker in /data/adb/modules; complete payloads are in /data/adb/modules_update.
-- The active NeoZygisk tracer/library and active Sui Zygisk payload/supervisor are absent.
-- No NeoZygisk monitor/daemon or Sui supervisor process was observed.
-
-NOT_PROVEN:
-- NeoZygisk attachment to running Zygote processes.
-- Sui injection into system_server and SystemUI.
-- Sui visible permission prompt, permission callback, and Binder shell API.
-
-No module directory was manually promoted, no module boot script was run, no SELinux change was made, and no reboot was issued during this checkpoint.
+NOT_PROVEN / BLOCKED:
+- KernelSU JNI fallback has not yet been re-run through the new tracked `ksuinit` entrypoint.
+- Sui log: supervisor detected the old SystemServer handoff disappear and is waiting for Zygisk injection into the current SystemServer; it stopped its previous servers.
+- Sui SystemServer/SystemUI injection, permission prompt, callback, Binder ping, and shell execution are not accepted.
+- User reports missing PIN keypad after soft reboot.
+- RDC device heartbeat is online, but the last command RPC timed out; no subsequent on-device changes are claimed.
 
 ## Upstream references
 
-- KernelSU module structure and staged-update / hot-install semantics: https://kernelsu.org/guide/module.html
-- KernelSU versus Magisk module lifecycle and metamodule mounting distinction: https://kernelsu.org/guide/difference-with-magisk.html
-- NeoZygisk source and documented ptrace Zygote injector: https://github.com/JingMatrix/NeoZygisk
-- Sui architecture, permission modes, and Shizuku-compatible API: https://github.com/XiaoTong6666/zygisk-sui
+- KernelSU: https://kernelsu.org/guide/module.html
+- NeoZygisk: https://github.com/JingMatrix/NeoZygisk
+- Sui: https://github.com/XiaoTong6666/zygisk-sui
+- Sui Shizuku API integration and permission flow: https://github.com/RikkaApps/Shizuku-API
