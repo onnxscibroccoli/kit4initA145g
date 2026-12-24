@@ -1,0 +1,66 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Idempotent SM-A146U KernelSU bootstrap/recovery entrypoint.
+# Run after SamsungRootKit and DirtyInit have initialized for this Android boot.
+set -Eeuo pipefail
+
+TAG="KSUINIT"
+RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
+DIRTYINIT="${KSU_DIRTYINIT:-$HOME/dirtyinit}"
+INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
+LOCK_DIR="${TMPDIR:-$HOME/.cache}/ksuinit.lock"
+
+log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
+die() { log FAILED "$*"; exit 1; }
+
+verify_ksu() {
+  [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
+  local state uid context self_ns pid1_ns
+  state="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  uid="$(printf '%s\n' "$state" | sed -n '1p')"
+  context="$(printf '%s\n' "$state" | sed -n '2p')"
+  self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
+  pid1_ns="$(printf '%s\n' "$state" | sed -n '4p')"
+  [ "$uid" = 0 ] || return 1
+  [ "$context" = 'u:r:ksu:s0' ] || return 1
+  [ -n "$self_ns" ] && [ "$self_ns" = "$pid1_ns" ] || return 1
+  printf '%s\n' "$state" | grep -Eq '^kernelsu[[:space:]]' || return 1
+  printf '%s\n' "$state" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' || return 1
+  printf '%s\n' "$state" | grep -Fxq 'android15-6.6' || return 1
+  printf '%s\n' "$state"
+  log VERIFIED "LKM active; UID=0; context=u:r:ksu:s0; KMI=android15-6.6; mount namespace=$self_ns matches PID 1"
+}
+
+# Avoid concurrent attempts to stage/load the same firmware-specific module.
+mkdir -p "$(dirname "$LOCK_DIR")"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing the lock"
+fi
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
+
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+log START "boot_id=$BOOT_ID"
+
+# Fast path: a complete KSU root handoff is already live. Do not rerun DirtyInit
+# or attempt a second module insertion; the relay may be inaccessible to the
+# untrusted Termux domain after the SELinux transition.
+if verify_ksu; then
+  log ALREADY_INITIALIZED "KernelSU is healthy for this boot; no loader or mount operation needed"
+  exit 0
+fi
+
+log INCOMPLETE "KernelSU is not fully verified; checking SamsungRootKit/DirtyInit prerequisite"
+[ -x "$DIRTYINIT" ] || die "DirtyInit client missing. Run SamsungRootKit, initialize DirtyInit for this boot, then rerun ~/ksuinit."
+[ -x "$INIT_ENTRYPOINT" ] || die "~/init missing or not executable: $INIT_ENTRYPOINT"
+
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit relay is not reachable from Termux. Run SamsungRootKit first, then initialize DirtyInit for this boot. Detail: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit did not provide UID 0: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit SELinux context mismatch: $IDENTITY"
+log PREREQUISITES_VERIFIED "SamsungRootKit/DirtyInit privilege relay is active for this boot"
+
+# ~/init is the canonical idempotent full setup: DISU, OverlayFS, approved
+# hosts, Broccoli DNS, then the firmware-matched KernelSU loader/preflight.
+"$INIT_ENTRYPOINT" || die "canonical ~/init failed; inspect its STATUS/KSU output before retrying"
+
+# Never report success solely because ~/init returned zero.
+verify_ksu || die "canonical init returned, but post-run KernelSU verification failed"
+log COMPLETE "full bootstrap and KernelSU verification completed for boot_id=$BOOT_ID"

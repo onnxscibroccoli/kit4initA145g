@@ -181,3 +181,18 @@ Repeat on two distinct boot IDs. Do not remove the existing working SamsungRootK
 KernelSU describes late-load as a userspace-triggered load path, distinct from early preinit/initrc integration:
 - https://kernelsu.org/guide/module.html#late-load-mode
 - https://github.com/tiann/KernelSU/blob/main/userspace/ksud/src/late_load.rs
+
+## Termux `~/ksuinit` self-check / recovery
+
+Install the tracked script at `$HOME/ksuinit` (the deployed copy is maintained alongside `scripts/ksuinit`). Run it only after the SamsungRootKit and DirtyInit stages for the current boot:
+
+```bash
+bash -n ~/ksuinit
+~/ksuinit
+```
+
+The entrypoint first checks the complete KSU handoff through `rish`: UID 0, SELinux context `u:r:ksu:s0`, live `kernelsu` module, `ksud samsung-v2.2 (uapi: 5)`, KMI `android15-6.6`, and the same mount namespace as PID 1. A healthy result is idempotent and exits without loading or mounting anything.
+
+If the KSU handoff is incomplete, it checks the current-boot DirtyInit relay for UID 0 and `u:r:init:s0`, then invokes the canonical `~/init` to reconcile DISU, OverlayFS, approved hosts, Broccoli DNS, and KernelSU in the established order. It verifies KSU again after that bootstrap. If the relay is absent or inaccessible, it fails closed and instructs the operator to run SamsungRootKit followed by DirtyInit for this boot. It does not bypass DEFEX/SELinux or write boot partitions.
+
+A healthy KSU transition can make direct Termux-domain access to `@dfi_init` return permission denied. Therefore the healthy-KSU fast path is deliberately checked before attempting DirtyInit. Do not interpret a direct relay denial as evidence that the already-verified KSU root handoff is broken.

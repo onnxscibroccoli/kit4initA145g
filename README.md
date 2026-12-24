@@ -470,3 +470,25 @@ Device verification on the SM-A146U through the authorized Termux/RDC session:
 - Inside a login shell, su resolved to Kali's /bin/su and failed authentication. The explicit DISU shim path above succeeded. PATH/profile integration remains a follow-up item.
 
 Evidence scope: VERIFIED_BY_EXECUTION for rootfs presence, home symlink creation, PRoot preflight, Kali guest UID 0, and DISU host UID 0 bridge in this session. This does not establish direct chroot support or a persistent SELinux mode change.
+
+## KernelSU self-check and recovery entrypoint — 2026-12-24
+
+The Termux home command `~/ksuinit` is the idempotent post-reboot KernelSU entrypoint. The tracked source is [scripts/ksuinit](scripts/ksuinit).
+
+Run it after SamsungRootKit and DirtyInit have been initialized for the current Android boot:
+
+```bash
+bash -n ~/ksuinit
+~/ksuinit
+```
+
+Behavior:
+- Fast-path verifies the live KernelSU LKM, UID 0, `u:r:ksu:s0`, `ksud samsung-v2.2 (uapi: 5)`, KMI `android15-6.6`, and equality between the rish and PID 1 mount namespaces.
+- If all checks pass, it reports `KSUINIT:ALREADY_INITIALIZED` and does not rerun the loader or touch mounts.
+- If KernelSU is incomplete, it verifies the current-boot DirtyInit relay is UID 0 in `u:r:init:s0`, then dispatches the canonical `~/init` bootstrap. That bootstrap reconciles DISU, OverlayFS, approved hosts, Broccoli DNS, and finally KernelSU.
+- It re-verifies KernelSU after the bootstrap before reporting `KSUINIT:COMPLETE`.
+- If SamsungRootKit/DirtyInit has not established the current-boot relay, it fails closed with the required recovery order. It does not attempt to replace SamsungRootKit, bypass SELinux/DEFEX, run raw `insmod`, or write boot partitions.
+
+The current Termux app domain may be denied direct access to the DirtyInit abstract socket after KernelSU takes over. This is expected for the healthy-KSU fast path; `~/ksuinit` verifies through Shizuku `rish` first and avoids rerunning `~/init` when KSU is already healthy.
+
+Host regression test: `bash tests/ksuinit.test.sh`. The separate loader handoff regression remains `bash tests/kernelsu-preflight.test.sh`.
