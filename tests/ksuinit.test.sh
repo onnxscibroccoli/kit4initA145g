@@ -37,6 +37,7 @@ SH
 cat > "$TMP/init-good" <<'SH'
 #!/bin/sh
 touch "$KSU_TEST_LKM_LOADED"
+bash "$KSU_PREFLIGHT" --ensure
 printf 'ok\n' > "$KSU_LATE_LOAD_MARKER"
 echo 'KSU:ROOT_VERIFIED'
 echo 'KSU:INITIALIZED'
