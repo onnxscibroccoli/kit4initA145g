@@ -539,3 +539,6 @@ The actual lifecycle gap is that the late-loaded bootstrap ran `ksud late-load` 
 
 
 NeoZygisk additionally requires the separate global KernelSU `kernel_umount` feature to be disabled; this is not the per-app `umount_modules` profile setting. Per-app unmount remains false for UID 1000 and 10061. The preflight now records `zygisk-ptrace64 status`, `ksud feature list`, `feature get kernel_umount`, and `feature check kernel_umount` so module ownership and runtime value are observed before any change. The current global feature value after monitor initialization is NOT_VERIFIED; no manual feature toggle has been applied. The supported direct-injection mode for the current SystemServer is `zygisk-ptrace64 trace <system_server_pid> --system_server`; the earlier trace request targeted Zygote64 and is not acceptance evidence.
+
+
+Device transport note: RDC currently reports the SM-A146U Offline with a stale last-seen timestamp. No new boot ID or recovery record is available, so a reboot is not confirmed. The outstanding foreground trace 842 command has an unknown final state. The next device session must reconcile that process, inspect NeoZygisk status and the global kernel_umount feature, then use the documented trace <current-SystemServer-PID> --system_server mode only after prerequisites pass.
