@@ -75,7 +75,7 @@ acquire_lock() {
     if mkdir "$LOCK_DIR" 2>/dev/null; then
       {
         printf 'boot_id=%s\n' "$BOOT_ID"
-        printf 'pid=%s\n' "$"
+        printf 'pid=%s\n' "${BASHPID}"
       } > "$LOCK_OWNER"
       chmod 0600 "$LOCK_OWNER"
       return 0
@@ -94,7 +94,7 @@ acquire_lock() {
     [ "$owner_boot" = "$BOOT_ID" ] || stale=1
     if [ -z "$owner_pid" ] || ! kill -0 "$owner_pid" 2>/dev/null; then stale=1; fi
     if [ "$stale" -eq 1 ]; then
-      local stale_dir="$STATE_DIR/daemon.stale.$BOOT_ID.$"
+      local stale_dir="$STATE_DIR/daemon.stale.$BOOT_ID.${BASHPID}"
       if mv "$LOCK_DIR" "$stale_dir" 2>/dev/null; then
         rm -rf "$stale_dir"
         continue
@@ -114,7 +114,7 @@ cleanup_lock() {
     owner_boot="$(sed -n 's/^boot_id=//p' "$LOCK_OWNER" | head -n 1)"
     owner_pid="$(sed -n 's/^pid=//p' "$LOCK_OWNER" | head -n 1)"
   fi
-  if [ "$owner_boot" = "$BOOT_ID" ] && [ "$owner_pid" = "$" ]; then rm -rf "$LOCK_DIR"; fi
+  if [ "$owner_boot" = "$BOOT_ID" ] && [ "$owner_pid" = "${BASHPID}" ]; then rm -rf "$LOCK_DIR"; fi
 }
 trap cleanup_lock EXIT HUP INT TERM
 log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID pid=$"
