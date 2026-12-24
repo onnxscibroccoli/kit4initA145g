@@ -16,7 +16,7 @@ Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n
 
 ### Historical Verified State (Screenshot + `REPORT-013`; not current-boot evidence)
 
-> **Current-boot qualification (2026-12-24):** The initial non-mutating probe returned `HAS_KSU_BEFORE=0`. The tracked DirtyInit DEXEC fallback subsequently completed (`LOAD_RC=0`, `HAS_KSU_AFTER=1`); KSU `su -M` root, `u:r:ksu:s0`, KMI `android15-6.6`, and PID 1 mount namespace passed. `ksud late-load` returned 0. Sui rish responds, but current SystemServer/SystemUI injection remains `NOT_PROVEN` until its handoff marker and Binder service are verified.
+> **Current-boot qualification (2026-12-24):** State-aware `~/ksuinit` selected the live DirtyInit relay (`uid=0`, `u:r:init:s0`), ran canonical `~/init`, and invoked the firmware-matched loader. Native probe reported `HAS_KSU_BEFORE=0`; loader reported `LOAD_RC=0`, `HAS_KSU_AFTER=1`; Gate B and its kptr restoration both returned 0. KernelSU `su -M` then verified UID 0, `u:r:ksu:s0`, live LKM, KMI `android15-6.6`, and PID 1 mount namespace. A subsequent `ksuinit` run completed `ksud late-load` and created the current-boot marker. `~/.ksu-env.sh` is generated. Sui rish/SystemServer API remains `NOT_PROVEN` (`SUI_PENDING`). Full details: [`docs/KERNELSU-POST-DIRTYINIT.md`](docs/KERNELSU-POST-DIRTYINIT.md).
 
 - **KernelSU Manager Status:** `Working [Jailbreak mode]`
 - **KernelSU Version / Mode:** `32687-5 Custom` (`LKM`)
