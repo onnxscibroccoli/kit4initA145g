@@ -56,3 +56,10 @@ A live post-fs-data execution is proven only after the next boot. No reboot is i
 
 
 Safety: KernelSU's own post-fs-data implementation skips all common post-fs-data.d scripts in safe mode and disables modules for that boot. Therefore this auto-enable policy is not executed during KernelSU safe mode; it does not defeat the recovery path.
+
+
+Validation evidence:
+- On-device: all four regression suites passed on 2026-12-24 (ksuinit, KernelSU preflight, DirtyInit watcher, and auto-enable marker policy).
+- GitHub Actions Run #84 completed successfully with all four jobs green: https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51673057537.
+- The live hook was copied and hash-compared against the repository version; its production dry run returned 0.
+- The first actual post-fs-data execution remains pending the next approved boot.
