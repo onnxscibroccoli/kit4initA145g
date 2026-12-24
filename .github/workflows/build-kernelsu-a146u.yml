@@ -20,10 +20,12 @@ on:
       - "scripts/kernelsu-a146u-load.sh"
       - "scripts/kernelsu-preflight.sh"
       - "scripts/ksuinit"
+      - "scripts/disu-broker-health"
       - "scripts/kernelsu-a146u-gate-b.sh"
       - "scripts/kernelsu-a146u-capture.sh"
       - "scripts/verify-kernelsu-kallsyms.py"
       - "tests/kernelsu-preflight.test.sh"
+      - "tests/ksuinit.test.sh"
       - "scripts/kernelsu-preflight.sh"
       - "scripts/ksuinit"
       - "scripts/kernelsu-a146u-gate-b.sh"
@@ -61,14 +63,17 @@ jobs:
           bash -n scripts/kernelsu-a146u-load.sh
           bash -n scripts/kernelsu-preflight.sh
           bash -n scripts/ksuinit
+          bash -n scripts/disu-broker-health
           bash -n scripts/kernelsu-a146u-stage.sh
           bash -n tests/kernelsu-preflight.test.sh
+          bash -n tests/ksuinit.test.sh
           sh -n scripts/kernelsu-a146u-gate-b.sh
           sh -n scripts/kernelsu-a146u-capture.sh
           sh -n scripts/launch-kernelsu-a146u-loader.sh
           sh -n scripts/verify-zygisk-runtime.sh
           bash tests/test-zygisk-runtime-verifier.sh
           bash tests/kernelsu-preflight.test.sh
+          bash tests/ksuinit.test.sh
           python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py scripts/verify-kernelsu-kallsyms.py
 
       - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
