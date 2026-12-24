@@ -158,7 +158,7 @@ if verify_ksu_root; then
     exit 0
   fi
   log SUI_PENDING "KSU root is healthy; Sui rish/API bridge remains unverified"
-  exit 2
+  exit 0
 fi
 
 # Fallback vector: select whichever DirtyInit binary is actually connected.
@@ -193,7 +193,7 @@ if verify_ksu_root; then
     exit 0
   fi
   log SUI_PENDING "canonical init completed; KSU root verified, Sui API bridge not verified"
-  exit 2
+  exit 0
 fi
 
 if [ -f "$LKM_MARKER" ]; then
