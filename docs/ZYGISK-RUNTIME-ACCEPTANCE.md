@@ -109,3 +109,28 @@ NOT_PROVEN / BLOCKED:
 - NeoZygisk: https://github.com/JingMatrix/NeoZygisk
 - Sui: https://github.com/XiaoTong6666/zygisk-sui
 - Sui Shizuku API integration and permission flow: https://github.com/RikkaApps/Shizuku-API
+
+
+## Current-boot Sui diagnosis — 2026-12-24 15:46 EST
+
+VERIFIED_BY_EXECUTION:
+- `ksud module list` reports NeoZygisk `zygisksu` v2.4 and Sui `zygisk-sui` v13.5.4.3 as `enabled=true`; neither has a pending update.
+- NeoZygisk runtime metadata reports `monitor: tracing`, `zygote64: injected`, `daemon64: running`, Root=KernelSU, and one Zygisk module: `zygisk-sui`.
+- Sui's active module directory contains `module.prop`, `zygisk/arm64-v8a.so`, `bin/sui_supervisor`, `system_ui`, and `settings`.
+- Sui supervisor PID 28931 is alive but repeatedly logs: `waiting for Zygisk injection in current system_server; not starting servers`.
+- Current Android SystemServer PID is 1498.
+- Current kernel boot ID is `a9fc41a6-3efc-4231-a3c3-783bb30ebe30`; both `/data/adb/sui/install_boot_id` and the boot ID in `/data/adb/sui/system_server_zygisk` are `5de89621-363a-4a6d-9ecd-feebc27b5a8a`. The Sui handoff marker is therefore from a different boot and is not current-boot injection evidence.
+- The Termux `rish` executable resolves to the Broccoli local KSU bridge and returns UID 0 / `u:r:ksu:s0`; it is not evidence that Sui's SystemServer service or Shizuku-compatible Binder API is working.
+
+Historical log evidence (not current-boot acceptance):
+- The previous Sui install boot logged missing `system_ui` and `settings` files during an early Zygisk callback; the Sui installer populated those files later after PackageManager became ready. The files exist now. This is a timing clue, not yet a proven cause of the current-boot injection miss.
+
+NOT_PROVEN:
+- Sui Zygisk callback into the current SystemServer.
+- Sui supervisor starting current-boot root/shell servers.
+- SystemUI permission dialog, Shizuku Binder ping, allow/deny callback, or shell execution.
+- Whether NeoZygisk's per-app exclusion/Umount configuration is suppressing any required target process.
+
+Safety boundary:
+- No module enable/disable operation, denylist change, service restart, SystemServer restart, soft reboot, or hard reboot was performed during this diagnosis.
+- Continue with read-only NeoZygisk/KernelSU process-exclusion inspection. If the remaining recovery path requires a framework restart, obtain explicit user authorization first. The previously reported missing lock-screen PIN keypad remains a reboot safety gate until normal keypad visibility and credential unlock are confirmed.
