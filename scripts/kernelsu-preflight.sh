@@ -1,8 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # KernelSU reconciliation after SamsungRootKit + DirtyInit.
 # The firmware-matched LKM is loaded through DirtyInit DEXEC in init context.
-# ksud late-load then runs KernelSU's documented module lifecycle. KSU su and
-# Sui/rish are separate acceptance gates.
+# The late-loaded path explicitly runs post-fs-data before late-load so Zygisk
+# providers initialize even when the LKM becomes available after normal boot.
+# KSU su, current-SystemServer injection and Sui/rish are separate gates.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
