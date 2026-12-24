@@ -93,6 +93,8 @@ current_boot=$BOOT_ID_TEST
 system_server_pid=1518
 monitor_pid=3136
 socket_state=present
+kernel_umount_value=Status: disabled
+kernel_umount_ownership=managed
 marker_boot=$BOOT_ID_TEST
 marker_pid=1518
 EOF
