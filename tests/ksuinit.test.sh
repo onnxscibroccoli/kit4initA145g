@@ -126,4 +126,35 @@ set -e
 [ "$rc" -eq 2 ]
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/hang.out"
 
+# State-aware fallback: DirtyInit is live and KSU LKM is present, but the
+# Termux su placeholder is not a KSU root shell. Bootstrap must complete the
+# canonical setup and return an explicit ROOT_SHELL_PENDING status, not fail
+# before using the available DirtyInit vector.
+cat > "$TMP/su-stub" <<'SH'
+#!/bin/sh
+echo 'No su program found on this device.'
+exit 1
+SH
+cat > "$TMP/preflight-lkm-only" <<'SH'
+#!/bin/sh
+echo 'KSU:LKM_ALREADY_ACTIVE'
+echo 'KSU:ROOT_SHELL_PENDING'
+echo 'KSU:INITIALIZED_PARTIAL'
+printf 'boot_id=test\\n' > "$KSU_LKM_MARKER"
+SH
+chmod 0755 "$TMP/su-stub" "$TMP/preflight-lkm-only"
+export KSU_SU_BIN="$TMP/su-stub"
+export KSU_PREFLIGHT="$TMP/preflight-lkm-only"
+export KSU_LKM_MARKER="$TMP/lkm-only.marker"
+export KSU_INIT_ENTRYPOINT="$TMP/init-good"
+rm -f "$KSU_LKM_MARKER" "$KSU_LATE_LOAD_MARKER"
+set +e
+bash "$ROOT/scripts/ksuinit" > "$TMP/lkm-only.out" 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 2 ]
+grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/lkm-only.out"
+grep -Fq 'KSUINIT:ROOT_SHELL_PENDING' "$TMP/lkm-only.out"
+[ -f "$KSU_LKM_MARKER" ]
+
 echo 'KSUINIT_TESTS_PASS: KSU-root fast path, Sui pending, late-load marker, DirtyInit fallback, fail-closed, rish timeout'
