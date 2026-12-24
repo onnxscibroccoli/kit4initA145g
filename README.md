@@ -545,3 +545,10 @@ Device transport note: RDC currently reports the SM-A146U Offline with a stale l
 
 
 Latest CI run [#51686349055](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51686349055) passed all four jobs: Shell/Python regressions (including the kernel_umount negative gate), SM-A146U KernelSU LKM, DEX loader JAR, and libksud.so. RDC is Offline with stale last-seen; no new boot or recovery record has been confirmed.
+
+
+## NeoZygisk late-load compatibility candidate — 2026-12-24
+
+The installed NeoZygisk v2.4 build 289 lacks the `late-load.sh` entrypoint and `stage late-load` tracer command. Upstream commit `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688` contains the late-load implementation and KernelSU `kernel_umount` ownership metadata. A pinned GitHub Actions build now produces a checksum-verified install candidate without modifying the live device. See [candidate build and acceptance gates](docs/NEOZYGISK-LATE-LOAD-CANDIDATE.md) and [the workflow](.github/workflows/neozygisk-late-load-build.yml).
+
+Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemServer PID 1532, SELinux Enforcing. Sui 13.5.4.3 build 619 and NeoZygisk v2.4 build 289 are installed; Sui supervisor still waits for current-SystemServer injection. The correct Sui rish wrapper is `/data/adb/modules/zygisk-sui/rish` (not the previously probed `bin/rish` path). Binder/rish acceptance remains NOT_PROVEN. No module replacement, framework restart, or reboot has been performed.
