@@ -39,17 +39,22 @@ The loader is `scripts/kernelsu-a146u-load.sh`; orchestration is `scripts/kernel
 After the external SamsungRootKit and DirtyInit steps for the current boot:
 
 ```bash
-bash "$HOME/kit4initA145g/scripts/ksuinit"
+bash "$HOME/ksuinit"
+# The script self-syncs from the tracked repository implementation.
+# Reuse the generated Termux environment in later shells:
+source "$HOME/.ksu-env.sh"
 ```
 
-The tracked `scripts/ksuinit` first checks whether a fully healthy KSU/rish root handoff already exists. It performs this fast path before probing DirtyInit because a healthy KSU transition can deny direct Termux-domain access to the DirtyInit abstract socket.
+The tracked `scripts/ksuinit` first probes real KernelSU `su -M` candidates (`/data/adb/ksu/bin/su`, `/system/bin/su`, `/system/xbin/su`, `/debug_ramdisk/su`, then the Termux PATH candidate). A candidate is accepted only if it returns UID 0 and `u:r:ksu:s0`; Termux's placeholder `su` is ignored. If no KSU shell is available, it probes both installed DirtyInit clients by live identity and selects the one returning UID 0 in `u:r:init:s0`. The stable DEXEC client is selected separately.
 
-If the KSU fast path is not healthy, `ksuinit` verifies the DirtyInit relay is UID 0 in `u:r:init:s0`, then invokes the canonical `$HOME/init`. The deployed `~/init` reconciles existing OverlayFS, approved hosts, Broccoli DNS, and DISU before invoking the tracked KernelSU preflight at the end.
+If KSU `su -M` is unavailable but DirtyInit is healthy, `ksuinit` exports the selected relay and DEXEC paths and invokes the canonical `$HOME/init`. The deployed `~/init` reconciles existing OverlayFS, approved hosts, DISU, and Broccoli DNS before invoking the tracked KernelSU preflight. The preflight performs a non-mutating native LKM probe first, avoids duplicate insertion when the LKM is already active, and loads it through the documented firmware-matched JNI/DEXEC route only when absent.
 
 The preflight distinguishes:
-- `KSU:LKM_VERIFIED`: native loader confirms the KernelSU LKM is active.
-- `KSU:VERIFIED`: rish confirms UID 0, `u:r:ksu:s0`, live module, expected KMI, and PID 1 mount namespace.
-- `KSU:ROOT_HANDOFF_NOT_PROVEN`: the LKM is verified but Sui/rish is unavailable. This is not reported as a healthy root handoff.
+- `KSU:ROOT_VERIFIED`: a discovered KSU `su -M` returns UID 0, `u:r:ksu:s0`, live module, expected KMI, and PID 1 mount namespace.
+- `KSU:LKM_ALREADY_ACTIVE`: native probe found the LKM already loaded; no duplicate insertion is attempted.
+- `KSU:ROOT_SHELL_PENDING`: LKM is verified, but no usable KSU `su -M` entrypoint is exposed. DirtyInit remains the verified root vector; KSU module late-load is not claimed complete.
+- `KSU:INITIALIZED_PARTIAL`: the safe LKM state is recorded separately from the missing root shell and late-load lifecycle.
+- `KSU:SUI_HANDOFF_NOT_PROVEN`: Sui/rish is unavailable. This is independent of KSU root.
 
 ## Non-negotiable safety rules
 
@@ -60,6 +65,12 @@ The preflight distinguishes:
 - Do not disable SELinux or change DEFEX to bypass a failed gate.
 - Do not reboot unattended while the SamsungRootKit/DirtyInit recovery chain is temporary.
 - Do not mark Sui healthy until SystemServer and SystemUI injection plus an actual Shizuku-compatible Binder permission round-trip pass.
+
+## State-aware bootstrap correction — 2026-12-24
+
+The device's Termux `command -v su` resolves to Termux's non-root placeholder. Live DirtyInit probes for both `~/dirtyinit` and `~/dirtyinit-stable-v2` returned `uid=0(root)` and `context=u:r:init:s0`. Root-side inspection also found no `/data/adb/ksu/bin/su`, `/system/bin/su`, or `/debug_ramdisk/su` at the time of the check. The previous wrapper incorrectly treated the Termux `su` path as the only KSU shell candidate and then required a KSU `su -M` handoff even after the native LKM load. The updated wrapper is state-aware and does not conflate an active LKM with an available KSU root shell.
+
+`~/ksuinit` now self-syncs from `scripts/ksuinit`, selects a live DirtyInit relay, invokes the canonical `~/init`, and writes a reusable `~/.ksu-env.sh` profile with the verified root-provider vector, DEXEC path, KernelSU paths, and PATH. Source that profile in later Termux sessions. This profile configures the environment; it does not itself grant root.
 
 ## Device checkpoint — 2026-12-24
 
