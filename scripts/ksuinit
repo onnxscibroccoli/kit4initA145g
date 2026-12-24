@@ -41,7 +41,7 @@ probe_dirtyinit() {
   local -a candidates=()
   [ -n "${KSU_DIRTYINIT:-}" ] && candidates+=("$KSU_DIRTYINIT")
   [ -n "${BROCCOLI_DEXEC_BIN:-}" ] && candidates+=("$BROCCOLI_DEXEC_BIN")
-  candidates+=("$HOME/dirtyinit" "$HOME/dirtyinit-stable-v2" "$PREFIX/bin/dirtyinit")
+  candidates+=("$HOME/dirtyinit" "$HOME/dirtyinit-stable-v2" "${PREFIX:-/nonexistent}/bin/dirtyinit")
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
     identity="$(timeout 5 "$candidate" id 2>&1)" || continue
