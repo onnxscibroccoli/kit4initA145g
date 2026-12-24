@@ -11,8 +11,9 @@ Android boot
   -> DirtyInit relay (UID 0, u:r:init:s0)
   -> Termux ~/init
        -> overlay recovery and mount reconciliation
-       -> approved hosts bind and Broccoli DNS
+       -> approved hosts bind
        -> DISU broker reconciliation and Manager UID registration
+       -> Broccoli DNS and Kali DNS listener (depends on DISU)
        -> KernelSU preflight / DEXEC JNI LKM load
   -> optional KSU root handoff through Sui/rish
 ```
