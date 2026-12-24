@@ -26,6 +26,9 @@ on:
       - "scripts/verify-kernelsu-kallsyms.py"
       - "tests/kernelsu-preflight.test.sh"
       - "tests/ksuinit.test.sh"
+      - "scripts/dirtyinit-watchdog.sh"
+      - "tests/dirtyinit-watchdog.test.sh"
+      - "docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md"
       - "tests/init-order.test.sh"
       - "scripts/kernelsu-preflight.sh"
       - "scripts/ksuinit"
@@ -68,6 +71,8 @@ jobs:
           bash -n scripts/kernelsu-a146u-stage.sh
           bash -n tests/kernelsu-preflight.test.sh
           bash -n tests/ksuinit.test.sh
+          bash -n scripts/dirtyinit-watchdog.sh
+          bash -n tests/dirtyinit-watchdog.test.sh
           bash -n tests/init-order.test.sh
           sh -n scripts/kernelsu-a146u-gate-b.sh
           sh -n scripts/kernelsu-a146u-capture.sh
@@ -76,6 +81,7 @@ jobs:
           bash tests/test-zygisk-runtime-verifier.sh
           bash tests/kernelsu-preflight.test.sh
           bash tests/ksuinit.test.sh
+          bash tests/dirtyinit-watchdog.test.sh
           bash tests/init-order.test.sh
           python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py scripts/verify-kernelsu-kallsyms.py
 
