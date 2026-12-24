@@ -51,7 +51,7 @@ case "$MODE" in
     cat > "$LAUNCHER" <<'BOOT'
 #!/data/data/com.termux/files/usr/bin/bash
 WATCHER="$HOME/kit4initA145g/scripts/dirtyinit-watchdog.sh"
-[ -x "$WATCHER" ] || exit 0
+[ -f "$WATCHER" ] || exit 0
 nohup bash "$WATCHER" --daemon >> "$HOME/dirtyinit-watchdog-boot.log" 2>&1 </dev/null &
 BOOT
     chmod 0700 "$LAUNCHER"
