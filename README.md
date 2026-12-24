@@ -492,6 +492,9 @@ KernelSU/Sui follow-up: KernelSU source for this device branch defaults non-root
 
 - New post-fs-data policy script and regression tests are committed. On KernelSU's samsung-v2.2 source order, common post-fs-data.d hooks run before modules_update rotation; the policy clears staged disable markers for new modules/active updates while preserving a user's existing disabled state and pending removals.
 - All new tests and the existing ksuinit, preflight, and watcher suites pass on the device.
-- The live hook has not yet been installed into /data/adb/post-fs-data.d because the Broccoli rish server is currently unavailable and the KernelSU root-shell invocation is awaiting device approval. No privileged write was attempted after the root bridge failed.
+- The live hook is installed at /data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh (0755, adb_data_file SELinux label); its SHA-256 matches the repository script and production dry-run returned 0. Live post-fs-data execution remains NOT_PROVEN until the next boot.
 - See docs/KERNELSU-AUTO-ENABLE-MODULES.md. Live post-fs-data activation remains NOT_PROVEN until installation and a future boot.
 
+
+
+Sui's current SystemServer injection remains the final critical blocker: the supervisor still waits for a current-boot Zygisk callback, and the handoff marker is stale. The root Shizuku server/rish shell works (UID 0, u:r:ksu:s0), but the SystemUI permission dialog and allow/deny flow are not yet accepted. The two KernelSU mount-profile exceptions are saved; only a separately approved soft reboot can create the new SystemServer fork needed to verify the integrated Sui path.
