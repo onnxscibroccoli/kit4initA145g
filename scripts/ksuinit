@@ -5,6 +5,7 @@ set -Eeuo pipefail
 
 TAG="KSUINIT"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
+RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
 DIRTYINIT="${KSU_DIRTYINIT:-$HOME/dirtyinit}"
 INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
 LOCK_DIR="${TMPDIR:-$HOME/.cache}/ksuinit.lock"
@@ -15,7 +16,7 @@ die() { log FAILED "$*"; exit 1; }
 verify_ksu() {
   [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
   local state uid context self_ns pid1_ns
-  state="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  state="$(timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
   context="$(printf '%s\n' "$state" | sed -n '2p')"
   self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
