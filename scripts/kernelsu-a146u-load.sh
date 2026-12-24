@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Fail-closed DEFEX-safe live verification & RAM-only loader for SM-A146U KernelSU LKM.
-# Does NOT modify broccoli-core, DISU broker, or /system/etc/hosts.
+# Does NOT modify broccoli-core, DISU broker, init, or /system/etc/hosts.
 # Zero block/boot partition writes; normal reboot restores stock state.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +15,7 @@ RUN_ID=""
 MODE="load"          # probe | load
 USE_DEXEC=0
 RUN_PHASE3=0
-PARAMS="allow_shell=1"
+PARAMS="allow_shell=1 preserve_permissive=1"
 
 usage() {
   cat <<'EOF'
@@ -24,7 +24,8 @@ Usage: scripts/kernelsu-a146u-load.sh [options]
   --stage-dir <dir>     Staging directory (default: ~/ksu-a146u-stage)
   --probe-only          Run Gate A + Gate B + app_process --probe only (NO init_module)
   --dexec               Launch /system/bin/app_process via DirtyInit dexec -d toolbox instead of su -c
-  --params <str>        Module params passed to init_module (default: allow_shell=1)
+  --enforce             Allow KernelSU late-load to flip SELinux to Enforcing (omits preserve_permissive=1)
+  --params <str>        Explicit module params passed to init_module (default: "allow_shell=1 preserve_permissive=1")
   --phase3-hooks        Opt-in: run Phase 3 lifecycle hooks (post-fs-data/services/boot-completed) if active
 EOF
 }
@@ -35,6 +36,7 @@ while [ "$#" -gt 0 ]; do
     --stage-dir) STAGE_DIR="$2"; shift 2 ;;
     --probe-only) MODE="probe"; shift ;;
     --dexec) USE_DEXEC=1; shift ;;
+    --enforce) PARAMS="allow_shell=1"; shift ;;
     --params) PARAMS="$2"; shift 2 ;;
     --phase3-hooks) RUN_PHASE3=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -76,6 +78,20 @@ check_sha "$LIB" "$LIB_SHA_FILE" "LIB"
 check_sha "$JAR" "$JAR_SHA_FILE" "JAR"
 
 "$SCRIPT_DIR/kernelsu-a146u-stage.sh" "$KO" "$LIB"
+
+echo "=== Root Transport Preflight ==="
+set +e
+SU_ID="$(su -c 'id' 2>&1)"
+SU_RC=$?
+set -e
+if [ "$SU_RC" -ne 0 ]; then
+  echo "SU_PREFLIGHT_OUT=$SU_ID" >&2
+  if [ "$SU_RC" -eq 126 ]; then
+    fail "su returned exit 126 (Permission denied). If SELinux was flipped to Enforcing by a prior load without preserve_permissive=1, reboot once + run manual DirtyInit + ./init to restore Permissive SELinux, then re-run this script."
+  fi
+  fail "su preflight failed (rc=$SU_RC)"
+fi
+echo "SU_ID=$SU_ID"
 
 echo "=== Gate B: Temporary kptr_restrict=1 Non-Zero Kallsyms Resolution ==="
 KPTR_ORIG="$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
@@ -124,30 +140,33 @@ su -c "cp '$LIB' '$RUNTIME_DIR/libksud.so' && chmod 0755 '$RUNTIME_DIR/libksud.s
 su -c "cp '$JAR' '$RUNTIME_DIR/ksu-a146u-loader.jar' && chmod 0644 '$RUNTIME_DIR/ksu-a146u-loader.jar'"
 su -c "cp '$SCRIPT_DIR/launch-kernelsu-a146u-loader.sh' '$RUNTIME_DIR/launch.sh' && chmod 0755 '$RUNTIME_DIR/launch.sh'"
 
-LOADER_ARGS="--lib $RUNTIME_DIR/libksud.so"
-if [ "$MODE" = "probe" ]; then
-  LOADER_ARGS="--probe $LOADER_ARGS"
-else
-  LOADER_ARGS="--load $LOADER_ARGS --ko $RUNTIME_DIR/kernelsu-a146u.ko --params $PARAMS"
-fi
-
-echo "=== Gate C: DEFEX-Safe /system/bin/app_process Execution (mode=$MODE dexec=$USE_DEXEC) ==="
+echo "=== Gate C: DEFEX-Safe /system/bin/app_process Execution (mode=$MODE dexec=$USE_DEXEC params='$PARAMS') ==="
 set +e
 if [ "$USE_DEXEC" -eq 1 ]; then
-  "$DIRTYINIT" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" $LOADER_ARGS
+  if [ "$MODE" = "probe" ]; then
+    "$DIRTYINIT" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" --probe --lib "$RUNTIME_DIR/libksud.so"
+  else
+    "$DIRTYINIT" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" --load --lib "$RUNTIME_DIR/libksud.so" --ko "$RUNTIME_DIR/kernelsu-a146u.ko" --params "$PARAMS"
+  fi
   LOAD_EXIT=$?
 else
-  su -c "/system/bin/sh '$RUNTIME_DIR/launch.sh' '$RUNTIME_DIR/ksu-a146u-loader.jar' $LOADER_ARGS"
+  if [ "$MODE" = "probe" ]; then
+    su -c "/system/bin/sh '$RUNTIME_DIR/launch.sh' '$RUNTIME_DIR/ksu-a146u-loader.jar' --probe --lib '$RUNTIME_DIR/libksud.so'"
+  else
+    su -c "KSU_LOAD_PARAMS='$PARAMS' /system/bin/sh '$RUNTIME_DIR/launch.sh' '$RUNTIME_DIR/ksu-a146u-loader.jar' --load --lib '$RUNTIME_DIR/libksud.so' --ko '$RUNTIME_DIR/kernelsu-a146u.ko'"
+  fi
   LOAD_EXIT=$?
 fi
 set -e
 echo "APP_PROCESS_EXIT=$LOAD_EXIT"
 
-echo "=== Post-Run Verification ==="
-su -c 'grep -i ksu /proc/modules || echo "no_ksu_in_proc_modules"'
-su -c 'dmesg | grep -iE "ksu|kernelsu|defex|kdp|rkp|module|taint|vermagic" | tail -n 50'
+echo "=== External Post-Run Verification (DISU su continuity check) ==="
+set +e
+su -c 'echo "EXT_SELINUX=$(cat /sys/fs/selinux/enforce 2>/dev/null || echo unreadable)"; echo "EXT_KPTR=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null || echo unreadable)"; grep -i ksu /proc/modules || echo "EXT_PROC_MODULES=no_ksu_in_proc_modules"; id'
+EXT_SU_RC=$?
+set -e
+echo "EXT_SU_RC=$EXT_SU_RC"
 /data/local/tmp/ksud --version 2>&1 || true
-su -c 'id'
 
 if [ "$RUN_PHASE3" -eq 1 ] && [ "$LOAD_EXIT" -eq 0 ] && [ "$MODE" = "load" ]; then
   echo "=== Opt-In Phase 3 Lifecycle Hooks ==="

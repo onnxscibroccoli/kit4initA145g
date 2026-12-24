@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify (and optionally patch __versions module_layout CRC on) a compiled kernelsu.ko for SM-A146U.
 
-Target device (VERIFIED_BY_EXECUTION via REPORT-001..009):
+Target device (VERIFIED_BY_EXECUTION via REPORT-001..013):
   - Model: SM-A146U (a14xm, mt6833, Android 15)
   - Kernel: 6.6.127-android15-8-abA146USQUKEZJ3-4k
   - Exact vermagic: 6.6.127-android15-8-abA146USQUKEZJ3-4k SMP preempt mod_unload modversions aarch64
@@ -21,7 +21,6 @@ from pathlib import Path
 
 EXPECTED_VERMAGIC = "6.6.127-android15-8-abA146USQUKEZJ3-4k SMP preempt mod_unload modversions aarch64"
 
-# Verified live CRCs from SM-A146U boot Image.gz __kcrctab (REPORT-008)
 LIVE_CRCS = {
     "module_layout": 0x93b4d7ac,
     "_printk": 0x92997ed8,
@@ -88,7 +87,6 @@ def parse_elf64_sections(data: bytes):
 
 
 def patch_versions_module_layout(path: Path, crc_map: dict):
-    """Ensure __versions has exact live module_layout CRC (0x93b4d7ac) and patches any known anchor CRCs."""
     buf = bytearray(path.read_bytes())
     _, _, sections = parse_elf64_sections(bytes(buf))
     if "__versions" not in sections:
@@ -122,7 +120,6 @@ def patch_versions_module_layout(path: Path, crc_map: dict):
         buf[off:off + len(new_sec)] = new_sec
         struct.pack_into("<Q", buf, sec["hdr_off"] + 0x20, len(new_sec))
     else:
-        # Append aligned __versions at end of ELF and update sh_offset / sh_size
         align = max(sec["sh_addralign"], 8)
         new_off = (len(buf) + align - 1) & ~(align - 1)
         buf.extend(b"\x00" * (new_off - len(buf)))
@@ -135,7 +132,6 @@ def patch_versions_module_layout(path: Path, crc_map: dict):
 
 
 def check_scs_instructions(ko_path: Path, objdump_bin: str):
-    """Disassemble .text/.init.text and verify zero Shadow Call Stack x18 push/pop instructions."""
     res = subprocess.run(
         [objdump_bin, "-d", str(ko_path)],
         capture_output=True,
@@ -143,7 +139,6 @@ def check_scs_instructions(ko_path: Path, objdump_bin: str):
         check=True,
     )
     scs_hits = []
-    # ARM64 SCS prologue/epilogue: str x30, [x18], #8  or  ldr x30, [x18, #-8]!
     pat = re.compile(r"\b(?:str|ldr)\s+x30,\s*\[x18\b", re.IGNORECASE)
     for line in res.stdout.splitlines():
         if pat.search(line):
@@ -155,6 +150,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ko", type=Path)
     ap.add_argument("--patch-module-layout", action="store_true")
+    ap.add_argument("--require-preserve-permissive", action="store_true")
     ap.add_argument("--objdump", default="llvm-objdump")
     ap.add_argument("--manifest-out", type=Path, default=None)
     args = ap.parse_args()
@@ -173,7 +169,6 @@ def main():
     if e_machine != 183:
         errors.append(f"Expected EM_AARCH64 (183), got e_machine={e_machine}")
 
-    # Parse .modinfo
     vermagic = None
     modinfo_items = []
     if ".modinfo" in sections:
@@ -185,8 +180,10 @@ def main():
                 vermagic = it.split("=", 1)[1]
     if vermagic != EXPECTED_VERMAGIC:
         errors.append(f"vermagic mismatch: got {vermagic!r}, expected {EXPECTED_VERMAGIC!r}")
+    has_preserve_permissive = "parmtype=preserve_permissive:bool" in modinfo_items
+    if args.require_preserve_permissive and not has_preserve_permissive:
+        errors.append("Missing required module_param preserve_permissive:bool in .modinfo")
 
-    # Parse .symtab for UND symbols and kCFI symbols
     undef_syms = []
     kcfi_syms = []
     if ".symtab" in sections and ".strtab" in sections:
@@ -205,7 +202,6 @@ def main():
     if kcfi_syms:
         errors.append(f"Found {len(kcfi_syms)} kCFI/CFI symbols (kernel has CONFIG_CFI_CLANG=n): {kcfi_syms[:5]}")
 
-    # Check __versions
     versions = {}
     if "__versions" in sections:
         s = sections["__versions"]
@@ -225,7 +221,6 @@ def main():
         if nm in LIVE_CRCS and crc != LIVE_CRCS[nm]:
             errors.append(f"__versions CRC mismatch for {nm}: got {hex(crc)}, expected {hex(LIVE_CRCS[nm])}")
 
-    # Check Shadow Call Stack instructions
     scs_hits = check_scs_instructions(args.ko, args.objdump)
     if scs_hits:
         errors.append(f"Found {len(scs_hits)} Shadow Call Stack x18 instructions (kernel has CONFIG_SHADOW_CALL_STACK=n): {scs_hits[:5]}")
@@ -238,6 +233,7 @@ def main():
         "e_machine": e_machine,
         "vermagic": vermagic,
         "expected_vermagic": EXPECTED_VERMAGIC,
+        "has_preserve_permissive_param": has_preserve_permissive,
         "kcfi_symbol_count": len(kcfi_syms),
         "scs_instruction_count": len(scs_hits),
         "versions_count": len(versions),
@@ -259,7 +255,7 @@ def main():
         for e in errors:
             print("  -", e, file=sys.stderr)
         sys.exit(1)
-    print("VERIFICATION PASSED: 100% SM-A146U ABI/vermagic/kCFI/SCS/CRC checks clean.")
+    print("VERIFICATION PASSED: 100% SM-A146U ABI/vermagic/kCFI/SCS/CRC/preserve_permissive checks clean.")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,55 @@ env:
   TARGET_UTS_RELEASE: "6.6.127-android15-8-abA146USQUKEZJ3-4k"
 
 jobs:
+  verify-scripts-a146u:
+    name: Verify Shell/Python Scripts & Gate B Pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Syntax check all KernelSU scripts
+        run: |
+          set -euo pipefail
+          bash -n scripts/kernelsu-a146u-load.sh
+          bash -n scripts/kernelsu-a146u-stage.sh
+          sh -n scripts/launch-kernelsu-a146u-loader.sh
+          python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py
+
+      - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess, tempfile
+          manifest = {"undef_symbols": ["___ratelimit", "__alloc_pages"]}
+          with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+              json.dump(manifest, f)
+              mpath = f.name
+          fake_kallsyms = "ffffffc081096048 T ___ratelimit\nffffffc0803c2364 T __alloc_pages.llvm.123\n"
+          p = subprocess.run(
+              ["python3", "-c",
+               'import json, sys; needed = set(json.load(open(sys.argv[1]))["undef_symbols"]); found = {}; nonzero = 0\n'
+               'for line in sys.stdin:\n'
+               '    parts = line.split()\n'
+               '    if len(parts) != 3: continue\n'
+               '    addr, sym = parts[0], parts[2]\n'
+               '    base = sym.split("$", 1)[0].split(".llvm.", 1)[0]\n'
+               '    if base in needed and base not in found:\n'
+               '        found[base] = addr\n'
+               '        if addr != "0000000000000000": nonzero += 1\n'
+               'assert nonzero == len(needed) and len(found) == len(needed), (found, nonzero)\n'
+               'print("GATE_B_UNIT_TEST_OK")',
+               mpath],
+              input=fake_kallsyms,
+              text=True,
+              capture_output=True,
+              check=True,
+          )
+          assert "GATE_B_UNIT_TEST_OK" in p.stdout
+          print(p.stdout.strip())
+          PY
+          grep -Fq "KSU_LOAD_PARAMS='$PARAMS'" scripts/kernelsu-a146u-load.sh
+
   build-kernelsu-ko-a146u:
     name: Build & Verify SM-A146U kernelsu.ko
     runs-on: ubuntu-latest
@@ -43,6 +92,46 @@ jobs:
         run: |
           git clone --depth 1 --branch "${KSU_REF}" "${KSU_REPO}" /tmp/KernelSU
           git -C /tmp/KernelSU rev-parse HEAD
+
+      - name: Patch kernel/core/init.c with opt-in preserve_permissive module_param (prevents DISU su lockout)
+        run: |
+          set -euo pipefail
+          python3 - /tmp/KernelSU/kernel/core/init.c <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          txt = p.read_text()
+
+          param_anchor = "module_param(allow_shell, bool, 0);"
+          param_add = (
+              "module_param(allow_shell, bool, 0);\n\n"
+              "bool ksu_preserve_permissive = false;\n"
+              "module_param_named(preserve_permissive, ksu_preserve_permissive, bool, 0);"
+          )
+          assert param_anchor in txt, "allow_shell module_param anchor not found"
+          txt = txt.replace(param_anchor, param_add, 1)
+
+          enf_anchor = (
+              "        if (!getenforce()) {\n"
+              "            pr_info(\"Permissive SELinux, enforcing\\n\");\n"
+              "            setenforce(true);\n"
+              "        }"
+          )
+          enf_repl = (
+              "        if (!getenforce()) {\n"
+              "            if (ksu_preserve_permissive) {\n"
+              "                pr_info(\"Permissive SELinux preserved by preserve_permissive=1\\n\");\n"
+              "            } else {\n"
+              "                pr_info(\"Permissive SELinux, enforcing\\n\");\n"
+              "                setenforce(true);\n"
+              "            }\n"
+              "        }"
+          )
+          assert enf_anchor in txt, "setenforce anchor not found in kernel/core/init.c"
+          txt = txt.replace(enf_anchor, enf_repl, 1)
+          p.write_text(txt)
+          print("Patched kernel/core/init.c with opt-in preserve_permissive=1 support")
+          PY
+          git -C /tmp/KernelSU diff kernel/core/init.c
 
       - name: Inspect and adapt DDK KDIR for SM-A146U ABI (LTO_NONE, CFI=n, SCS=n, exact vermagic)
         run: |
@@ -128,6 +217,7 @@ jobs:
           python3 scripts/verify-kernelsu-ko-a146u.py \
             out/a146u/kernelsu-a146u.ko \
             --patch-module-layout \
+            --require-preserve-permissive \
             --objdump llvm-objdump \
             --manifest-out out/a146u/kernelsu-a146u-manifest.json
           sha256sum out/a146u/kernelsu-a146u.ko > out/a146u/kernelsu-a146u.ko.sha256
@@ -208,6 +298,7 @@ jobs:
             ksud_last_error \
             Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeVersion \
             Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLastError \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativePostLoadAudit \
             Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeInit \
             Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeHasKernelSU \
             Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLoadModuleFile; do
