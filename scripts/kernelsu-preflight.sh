@@ -106,10 +106,15 @@ verify_sui_zygisk() {
     else
       echo neozygisk_status=missing
     fi
-    if [ -x /data/adb/ksu/bin/ksud ]; then
-      /data/adb/ksu/bin/ksud feature list 2>&1 | sed 's/^/ksu_feature=/'
-      /data/adb/ksu/bin/ksud feature get kernel_umount 2>&1 | sed 's/^/kernel_umount_value=/'
-      /data/adb/ksu/bin/ksud feature check kernel_umount 2>&1 | sed 's/^/kernel_umount_ownership=/'
+    KSUD=/data/adb/ksu/bin/ksud
+    [ -x "$KSUD" ] || KSUD=/data/adb/ksud
+    if [ -x "$KSUD" ]; then
+      "$KSUD" feature list 2>&1 | sed 's/^/ksu_feature=/'
+      "$KSUD" feature get kernel_umount 2>&1 | sed 's/^/kernel_umount_value=/'
+      "$KSUD" feature check kernel_umount 2>&1 | sed 's/^/kernel_umount_ownership=/'
+    else
+      echo kernel_umount_value=unknown
+      echo kernel_umount_ownership=unknown
     fi
     if [ -r /data/adb/sui/system_server_zygisk ]; then
       printf "marker_boot=%s\n" "$(sed -n "1p" /data/adb/sui/system_server_zygisk)"
@@ -194,7 +199,7 @@ run_post_fs_data() {
     return 0
   fi
 
-  if timeout "$POST_FS_DATA_TIMEOUT" "$KSU_SU_BIN" -M -c '/data/adb/ksud post-fs-data' >"$POST_FS_DATA_LOG" 2>&1; then
+  if timeout "$POST_FS_DATA_TIMEOUT" "$KSU_SU_BIN" -M -c 'if [ -x /data/adb/ksu/bin/ksud ]; then /data/adb/ksu/bin/ksud post-fs-data; else /data/adb/ksud post-fs-data; fi' >"$POST_FS_DATA_LOG" 2>&1; then
     cat "$POST_FS_DATA_LOG"
     printf 'boot_id=%s\ncommand=ksud post-fs-data\n' "$BOOT_ID" >"$POST_FS_DATA_MARKER.tmp.$"
     chmod 0600 "$POST_FS_DATA_MARKER.tmp.$"
