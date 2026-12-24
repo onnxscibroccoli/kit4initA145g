@@ -552,3 +552,14 @@ Latest CI run [#51686349055](https://github.com/onnxscibroccoli/kit4initA145g/ac
 The installed NeoZygisk v2.4 build 289 lacks the `late-load.sh` entrypoint and `stage late-load` tracer command. Upstream commit `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688` contains the late-load implementation and KernelSU `kernel_umount` ownership metadata. A pinned GitHub Actions build now produces a checksum-verified install candidate without modifying the live device. See [candidate build and acceptance gates](docs/NEOZYGISK-LATE-LOAD-CANDIDATE.md) and [the workflow](.github/workflows/neozygisk-late-load-build.yml).
 
 Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemServer PID 1532, SELinux Enforcing. Sui 13.5.4.3 build 619 and NeoZygisk v2.4 build 289 are installed; Sui supervisor still waits for current-SystemServer injection. The correct Sui rish wrapper is `/data/adb/modules/zygisk-sui/rish` (not the previously probed `bin/rish` path). Binder/rish acceptance remains NOT_PROVEN. No module replacement, framework restart, or reboot has been performed.
+
+
+## NeoZygisk candidate build and staging — 2026-12-24 18:58 EST
+
+- GitHub Actions run [#51689143851](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51689143851) completed successfully: pinned upstream NeoZygisk commit `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688`, release/debug build, arm64 package-layout checks, late-load script check, and artifact upload all passed.
+- Artifact ID: `17808914838`; outer artifact SHA-256: `18b79d7b74a197959cb079a2c61b42f43e97b6034f3df4eaf3d7259edeb945e0`.
+- Inner install ZIP: `NeoZygisk-v2.4-301-cc0bbba-release.zip`; SHA-256: `35897810c6f221ca6a687dcc9aeea82c5e7a2782aae3b2a67d45e494a8de5011`.
+- The package was downloaded to the device and both the outer artifact and inner ZIP were checksum-verified. KernelSU accepted the install command and placed the candidate in `/data/adb/modules_update/zygisksu`; registry reports `update=true`. The current active payload still reports tracer `v2.4-289-08080ef-release`, and its active directory lacks `late-load.sh`. The installer printed “Applying without a reboot”, but KernelSU did not complete hot activation; do not claim the candidate is active.
+- Existing v2.4-289 active module backup SHA-256: `9ea73fd2fb9f3b4352b93658f062b4fda9932fc0c847dff2b6c91bedc2c1c3c3`.
+- Candidate, Actions artifact, backup, checksum manifest, provenance and device-state record are preserved on external SD at `/storage/3639-6563/Broccoli/Kit4initA145g/NeoZygisk-candidates/2026-12-24`.
+- Current boot ID remains `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID remains `1532`; SELinux remains Enforcing. No reboot or framework restart was performed. Sui Binder/rish remains NOT_PROVEN; the supervisor still waits for current-SystemServer injection.
