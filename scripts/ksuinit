@@ -177,6 +177,7 @@ cat "$INIT_LOG"
 [ "$INIT_RC" -eq 0 ] || die "canonical ~/init failed (rc=$INIT_RC); inspect $INIT_LOG"
 
 if verify_ksu_root; then
+  write_ksu_env "kernelsu" "$DIRTYINIT" "$DEXEC_BIN" "$KSU_SU_BIN"
   if verify_sui_rish; then
     log COMPLETE "canonical init completed; KSU root and Sui rish shell verified"
     exit 0
