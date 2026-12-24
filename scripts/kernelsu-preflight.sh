@@ -139,6 +139,11 @@ if ! verify_ksu_root; then
   printf '%s\n' "$LOAD_OUTPUT"
   printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_A146U:ALREADY_LOADED|KSU_A146U:VERIFIED' ||
     die "loader returned success without explicit active-KernelSU evidence"
+  if printf '%s\n' "$LOAD_OUTPUT" | grep -Fq 'KSU_A146U:ALREADY_LOADED'; then
+    log LKM_ALREADY_ACTIVE "native loader confirmed the current-boot LKM is already loaded"
+  else
+    log LKM_LOAD_VERIFIED "native loader confirmed HAS_KSU_AFTER=1"
+  fi
 
   if ! verify_ksu_root; then
     mkdir -p "$(dirname "$LKM_MARKER")"
