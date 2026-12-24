@@ -101,83 +101,6 @@ fi
 LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
 [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
 
-# Start the complete existing resolver stack; its own startup script verifies
-# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
-DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
-  printf '%s\n' "$DNS_OUTPUT" >&2
-  fail "Broccoli DNS startup failed"
-}
-printf '%s\n' "$DNS_OUTPUT"
-printf '%s\n' "$DNS_OUTPUT" | grep -Fq 'BROCCOLI_DNS_START_VERIFIED' || fail "DNS startup verification marker missing"
-
-# Verify the expected local sockets at kernel procfs level.
-grep -Fq '0100007F:14E9' /proc/net/udp || fail "dnsmasq IPv4 UDP 127.0.0.1:5353 missing"
-grep -Fq '0100007F:14EA' /proc/net/udp || fail "dnsproxy UDP 127.0.0.1:5354 missing"
-grep -iFq '00000000000000000000000001000000:14E9' /proc/net/udp6 || fail "dnsmasq IPv6 UDP [::1]:5353 missing"
-grep -Fq '0100007F:14E9' /proc/net/tcp || fail "dnsmasq IPv4 TCP 127.0.0.1:5353 missing"
-grep -iFq '00000000000000000000000001000000:14E9' /proc/net/tcp6 || fail "dnsmasq IPv6 TCP [::1]:5353 missing"
-grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 missing"
-status_class initialized "whole DNS stack and IPv4 interception verified"
-
-# DNS functional test: hosts block must return 0.0.0.0; ordinary name must
-# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
-python - <<'PY'
-import socket, struct, random
-
-def query(name, family=socket.AF_INET):
-    labels = name.rstrip(".").split(".")
-    qname = b"".join(bytes([len(x)]) + x.encode("ascii") for x in labels) + b"\0"
-    ident = random.randrange(1, 65535)
-    packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
-    s = socket.socket(family, socket.SOCK_DGRAM)
-    s.settimeout(4)
-    addr = ("127.0.0.1", 5353) if family == socket.AF_INET else ("::1", 5353)
-    s.sendto(packet, addr)
-    data, _ = s.recvfrom(4096)
-    s.close()
-    if len(data) < 12 or struct.unpack("!H", data[:2])[0] != ident:
-        raise RuntimeError("invalid DNS response")
-    flags, answers = struct.unpack("!HH", data[2:6])
-    if flags & 15:
-        raise RuntimeError(f"{name}: DNS RCODE={flags & 15}")
-    off = 12
-    while data[off] != 0:
-        off += data[off] + 1
-    off += 5
-    found = []
-    for _ in range(answers):
-        if data[off] & 0xC0 == 0xC0:
-            off += 2
-        else:
-            while data[off] != 0:
-                off += data[off] + 1
-            off += 1
-        typ, cls, ttl, rdlen = struct.unpack("!HHIH", data[off:off+10])
-        off += 10
-        rdata = data[off:off+rdlen]
-        off += rdlen
-        if typ == 1 and rdlen == 4:
-            found.append(socket.inet_ntoa(rdata))
-    return found
-
-blocked = query("adservice.google.com")
-if "0.0.0.0" not in blocked:
-    raise SystemExit(f"hosts block test failed: {blocked}")
-normal = query("example.com")
-if not normal:
-    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
-blocked6 = query("adservice.google.com", socket.AF_INET6)
-if "0.0.0.0" not in blocked6:
-    raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
-print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
-PY
-status_class already-healthy "DNS functional queries passed"
-
-# Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
-# For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
-# JNI library and control client through the already-initialized DirtyInit relay,
-# then delegate duplicate-process/socket protection and app_process startup to the
-# tested broker-start helper. Existing su shim files are not overwritten here.
 reconcile_disu_broker() {
   local base="/data/local/tmp/disu"
   local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
@@ -278,6 +201,87 @@ if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] &&
 else
   status_class skipped "DISU Manager UID registration deferred because broker health is not established"
 fi
+
+# DISU must be reconciled before DNS: the Kali DNS listener uses the
+# DISU shell broker. Start the broker and register the Manager UID before
+# starting the resolver stack.
+# Start the complete existing resolver stack; its own startup script verifies
+# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
+DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
+  printf '%s\n' "$DNS_OUTPUT" >&2
+  fail "Broccoli DNS startup failed"
+}
+printf '%s\n' "$DNS_OUTPUT"
+printf '%s\n' "$DNS_OUTPUT" | grep -Fq 'BROCCOLI_DNS_START_VERIFIED' || fail "DNS startup verification marker missing"
+
+# Verify the expected local sockets at kernel procfs level.
+grep -Fq '0100007F:14E9' /proc/net/udp || fail "dnsmasq IPv4 UDP 127.0.0.1:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/udp || fail "dnsproxy UDP 127.0.0.1:5354 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/udp6 || fail "dnsmasq IPv6 UDP [::1]:5353 missing"
+grep -Fq '0100007F:14E9' /proc/net/tcp || fail "dnsmasq IPv4 TCP 127.0.0.1:5353 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/tcp6 || fail "dnsmasq IPv6 TCP [::1]:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 missing"
+status_class initialized "whole DNS stack and IPv4 interception verified"
+
+# DNS functional test: hosts block must return 0.0.0.0; ordinary name must
+# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
+python - <<'PY'
+import socket, struct, random
+
+def query(name, family=socket.AF_INET):
+    labels = name.rstrip(".").split(".")
+    qname = b"".join(bytes([len(x)]) + x.encode("ascii") for x in labels) + b"\0"
+    ident = random.randrange(1, 65535)
+    packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    s.settimeout(4)
+    addr = ("127.0.0.1", 5353) if family == socket.AF_INET else ("::1", 5353)
+    s.sendto(packet, addr)
+    data, _ = s.recvfrom(4096)
+    s.close()
+    if len(data) < 12 or struct.unpack("!H", data[:2])[0] != ident:
+        raise RuntimeError("invalid DNS response")
+    flags, answers = struct.unpack("!HH", data[2:6])
+    if flags & 15:
+        raise RuntimeError(f"{name}: DNS RCODE={flags & 15}")
+    off = 12
+    while data[off] != 0:
+        off += data[off] + 1
+    off += 5
+    found = []
+    for _ in range(answers):
+        if data[off] & 0xC0 == 0xC0:
+            off += 2
+        else:
+            while data[off] != 0:
+                off += data[off] + 1
+            off += 1
+        typ, cls, ttl, rdlen = struct.unpack("!HHIH", data[off:off+10])
+        off += 10
+        rdata = data[off:off+rdlen]
+        off += rdlen
+        if typ == 1 and rdlen == 4:
+            found.append(socket.inet_ntoa(rdata))
+    return found
+
+blocked = query("adservice.google.com")
+if "0.0.0.0" not in blocked:
+    raise SystemExit(f"hosts block test failed: {blocked}")
+normal = query("example.com")
+if not normal:
+    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
+blocked6 = query("adservice.google.com", socket.AF_INET6)
+if "0.0.0.0" not in blocked6:
+    raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
+print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
+PY
+status_class already-healthy "DNS functional queries passed"
+
+# Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
+# For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
+# JNI library and control client through the already-initialized DirtyInit relay,
+# then delegate duplicate-process/socket protection and app_process startup to the
+# tested broker-start helper. Existing su shim files are not overwritten here.
 
 # Never copy or fsck a scratch image while /dev/.overlay is mounted or its
 # backing loop device is attached. Normal boot keeps it live; retain the previous
