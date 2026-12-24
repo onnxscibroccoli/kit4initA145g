@@ -118,3 +118,8 @@ CI portability follow-up:
 - `scripts/ksuinit` now handles an unset `PREFIX` safely, so the same candidate-discovery code works in Termux and GitHub's Ubuntu runner.
 - On-device tests with `env -u PREFIX` passed for both `tests/ksuinit.test.sh` and `tests/kernelsu-preflight.test.sh`.
 - GitHub Actions Run #73 (`51660509063`) completed successfully with all four jobs green, including shell/Python syntax, Gate B pipeline, LKM build, DEX loader build, and libksud build.
+Final exit semantics:
+- KSU root + live LKM + completed late-load is a successful `ksuinit` result (exit 0), even if Sui's rish/SystemServer API remains pending. `KSUINIT:SUI_PENDING` is a separate non-fatal status.
+- Exit 2 is reserved for the incomplete state where the LKM is active but no usable KSU `su -M` root shell is exposed. This keeps shell callers from treating a healthy KSU bootstrap as a failure merely because Sui has not been granted.
+- Final live invocation: `KSUINIT_EXIT=0`, `KSUINIT:KSU_ROOT_VERIFIED`, `KSUINIT:LATE_LOAD_ALREADY_RUN`, and `KSUINIT:SUI_PENDING`; current-boot marker hash unchanged.
+- Final GitHub Actions Run #76 (`51660891832`) completed successfully.
