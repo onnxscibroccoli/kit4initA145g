@@ -35,11 +35,11 @@ if ! out="$("$CTL" status 2>&1)"; then
   exit 69
 fi
 echo "broker_status=$out"
-if ! printf '%s\\n' "$out" | grep -Fq "admin_uid=$EXPECTED_ADMIN_UID"; then
+if ! printf '%s\n' "$out" | grep -Fq "admin_uid=$EXPECTED_ADMIN_UID"; then
   echo "broker_status=wrong_admin_uid expected=$EXPECTED_ADMIN_UID" >&2
   exit 77
 fi
-if ! printf '%s\\n' "$out" | grep -Fq "allow_all_cli=false"; then
+if ! printf '%s\n' "$out" | grep -Fq "allow_all_cli=false"; then
   echo "broker_status=unsafe_allow_all_cli_policy" >&2
   exit 77
 fi
