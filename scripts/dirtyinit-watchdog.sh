@@ -9,6 +9,7 @@ INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
 STATE_DIR="${DIRTYINIT_WATCH_STATE_DIR:-$HOME/.cache/dirtyinit-watch}"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
 LOCK_DIR="$STATE_DIR/daemon.lock"
+LOCK_OWNER="$LOCK_DIR/owner"
 ATTEMPT_MARKER="$STATE_DIR/attempted.$BOOT_ID"
 LOG_FILE="${DIRTYINIT_WATCH_LOG:-$HOME/dirtyinit-watch.$BOOT_ID.log}"
 log() { printf '%s:%s %s\n' "$TAG" "$(date -Iseconds 2>/dev/null || date)" "$*" | tee -a "$LOG_FILE"; }
@@ -67,12 +68,54 @@ BOOT
   --daemon) ;;
   *) usage >&2; exit 64 ;;
 esac
+acquire_lock() {
+  local owner_boot="" owner_pid="" attempt stale
+  mkdir -p "$STATE_DIR"
+  for attempt in 1 2 3; do
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      {
+        printf 'boot_id=%s\n' "$BOOT_ID"
+        printf 'pid=%s\n' "$"
+      } > "$LOCK_OWNER"
+      chmod 0600 "$LOCK_OWNER"
+      return 0
+    fi
+    if [ -r "$LOCK_OWNER" ]; then
+      owner_boot="$(sed -n 's/^boot_id=//p' "$LOCK_OWNER" | head -n 1)"
+      owner_pid="$(sed -n 's/^pid=//p' "$LOCK_OWNER" | head -n 1)"
+    else
+      sleep 1
+      continue
+    fi
+    case "$owner_pid" in ''|*[!0-9]*) owner_pid="" ;; esac
+    stale=0
+    [ "$owner_boot" = "$BOOT_ID" ] || stale=1
+    if [ -z "$owner_pid" ] || ! kill -0 "$owner_pid" 2>/dev/null; then stale=1; fi
+    if [ "$stale" -eq 1 ]; then
+      local stale_dir="$STATE_DIR/daemon.stale.$BOOT_ID.$"
+      if mv "$LOCK_DIR" "$stale_dir" 2>/dev/null; then
+        rm -rf "$stale_dir"
+        continue
+      fi
+    fi
+    return 1
+  done
+  return 1
+}
 case "$INTERVAL" in ''|*[!0-9]*) log "INVALID_INTERVAL=$INTERVAL"; exit 64 ;; esac
 [ "$INTERVAL" -ge 5 ] && [ "$INTERVAL" -le 300 ] || { log "INTERVAL_OUT_OF_RANGE=$INTERVAL (5..300)"; exit 64; }
 mkdir -p "$STATE_DIR"
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then log "ALREADY_RUNNING lock=$LOCK_DIR"; exit 0; fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
-log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID"
+if ! acquire_lock; then log "ALREADY_RUNNING_OR_LOCK_BUSY lock=$LOCK_DIR boot_id=$BOOT_ID"; exit 0; fi
+cleanup_lock() {
+  local owner_boot="" owner_pid=""
+  if [ -r "$LOCK_OWNER" ]; then
+    owner_boot="$(sed -n 's/^boot_id=//p' "$LOCK_OWNER" | head -n 1)"
+    owner_pid="$(sed -n 's/^pid=//p' "$LOCK_OWNER" | head -n 1)"
+  fi
+  if [ "$owner_boot" = "$BOOT_ID" ] && [ "$owner_pid" = "$" ]; then rm -rf "$LOCK_DIR"; fi
+}
+trap cleanup_lock EXIT HUP INT TERM
+log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID pid=$"
 while [ ! -e "$ATTEMPT_MARKER" ]; do
   rc=0
   run_once || rc=$?
