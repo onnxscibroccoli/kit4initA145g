@@ -114,7 +114,7 @@ bash "$ROOT/scripts/ksuinit" > "$TMP/no-ksu.out" 2>&1
 rc=$?
 set -e
 [ "$rc" -eq 1 ]
-grep -Fq 'without a verified KernelSU su -M root handoff' "$TMP/no-ksu.out"
+grep -Fq 'without a verified KSU LKM or KSU su shell' "$TMP/no-ksu.out"
 
 # Unresponsive rish is bounded; KSU remains verified and Sui is reported pending.
 export KSU_TEST_SU_FAIL=0
