@@ -113,7 +113,7 @@ grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/fallback.out"
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/fallback.out"
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
 grep -Fq "export KSU_DIRTYINIT=$TMP/dirtyinit" "$HOME/.ksu-env.sh"
-grep -Fq "export BROCCOLI_DEXEC_BIN=$TMP/dirtyinit-stable-v2" "$HOME/.ksu-env.sh"
+grep -Fq "export BROCCOLI_DEXEC_BIN=$TMP/home/dirtyinit-stable-v2" "$HOME/.ksu-env.sh"
 
 # A successful init without a verified KSU root shell must fail closed.
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
