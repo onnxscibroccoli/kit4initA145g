@@ -142,3 +142,25 @@ Next non-mutating configuration check:
 - Sui's installer recorded Settings as UID 1000 and SystemUI as UID 10061. SystemServer also runs as UID 1000 on this device. Inspect the KernelSU global default and the per-UID Umount Modules profiles for UID 1000 and UID 10061 before changing anything.
 - Do not globally disable Umount Modules merely to make Sui inject; that would broaden module visibility to unrelated apps. Prefer the narrowest supported per-UID exceptions if the effective profile confirms these targets are excluded.
 - References: KernelSU App Profile guide (https://kernelsu.org/guide/app-profile.html); NeoZygisk DenyList guidance (https://github.com/JingMatrix/NeoZygisk#configuration); Sui install requirements (https://github.com/XiaoTong6666/zygisk-sui#install).
+
+
+## KernelSU mount-policy finding — 2026-12-24
+
+SOURCE_DOCUMENTED (matching the device's KernelSU Manager source branch `samsung-v2.2`):
+- `kernel/policy/allowlist.c` initializes the non-root default profile with `umount_modules = true`.
+- `Natives.kt` models the special default non-root profile as key `$`, UID 9999; the global setting is separate from `kernel_umount`.
+- The supercall dispatch marks `GET_APP_PROFILE` and `SET_APP_PROFILE` as `only_manager`; `UID_SHOULD_UMOUNT` is available to manager-or-root callers.
+- Device `ksud debug info` reports version 32687 / UAPI 5 and `kernel_umount` enabled. The persisted `/data/adb/ksu/.allowlist` is 2360 bytes; a string scan shows only `com.termux`, `moe.shizuku.privileged.api`, and `com.hamondev.shevery` profile keys. No SystemServer/SystemUI profile key was observed.
+
+HIGH-CONFIDENCE CANDIDATE, NOT YET VERIFIED BY EFFECTIVE-UID QUERY:
+- SystemServer and Settings use UID 1000; SystemUI uses UID 10061.
+- With the source default enabled and no explicit target profile observed, these processes likely inherit the non-root module-unmount policy. This can prevent Zygisk modules from seeing their module payloads and is consistent with Sui's missing current-SystemServer injection.
+- A read-only UAPI probe was attempted from the Termux root shell, but the KSU driver FD install returned EINVAL; no profile or policy was changed. Effective `uid_should_umount(1000)` and `uid_should_umount(10061)` remain NOT_PROVEN.
+
+Least-privilege correction to apply through the authorized KernelSU Manager:
+- Set the non-root App Profile for UID 1000 (Android System / Settings / SystemServer shared UID) to **Umount modules = OFF**.
+- Set the non-root App Profile for UID 10061 (SystemUI) to **Umount modules = OFF**.
+- Keep the global "Umount modules by default" setting ON; do not broaden module visibility to unrelated applications.
+- KernelSU's SET_APP_PROFILE is manager-only, so do not attempt to edit `.allowlist` or bypass manager identity from a root shell.
+
+After those profiles are confirmed, current SystemServer still needs a new Zygisk fork to receive Sui. Any framework/soft reboot remains gated on separate explicit user approval and confirmation that lock-screen PIN entry is visible and usable.
