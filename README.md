@@ -8,13 +8,15 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 - **SamsungRootKit**: https://github.com/shangu2003/SamsungRootKit (forked to https://github.com/onnxscibroccoli/SamsungRootKit)
 - XDA Thread: https://xdaforums.com/t/root-dirtyinit-universal-no-config-u-r-init-s0-root-for-all-samsung-devices.4802242/
 
-## KernelSU LKM Live Milestone — SM-A146U (2026-12-23)
+## Historical KernelSU LKM Live Milestone — SM-A146U (2026-12-23; prior boot)
 
 Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n`, `CONFIG_SHADOW_CALL_STACK=n`, exact `vermagic`, live `module_layout=0x93b4d7ac`, 235/235 live `/proc/kallsyms` symbols resolved) loaded live in RAM on **SM-A146U** via the DEFEX SafePlace-compliant `/system/bin/app_process` + `libksud.so` JNI loader (`REPORT-013`, `VERIFIED_BY_EXECUTION`, zero block/boot writes, zero panic).
 
 ![SM-A146U KernelSU Manager Working in Jailbreak Mode (LKM, 2026-12-23)](docs/assets/sm-a146u-kernelsu-lkm-working-2026-12-23.png)
 
-### Verified On-Device State (Screenshot + `REPORT-013`)
+### Historical Verified State (Screenshot + `REPORT-013`; not current-boot evidence)
+
+> **Current-boot qualification (2026-12-24):** The historical REPORT-013 load remains valid for the earlier boot, but a new non-mutating native probe on the current boot returned `HAS_KSU_BEFORE=0`. The KSU fallback must be reinitialized through the tracked DirtyInit DEXEC `ksuinit` path before claiming a live LKM on this boot. NeoZygisk's `Root: KernelSU` label is not a substitute for the native post-load audit.
 
 - **KernelSU Manager Status:** `Working [Jailbreak mode]`
 - **KernelSU Version / Mode:** `32687-5 Custom` (`LKM`)
@@ -38,7 +40,7 @@ See **[agent.md](agent.md)** for the approved hosts-file source set and updater 
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
-- DISU production broker runs the verified Java/Dalvik app_process + JNI transport (current PID 24447); Manager package UID 10416 is registered, allow_all_cli=false, and two grants remain. Post-reboot ~/init restoration and a second idempotency run passed; overlays, approved hosts and Broccoli DNS are active. Kali PRoot guest + DISU host-root bridge passed device checks; direct chroot remains blocked by Samsung DEFEX SafePlace. Manager overlay AppOp is allowed, but the foreground monitor has not been started and visible prompt decisions remain NOT_PROVEN. See [DISU engineering status](disu/README.md).
+- Historical DISU runtime milestone (2026-12-18): verified Java/Dalvik app_process + JNI transport, Manager UID registration, and host-root bridge. Current-boot broker health must be rechecked after initialization. See [DISU engineering status](disu/README.md).
 - Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
