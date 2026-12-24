@@ -40,3 +40,14 @@ Boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID `1532`; SELinux
 ## CI validation refinement — 2026-12-24
 
 The first pinned build completed successfully and produced `NeoZygisk-v2.4-301-cc0bbba-release.zip`; its post-build validation failed only because the ZIP stores module files at archive root, not under a directory wildcard. The upstream installer extracts `lib/arm64-v8a/libzygisk_ptrace.so` and renames it to `bin/zygisk-ptrace64` on-device. The corrected validator now checks the archive-root `late-load.sh`, arm64 daemon and ptrace library, and the installer's rename mapping. It does not mistake the pre-install archive layout for the installed module layout.
+
+
+## NeoZygisk candidate build and staging — 2026-12-24 18:58 EST
+
+- GitHub Actions run [#51689143851](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51689143851) completed successfully: pinned upstream NeoZygisk commit `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688`, release/debug build, arm64 package-layout checks, late-load script check, and artifact upload all passed.
+- Artifact ID: `17808914838`; outer artifact SHA-256: `18b79d7b74a197959cb079a2c61b42f43e97b6034f3df4eaf3d7259edeb945e0`.
+- Inner install ZIP: `NeoZygisk-v2.4-301-cc0bbba-release.zip`; SHA-256: `35897810c6f221ca6a687dcc9aeea82c5e7a2782aae3b2a67d45e494a8de5011`.
+- The package was downloaded to the device and both the outer artifact and inner ZIP were checksum-verified. KernelSU accepted the install command and placed the candidate in `/data/adb/modules_update/zygisksu`; registry reports `update=true`. The current active payload still reports tracer `v2.4-289-08080ef-release`, and its active directory lacks `late-load.sh`. The installer printed “Applying without a reboot”, but KernelSU did not complete hot activation; do not claim the candidate is active.
+- Existing v2.4-289 active module backup SHA-256: `9ea73fd2fb9f3b4352b93658f062b4fda9932fc0c847dff2b6c91bedc2c1c3c3`.
+- Candidate, Actions artifact, backup, checksum manifest, provenance and device-state record are preserved on external SD at `/storage/3639-6563/Broccoli/Kit4initA145g/NeoZygisk-candidates/2026-12-24`.
+- Current boot ID remains `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID remains `1532`; SELinux remains Enforcing. No reboot or framework restart was performed. Sui Binder/rish remains NOT_PROVEN; the supervisor still waits for current-SystemServer injection.
