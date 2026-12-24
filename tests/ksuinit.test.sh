@@ -86,6 +86,10 @@ grep -Fq 'KSUINIT:COMPLETE' "$TMP/full.out"
 [ -f "$HOME/.ksu-env.sh" ]
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
 [ ! -e "$TMP/ksuinit.log" ]
+# A second invocation with the current-boot marker is idempotent.
+bash "$ROOT/scripts/ksuinit" > "$TMP/repeat.out" 2>&1
+grep -Fq 'KSUINIT:LATE_LOAD_ALREADY_RUN' "$TMP/repeat.out"
+! grep -Fq 'KSUINIT:LATE_LOAD_START' "$TMP/repeat.out"
 
 # KSU root is healthy but Sui is not: report SUI_PENDING and do not rerun init.
 rm -f "$KSU_LATE_LOAD_MARKER"
