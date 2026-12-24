@@ -414,3 +414,26 @@ Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/s
 ## KernelSU device-readiness checkpoint — 2026-12-21
 
 Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readiness-20261221.md](notes/kernelsu-device-readiness-20261221.md). The device confirms SCS and CFI are disabled and exposes the stock module vermagic, but exact `Module.symvers`, matching kernel build artifacts, signing requirements and KDP/DEFEX source compatibility are not established. No custom module was loaded; a vermagic-only build is not accepted as safe.
+
+## Kali root access quick check — 2026-12-24
+
+**Device-side inventory — VERIFIED_BY_EXECUTION (read-only):**
+- The active Termux checkout is on `feat/disu-kali-production-rc1`, clean at local HEAD `3e08b18e7b65668396ae9d1c2c944b7c698a3f9b`.
+- Termux `su -c id` returned `uid=0(root)`, `gid=0(root)`, context `u:r:ksu:s0`; SELinux is Enforcing.
+- The existing Kali rootfs is present at `/data/local/tmp/kali/rootfs`; `/bin/sh` is executable and `/etc` exists.
+- PRoot is present at `/data/local/tmp/kali/bin/proot`.
+- DISU client and socket paths exist at `/data/local/tmp/disu/bin/su` and `/data/local/tmp/disu/su.sock`.
+
+**Not established by this quick check:**
+- Kali was not entered during this probe; Kali guest identity and `su -c id` still require an execution test through `scripts/kit-nethunter`.
+- Socket existence alone does not establish broker health or authorization.
+- This does not prove a true chroot. The previously documented direct chroot path is blocked by Samsung DEFEX SafePlace (preflight exit 77); do not weaken DEFEX or SELinux to force it.
+- The supported verified route remains PRoot guest UID 0 with privileged Android operations explicitly delegated through the DISU `su` shim.
+
+**Next read-only/low-risk acceptance commands after broker health verification:**
+```bash
+cd "$HOME/kit4initA145g"
+bash scripts/kit-nethunter status
+bash scripts/kit-nethunter check --mode proot
+bash scripts/kit-nethunter start --mode proot --dry-run
+```
