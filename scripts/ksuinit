@@ -16,6 +16,7 @@ RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
 KSU_SU_OVERRIDE="${KSU_SU_BIN:-}"
 LKM_MARKER="${KSU_LKM_MARKER:-$CACHE_DIR/kernelsu-lkm.$BOOT_ID}"
 LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$CACHE_DIR/kernelsu-late-load.$BOOT_ID}"
+POST_FS_DATA_MARKER="${KSU_POST_FS_DATA_MARKER:-$CACHE_DIR/kernelsu-post-fs-data.$BOOT_ID}"
 
 log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
@@ -145,7 +146,7 @@ if verify_ksu_root; then
   [ -n "$FALLBACK_DIRTYINIT" ] || { [ -x "$HOME/dirtyinit" ] && FALLBACK_DIRTYINIT="$HOME/dirtyinit"; }
   [ -n "$FALLBACK_DEXEC" ] || { [ -x "$HOME/dirtyinit-stable-v2" ] && FALLBACK_DEXEC="$HOME/dirtyinit-stable-v2"; }
   write_ksu_env "kernelsu" "$FALLBACK_DIRTYINIT" "$FALLBACK_DEXEC" "$KSU_SU_BIN"
-  if [ ! -f "$LATE_LOAD_MARKER" ]; then
+  if [ ! -f "$LATE_LOAD_MARKER" ] || [ ! -f "$POST_FS_DATA_MARKER" ]; then
     [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
     log LATE_LOAD_START "KSU root shell available; reconciling current-boot module lifecycle"
     KSU_SU_BIN="$KSU_SU_BIN" bash "$PREFLIGHT" --ensure || die "KernelSU late-load reconciliation failed"
