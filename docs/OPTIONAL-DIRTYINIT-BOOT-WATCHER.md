@@ -51,4 +51,4 @@ re-entering the full overlay/DISU/DNS/KSU initialization chain.
     bash -n scripts/dirtyinit-watchdog.sh
     bash tests/dirtyinit-watchdog.test.sh
 
-On-device shell syntax and test execution passed on 2026-12-24. The test verifies identity gating, readable init readiness, one-shot marker behavior (including a failed dispatch), and idempotency. Termux:Boot installation and watcher activation on the phone remain intentionally unperformed.
+On-device shell syntax and all watcher tests passed on 2026-12-24. The test verifies identity gating, readable init readiness, one-shot marker behavior (including a failed dispatch), and idempotency. The Termux:Boot launcher was installed at ~/.termux/boot/20-dirtyinit-watchdog on 2026-12-24; its syntax and executable mode were verified. The daemon was not started during this session and its next-boot execution remains unverified.
