@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # SM-A146U KernelSU LKM loader using the already-running SamsungRootKit +
 # DirtyInit relay. This is a post-DirtyInit action, not an early-boot loader.
+# Zygisk post-fs-data and Sui injection verification run in kernelsu-preflight.sh.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
