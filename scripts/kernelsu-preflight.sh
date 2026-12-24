@@ -106,6 +106,8 @@ verify_sui_zygisk() {
     fi
     if [ -x /data/adb/ksu/bin/ksud ]; then
       /data/adb/ksu/bin/ksud feature list 2>&1 | sed 's/^/ksu_feature=/'
+      /data/adb/ksu/bin/ksud feature get kernel_umount 2>&1 | sed 's/^/kernel_umount_value=/'
+      /data/adb/ksu/bin/ksud feature check kernel_umount 2>&1 | sed 's/^/kernel_umount_ownership=/'
     fi
     if [ -r /data/adb/sui/system_server_zygisk ]; then
       printf "marker_boot=%s\n" "$(sed -n "1p" /data/adb/sui/system_server_zygisk)"
