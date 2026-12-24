@@ -60,18 +60,18 @@ if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ]; then
     CTX_NOW="$(printf '%s\n' "$KSU_STATE" | sed -n '2p')"
     SELF_NS="$(printf '%s\n' "$KSU_STATE" | sed -n '3p')"
     PID1_NS="$(printf '%s\n' "$KSU_STATE" | sed -n '4p')"
-    [ "$UID_NOW" = "0" ] || die "KSU rish UID mismatch: $UID_NOW"
-    [ "$CTX_NOW" = "u:r:ksu:s0" ] || die "KSU rish SELinux context mismatch: $CTX_NOW"
-    [ -n "$SELF_NS" ] && [ "$SELF_NS" = "$PID1_NS" ] ||
-      die "KSU rish mount namespace mismatch: self=$SELF_NS pid1=$PID1_NS"
-    printf '%s\n' "$KSU_STATE" | grep -Eq '^kernelsu[[:space:]]' ||
-      die "KernelSU module not visible through KSU rish"
-    printf '%s\n' "$KSU_STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' ||
-      die "unexpected ksud version"
-    printf '%s\n' "$KSU_STATE" | grep -Fxq 'android15-6.6' ||
-      die "unexpected KernelSU KMI"
-    printf '%s\n' "$KSU_STATE"
-    log VERIFIED "UID 0, u:r:ksu:s0, live LKM, KMI android15-6.6, PID 1 mount namespace"
+    if [ "$UID_NOW" = "0" ] &&
+       [ "$CTX_NOW" = "u:r:ksu:s0" ] &&
+       [ -n "$SELF_NS" ] && [ "$SELF_NS" = "$PID1_NS" ] &&
+       printf '%s\\n' "$KSU_STATE" | grep -Eq '^kernelsu[[:space:]]' &&
+       printf '%s\\n' "$KSU_STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' &&
+       printf '%s\\n' "$KSU_STATE" | grep -Fxq 'android15-6.6'; then
+      printf '%s\\n' "$KSU_STATE"
+      log VERIFIED "UID 0, u:r:ksu:s0, live LKM, KMI android15-6.6, PID 1 mount namespace"
+      exit 0
+    fi
+    printf '%s\\n' "$KSU_STATE"
+    log ROOT_HANDOFF_NOT_PROVEN "rish responded but one or more KSU identity, module, KMI, or namespace checks did not pass"
     exit 0
   else
     log ROOT_HANDOFF_NOT_PROVEN "rish exists but Sui Binder/server is unavailable; LKM remains independently verified"
