@@ -99,6 +99,14 @@ verify_sui_zygisk() {
     printf "system_server_pid=%s\n" "$(pidof system_server 2>/dev/null || echo none)"
     printf "monitor_pid=%s\n" "$(pidof zygisk-ptrace64 2>/dev/null || echo none)"
     if [ -S /data/adb/neozygisk/init_monitor ]; then echo socket_state=present; else echo socket_state=missing; fi
+    if [ -x /data/adb/modules/zygisksu/bin/zygisk-ptrace64 ]; then
+      /data/adb/modules/zygisksu/bin/zygisk-ptrace64 status 2>&1 | sed 's/^/neozygisk_status=/'
+    else
+      echo neozygisk_status=missing
+    fi
+    if [ -x /data/adb/ksu/bin/ksud ]; then
+      /data/adb/ksu/bin/ksud feature list 2>&1 | sed 's/^/ksu_feature=/'
+    fi
     if [ -r /data/adb/sui/system_server_zygisk ]; then
       printf "marker_boot=%s\n" "$(sed -n "1p" /data/adb/sui/system_server_zygisk)"
       printf "marker_pid=%s\n" "$(sed -n "2p" /data/adb/sui/system_server_zygisk)"
@@ -110,6 +118,10 @@ verify_sui_zygisk() {
     log SUI_ZYGISK_CHECK_FAILED "could not read Sui/NeoZygisk runtime state"
     return 1
   }
+
+  printf '%s\n' "$state" | grep -E '^(neozygisk_status|ksu_feature)=' | while IFS= read -r line; do
+    log SUI_DIAGNOSTIC "$line"
+  done
 
   printf '%s\n' "$state" | grep -Fxq 'sui_module=present' || {
     log SUI_MODULE_NOT_INSTALLED "zygisk-sui module directory is absent"
