@@ -39,13 +39,6 @@ fi
 status_class() { printf 'STATUS:%s %s\n' "$1" "$2"; }
 fail() { status_class failed-safely "$*"; exit 1; }
 
-# KernelSU is a kernel module, not a filesystem mount. Verify the LKM and
-# use su --mount-master to access PID 1's mount namespace. The helper's
-# late-load fallback requires an independent existing root provider.
-KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
-[ -x "$KSU_PREFLIGHT" ] || fail "KernelSU preflight helper missing/not executable: $KSU_PREFLIGHT"
-"$KSU_PREFLIGHT" --ensure || fail "KernelSU module/mount-namespace preflight failed"
-
 [ -x "$DIRTYINIT" ] || fail "DirtyInit CLI missing/not executable: $DIRTYINIT"
 [ -x "$HOME/dirtyinit-stable-v2" ] || fail "stable DEXEC binary missing"
 [ -x "$DNS_START" ] || fail "DNS orchestrator missing/not executable: $DNS_START"
@@ -271,6 +264,12 @@ status_class initialized "DISU Manager PackageManager UID registered and broker 
 command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
 mkdir -p "$BACKUP_DIR"
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offline LKG backup"
+
+# Run KernelSU after all DirtyInit-dependent work, then verify the KSU root
+# handoff and PID 1 mount namespace before finishing the bootstrap.
+KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+[ -x "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit loader missing: $KSU_PREFLIGHT"
+"$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit load/verification failed"
 if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
   status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
   echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/kernelsu-lkm-a146u
+      - feat/disu-kali-production-rc1
     paths:
       - ".github/workflows/build-kernelsu-a146u.yml"
       - "kernelsu/**"
@@ -11,6 +12,11 @@ on:
       - "scripts/kernelsu-a146u-stage.sh"
       - "scripts/launch-kernelsu-a146u-loader.sh"
       - "scripts/kernelsu-a146u-load.sh"
+      - "scripts/kernelsu-preflight.sh"
+      - "scripts/kernelsu-a146u-gate-b.sh"
+      - "scripts/kernelsu-a146u-capture.sh"
+      - "scripts/verify-kernelsu-kallsyms.py"
+      - "tests/kernelsu-preflight.test.sh"
   workflow_dispatch:
     inputs:
       ksu_ref:

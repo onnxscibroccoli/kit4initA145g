@@ -73,17 +73,30 @@ The proposed `ksud` Rust `cdylib`/constructor approach is not accepted as a subs
 4. Build in CI and perform static ABI/signature checks before any device load test.
 5. Only consider device load testing after the exact compatibility and recovery prerequisites are proven. Preserve the current DirtyInit, DISU, DNS, overlay and scratch-image state.
 
-## Live-device follow-up — 2026-12-24
+## Pre-reboot KSU state — 2026-12-24T02:03:23-05:00
 
-This section supersedes only the earlier live-state observations above; it does not retroactively change the 2026-12-21 reconnaissance.
+The append-only `~/logs/kernelsu-boot-persistence.log` recorded this successful state:
 
-- VERIFIED_BY_EXECUTION: /proc/modules now contains kernelsu 167936 2 - Live.
-- VERIFIED_BY_EXECUTION: Termux su -c returns UID 0 and SELinux context u:r:ksu:s0.
-- VERIFIED_BY_EXECUTION: /data/adb/ksud -V reports ksud samsung-v2.2 (uapi: 5).
-- VERIFIED_BY_EXECUTION: ksud boot-info current-kmi reports android15-6.6.
-- VERIFIED_BY_EXECUTION: su --mount-master enters mnt:[4026533401], matching PID 1's mount namespace.
-- VERIFIED_BY_EXECUTION: the existing DirtyInit overlay mount tree is active at /dev/.overlay, /vendor, /system_ext, and /product; these are not evidence of a KernelSU metamodule.
-- VERIFIED_BY_EXECUTION: the shared scripts/kernelsu-preflight.sh passed both --check-only and --ensure in the live session.
-- NOT_PROVEN: cold-boot persistence after the new Termux:Boot probe is installed. Two cold boots are required before removing the prior recovery path.
+- VERIFIED_BY_EXECUTION: `KSU:ALREADY_LOADED`.
+- VERIFIED_BY_EXECUTION: UID 0, SELinux context `u:r:ksu:s0`.
+- VERIFIED_BY_EXECUTION: `ksud samsung-v2.2 (uapi: 5)`.
+- VERIFIED_BY_EXECUTION: `su --mount-master` namespace `mnt:[4026533401]`, matching PID 1.
+- VERIFIED_BY_EXECUTION: preflight exit code 0.
 
-See docs/KERNELSU-BOOT-PERSISTENCE.md for terminology, helper behavior, boot logging, and acceptance criteria.
+This entry has no boot ID. The later probe at 02:13:14 reported boot ID `5de89621-363a-4a6d-9ecd-feebc27b5a8a` and uptime 513.95 seconds, placing the 02:03 success before the current boot. It is historical previous-boot evidence, not proof of current-boot persistence.
+
+## Post-reboot post-DirtyInit KSU load — 2026-12-24T02:21 onward
+
+After SamsungRootKit/DirtyInit were already established, the firmware-matched app_process/JNI loader ran through DirtyInit DEXEC:
+
+- VERIFIED_BY_EXECUTION: Gate A passed exact SM-A146U vermagic, ELF64/AArch64, module_layout CRC `0x93b4d7ac`, zero kCFI symbols, and zero SCS instructions.
+- VERIFIED_BY_EXECUTION: Gate B resolved all 235/235 undefined symbols to non-zero kallsyms addresses; `kptr_restrict` was restored from 2 to 2.
+- VERIFIED_BY_EXECUTION: Gate C output `LOAD_RC=0` and `HAS_KSU_AFTER=1`.
+- VERIFIED_BY_EXECUTION: subsequent Shizuku `rish` returned UID 0, SELinux `u:r:ksu:s0`, `kernelsu 167936 0 - Live`, `ksud samsung-v2.2 (uapi: 5)`, and KMI `android15-6.6`.
+- VERIFIED_BY_EXECUTION: `rish` mount namespace `mnt:[4026533401]` equals PID 1's mount namespace. The conventional KSU `su --mount-master` binary was not found, but effective root and namespace access are verified through `rish`.
+- VERIFIED_BY_EXECUTION: direct `~/dirtyinit id` from the untrusted Termux domain returned `connect(@dfi_init): Permission denied`; the `@dfi_init` socket remained present in `/proc/net/unix`. Invoking the same DirtyInit client through KSU `rish` succeeded and returned UID 0 with `u:r:init:s0`; the relay was not lost, only inaccessible from the untrusted caller domain.
+- VERIFIED_BY_EXECUTION: the current mountinfo query showed stock EROFS mounts for `/vendor`, `/system_ext`, and `/product`; OverlayFS restoration was not part of this KSU load check.
+
+The corrected `~/init` and tracked `init` now run the KSU reconcile only after all DirtyInit-dependent overlay, hosts, DNS, and DISU work. The preflight accepts the KSU root handoff only after validating UID 0, `u:r:ksu:s0`, the live module, ksud/KMI, and PID 1 namespace through `rish`.
+
+See docs/KERNELSU-POST-DIRTYINIT.md for the corrected post-SamsungRootKit/DirtyInit workflow, loader gates, and live execution evidence.

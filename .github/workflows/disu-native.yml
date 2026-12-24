@@ -7,6 +7,7 @@ on:
       - "companion/**"
       - "init"
       - "scripts/**"
+      - "tests/**"
       - "dns/**"
       - "docs/**"
       - "README.md"
@@ -20,6 +21,7 @@ on:
       - "companion/**"
       - "init"
       - "scripts/**"
+      - "tests/**"
       - "dns/**"
       - "docs/**"
       - "README.md"
@@ -41,6 +43,10 @@ jobs:
         run: |
           chmod +x scripts/test-filtering-defaults.sh
           ./scripts/test-filtering-defaults.sh
+
+      - name: Run KernelSU post-DirtyInit preflight regressions
+        shell: bash
+        run: bash tests/kernelsu-preflight.test.sh
 
       - uses: actions/setup-java@v4
         with:

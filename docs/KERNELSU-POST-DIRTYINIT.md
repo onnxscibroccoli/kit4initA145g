@@ -1,0 +1,136 @@
+# KernelSU after SamsungRootKit + DirtyInit
+
+**Target:** Samsung Galaxy A14 5G SM-A146U, Android 15 / SDK 35
+**Kernel:** `6.6.127-android15-8-abA146USQUKEZJ3-4k`
+**Required execution order:** SamsungRootKit → DirtyInit relay (`uid=0`, `u:r:init:s0`) → Termux `~/init` → KernelSU LKM reconcile.
+**Not used:** TWRP, recovery boot, early init/preinit, Termux:Boot, boot-image patching, partition writes.
+
+## Correct architecture
+
+The earlier Termux:Boot/independent-`su` preflight was the wrong execution model for this device workflow. SamsungRootKit and DirtyInit are intentionally run first. The KernelSU loader then runs from the already-established DirtyInit privilege context.
+
+`~/init` now follows this order:
+
+1. Verify the DirtyInit CLI and stable DEXEC binary are present.
+2. Call `~/dirtyinit id` and require `uid=0(root)` plus `context=u:r:init:s0`.
+3. Invoke `scripts/kernelsu-preflight.sh --ensure`.
+4. The preflight invokes `scripts/kernelsu-a146u-load.sh`.
+5. The loader performs the firmware-specific gates and launches the stock `/system/bin/app_process` JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`.
+6. Verify the KSU root handoff through `rish` (UID 0, `u:r:ksu:s0`, live LKM, and PID 1 mount namespace). The KSU reconcile now runs after all DirtyInit-dependent overlay/hosts/DNS/DISU work.
+
+No Termux `su` provider is assumed. No standalone `ksud` binary is executed through the DirtyInit init domain. No raw `insmod` is used.
+
+## KernelSU terminology
+
+KernelSU is a kernel-resident LKM and userspace service; it is **loaded**, not mounted as a filesystem. The command `su --mount-master -c ...` is a separate namespace operation that enters PID 1's mount namespace. It does not load or mount the KernelSU driver.
+
+The custom JNI loader confirms the kernel interface through `ksuinit::has_kernelsu()`. The standalone KSU `su` executable was not present at the latest inspection, but the Shizuku `rish` client now runs as UID 0 in `u:r:ksu:s0` and its mount namespace matches PID 1. That verifies the effective KSU root handoff and global namespace access. The conventional `su --mount-master` command itself has not been re-tested in this post-load session.
+
+## Repository implementation
+
+- `scripts/kernelsu-preflight.sh`: post-DirtyInit orchestration and relay identity checks.
+- `scripts/kernelsu-a146u-load.sh`: Gate A/B/C loader.
+- `scripts/kernelsu-a146u-stage.sh`: read-only vermagic and module-layout CRC check.
+- `scripts/verify-kernelsu-ko-a146u.py`: ELF, ABI, vermagic, known CRC, kCFI, and SCS verification.
+- `scripts/kernelsu-a146u-gate-b.sh`: privileged kallsyms read under DEXEC, with guaranteed `kptr_restrict` restoration.
+- `scripts/verify-kernelsu-kallsyms.py`: verifies every undefined symbol resolves to a non-zero live address.
+- `scripts/kernelsu-a146u-capture.sh`: captures app_process output and exit status to files readable after DEXEC returns.
+- `scripts/launch-kernelsu-a146u-loader.sh`: DEFEX-safe stock `app_process` launcher.
+- `tests/kernelsu-preflight.test.sh`: regression tests for KSU handoff, check-only/no-insert behavior, and fail-closed PID 1 namespace mismatch.
+- `kernelsu/loader/src/org/onnxscibroccoli/kernelsu/KsuA146uLoader.java` and `kernelsu/libksud/src/lib.rs`: JNI front-end and `ksuinit::load_module` bridge.
+
+## Exact artifact compatibility gates
+
+Current staged artifact set is `~/ksu-a146u-stage-51462036715`.
+
+| Artifact / property | Verified value |
+|---|---|
+| Kernel release | `6.6.127-android15-8-abA146USQUKEZJ3-4k` |
+| Module vermagic | Exact match to running kernel |
+| Module SHA-256 | `da409cc9a96850163067e9e3f337c3714f8bd8260a9775d7d1588392218abb4d` |
+| `libksud.so` SHA-256 | `7ede3909a40498ff470414325ac36e09ca10b16999a6d26db7346acf5b29391c` |
+| Loader JAR SHA-256 | `d1e4d9f3c7543599fb20fec367a5f6b2434543628d87959493a3e952ac42de2b` |
+| `module_layout` CRC | `0x93b4d7ac` |
+| Undefined kernel symbols | 235 |
+| kCFI symbols | 0 |
+| Shadow Call Stack instructions | 0 |
+
+## Latest live execution evidence — 2026-12-24
+
+### Gate A — PASS
+
+The full static verifier passed against the current staged `kernelsu-a146u.ko`: exact vermagic, ARM64 relocatable ELF, module-layout CRC, zero kCFI symbols, and zero SCS instructions. The independent stage helper also passed.
+
+### DirtyInit DEXEC path — PASS
+
+A non-mutating DEXEC context probe returned:
+
+```text
+uid=0(root) gid=0(root) groups=0(root),3009(readproc) context=u:r:toolbox:s0
+```
+
+A read-only kallsyms resolution test then set `kptr_restrict=1` temporarily, read `/proc/kallsyms`, and restored the original value:
+
+```text
+KPTR_ORIGINAL=2
+KPTR_AFTER=2
+RESTORE_RC=0
+GATE_B_RESULT needed=235 found=235 nonzero=235 missing=0
+GATE_B_READONLY_COMPATIBILITY_PASS
+```
+
+### Gate C — native loader reported PASS; post-load relay health FAILED
+
+The DEFEX-safe `/system/bin/app_process` invocation wrote this result to `/data/local/tmp/ksu-a146u/load.log`:
+
+```text
+LIBKSUD_VERSION=libksud-a146u-samsung-v2.2-jni
+KSUD_INIT_BEFORE=1
+HAS_KSU_BEFORE=0
+LOAD_RC=0
+HAS_KSU_AFTER=1
+```
+
+The DEXEC wrapper reported that its `/system/bin/sh` child exited `0`. The expected separate capture RC file was absent, so the exact app_process process exit status was not independently captured. The JNI output is nevertheless `VERIFIED_BY_EXECUTION` evidence that the loader returned `LOAD_RC=0` and `ksuinit::has_kernelsu()` returned true afterward.
+
+Immediately afterward, the untrusted Termux app-domain invocation of `~/dirtyinit id` returned:
+
+```text
+relay: connect(@dfi_init): Permission denied
+```
+
+Follow-up inspection through the KSU `rish` context showed that the abstract `@dfi_init` socket was still present in `/proc/net/unix`. Running `rish -c "$HOME/dirtyinit id"` returned `uid=0(root) ... context=u:r:init:s0`, and `rish -c "$HOME/dirtyinit mount"` returned the init-context mount table. Therefore the relay was **not lost**; direct access from the untrusted Termux app domain was denied, while the KSU root domain could still reach the same DirtyInit relay.
+
+The current handoff state is:
+
+- Direct `~/dirtyinit` calls from the untrusted Termux domain receive `connect(@dfi_init): Permission denied` after the KSU transition.
+- The `@dfi_init` abstract socket remains present, and the same DirtyInit client succeeds when invoked through KSU `rish`, returning UID 0 and `u:r:init:s0`. The relay is therefore still available; only the caller domain changed.
+- KSU root handoff is VERIFIED_BY_EXECUTION through Shizuku `rish`: UID 0, SELinux `u:r:ksu:s0`.
+- `/proc/modules` through that KSU context contains `kernelsu 167936 0 - Live`.
+- `/data/adb/ksud -V` reports `ksud samsung-v2.2 (uapi: 5)`; current KMI is `android15-6.6`.
+- The `rish` mount namespace is `mnt:[4026533401]`, matching PID 1's namespace. This verifies effective global namespace access; the conventional `su --mount-master` command itself was not invoked.
+- `rish -c '$HOME/dirtyinit overlay status'` reports `No overlay mounts found`; this is expected before the updated bootstrap has restored OverlayFS.
+- The live and tracked `init` files now place KernelSU reconciliation after all DirtyInit-dependent overlay, hosts, DNS, and DISU work, before the final backup/exit path. Syntax and mock handoff regressions pass. The updated full `~/init` has NOT YET been run end-to-end on this boot, and two distinct post-reboot acceptance runs remain outstanding.
+
+## Termux:Boot correction
+
+The previously added `~/.termux/boot/10-kernelsu-persistence-check` hook was inappropriate for this workflow: it ran before SamsungRootKit and DirtyInit, when the required privilege context does not exist. The installed hook has been removed. The obsolete tracked hook source is also removed. The existing overlay backup hook/workflow is separate and is not changed by this correction.
+
+## Reboot acceptance test
+
+The intended repeatable sequence is **not** “load KernelSU during boot”:
+
+1. Reboot Android.
+2. Run SamsungRootKit as in the established procedure.
+3. Run DirtyInit and initialize the Termux relay.
+4. Run `~/init`.
+5. Confirm that `KSU:VERIFIED` is emitted with UID 0, `u:r:ksu:s0`, a live `kernelsu` module, and the KSU mount namespace equal to PID 1.
+6. Confirm OverlayFS, approved hosts, Broccoli DNS, and DISU have already reconciled before the KSU handoff.
+
+Repeat on two distinct boot IDs. Do not remove the existing working SamsungRootKit/DirtyInit recovery path until both post-DirtyInit runs pass, including the KSU root handoff, PID 1 namespace, and full bootstrap checks. The DirtyInit relay may be handed off after KSU becomes active.
+
+## Upstream reference
+
+KernelSU describes late-load as a userspace-triggered load path, distinct from early preinit/initrc integration:
+- https://kernelsu.org/guide/module.html#late-load-mode
+- https://github.com/tiann/KernelSU/blob/main/userspace/ksud/src/late_load.rs
