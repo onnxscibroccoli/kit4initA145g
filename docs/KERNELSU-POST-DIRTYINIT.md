@@ -202,3 +202,8 @@ Upstream references:
 - Run #51686349055 (run 127) has passed the Shell/Python regression suite, including the new negative test that rejects Sui readiness when global kernel_umount is enabled, and the DEX loader JAR build.
 - The SM-A146U KernelSU LKM and libksud.so build jobs remain in progress at this query. The preceding run #51686302275 also passed Shell/Python and DEX; its remaining native build jobs were still running.
 - The test fixture path typo found in run #51686171903 was corrected before run 127. The ksud executable path fallback ( /data/adb/ksu/bin/ksud, then /data/adb/ksud ) is included in the latest preflight script and is under run 127 validation.
+### Full validation confirmation — 2026-12-24 18:58 EST
+
+- GitHub Actions run #51686349055 completed 4/4 green: Shell/Python regression suite, SM-A146U KernelSU LKM, DEX loader JAR and libksud.so C ABI/JNI.
+- The Shell/Python suite includes the post-fs-data-before-late-load ordering, missing-marker repair, current SystemServer marker checks, and the negative case that rejects Sui readiness while global kernel_umount is enabled.
+- This is complete repository-side validation. It does not substitute for the still-pending live device injection, Binder and rish acceptance.
