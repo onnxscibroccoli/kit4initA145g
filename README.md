@@ -515,3 +515,15 @@ Sui's current SystemServer injection remains the final critical blocker: the sup
 - ART emitted repeated short-lived app_process messages reporting Samsung boot.oat OAT version mismatch (expected 0x32373900, got 0x32373500), imageless fallback, and System.exit status 0. These messages overlap repeated RDC/rish diagnostics and are not proof of a recovery trigger.
 - Fixed the DirtyInit watcher stale-lock bug: lock owner now records boot ID/PID and prior-boot or legacy empty locks are reclaimed safely. Device regression test passes, including stale-lock recovery.
 - See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. Android Developer Verification 24-hour wait is a separate anti-coercion safeguard; setenforce 0 does not bypass it. ADB APK installs are unaffected per Android documentation.
+
+## Recovery incident findings — 2026-12-24 17:55 EST
+
+Privileged RDC collection narrowed the recovery incident to a Samsung bootchecker RescueParty path. Recovery logs contain prompt_and_wipe_app_data and reason=RescueParty by bootchecker; the inspected log shows no completed data wipe.
+
+Dropbox records a fatal Android system_server exception at 16:54:17 EST in Accessibility FlashNotificationsController: camera flash notification attempted setTorchMode for invalid camera ID 0. A MediaTek camerahalserver native SIGSEGV/null dereference was recorded at 16:44:50 EST in proprietary ISP/NVRAM/pipeline libraries. The camera HAL was healthy again in the current boot. The evidence supports a likely chain from camera HAL failure to invalid camera ID, fatal SystemServer exception, and Samsung bootchecker recovery; the exact underlying HAL defect and complete bootchecker decision chain remain NOT_PROVEN. Repeated linker messages claim libudf.so is missing, but the library exists in the current vendor filesystem; linker namespace resolution remains under investigation.
+
+A reversible accessibility mitigation moved notification feedback from camera flash to screen flash: camera_flash_notification=0, screen_flash_notification=1. Original values (1/0) are backed up in the Termux home cache for restoration after camera stability is established. No reboot was requested.
+
+Current boot ID remains ec50fed3-cff5-4ffd-b487-19e641ce13cb. RDC su verifies UID 0 in u:r:ksu:s0; SELinux is Permissive; KernelSU LKM/root and late-load pass; DirtyInit watcher dispatched ksuinit successfully (rc=0). NeoZygisk and Sui remain enabled. /data/adb/modules_update is empty. All six device regression suites pass: KSUINIT, DirtyInit watchdog, KernelSU preflight, auto-enable module policy, init ordering, and Zygisk verifier. GitHub Actions run #51679268162 completed 4/4 jobs successfully.
+
+See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. No vendor library, framework binary, boot image, recovery partition, or module state was modified.
