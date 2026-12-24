@@ -69,6 +69,19 @@ if [ -f "$NEO_UP/bin/zygisk-ptrace64" ] && [ -f "$NEO_UP/lib64/libzygisk.so" ]; 
     pass "NeoZygisk staged tracer and injector payload are complete"
 fi
 
+# Do not infer late-load support from a running monitor or a version string.
+# Calling the tracer with no arguments is read-only and prints its supported CLI.
+if [ -x "$NEO/bin/zygisk-ptrace64" ]; then
+    NEO_TRACER_USAGE="$("$NEO/bin/zygisk-ptrace64" 2>&1 || true)"
+    if [ -f "$NEO/late-load.sh" ] &&
+       grep -Fq 'stage late-load' "$NEO/late-load.sh" &&
+       printf '%s\\n' "$NEO_TRACER_USAGE" | grep -Fq 'stage'; then
+        pass "NeoZygisk exposes the late-load stage entrypoint"
+    else
+        warn "installed NeoZygisk lacks the late-load stage interface; use the pinned candidate build"
+    fi
+fi
+
 echo "--- Sui ---"
 if [ -f "$SUI/module.prop" ]; then
     echo "SUI_ACTIVE_VERSION=$(prop "$SUI" version)"
