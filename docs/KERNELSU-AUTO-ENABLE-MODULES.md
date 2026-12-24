@@ -45,3 +45,11 @@ su -M -c 'restorecon /data/adb/post-fs-data.d /data/adb/post-fs-data.d/00-brocco
 \`\`\`
 
 A live post-fs-data execution is proven only after the next boot. No reboot is initiated by this installer or policy.
+
+
+## Current implementation status — 2026-12-24
+
+- Host/Termux regression tests pass on the SM-A146U for new installs, active updates, preserved user-disabled modules, pending removals, invalid IDs, and idempotency.
+- The script and CI test are committed to feat/kernelsu-lkm-a146u.
+- The live hook has **not yet been copied into /data/adb/post-fs-data.d**. The Broccoli rish server stopped responding ("Server is not running"), and the explicit KernelSU root-shell call is awaiting device approval. No privileged filesystem changes were made after that failure.
+- No reboot has been performed. Live post-fs-data execution remains NOT_PROVEN until the hook is installed and a separately approved future boot reaches that stage.
