@@ -126,7 +126,7 @@ grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui.out"
 # block Sui injection acceptance without changing the feature.
 sed 's/kernel_umount_value=Status: disabled/kernel_umount_value=Status: enabled/' "$TMP/sui-state" > "$TMP/sui-state-enabled"
 export KSU_TEST_SUI_STATE="$TMP/sui-state-enabled"
-bash "$PREFLIGHT" --ensure > "$TMP/kernel-umount-enabled.out" 2>&1
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/kernel-umount-enabled.out" 2>&1
 grep -Fq 'KSU:SUI_KERNEL_UMOUNT_NOT_READY' "$TMP/kernel-umount-enabled.out"
 if grep -Fq 'KSU:SUI_SYSTEM_SERVER_INJECTED' "$TMP/kernel-umount-enabled.out"; then
   echo 'FAIL: Sui injection accepted while kernel_umount is enabled' >&2
