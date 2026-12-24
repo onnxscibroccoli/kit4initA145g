@@ -506,3 +506,12 @@ Sui's current SystemServer injection remains the final critical blocker: the sup
 - GitHub Actions Run #84: 4/4 jobs passed — https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51673057537.
 - Live auto-enable hook is installed and production dry-run passes; actual post-fs-data execution is pending the next boot.
 - Sui's rish root-shell path is working. Sui SystemServer/SystemUI injection and permission UI are still pending a new Zygote/SystemServer fork. No reboot has been performed.
+
+
+### Recovery boot incident investigation — 2026-12-24
+
+- Recovery entry cause remains NOT_PROVEN: pstore and recovery logs were inaccessible to the unprivileged session; a root-only collection request is awaiting explicit approval. No reboot has been attempted during this investigation.
+- Inspected all three Termux:Boot launchers. They start a Bash DirtyInit watcher, an overlay backup/runsvdir service tree, and a Python core automation loop. None directly invokes a JAR or app_process.
+- ART emitted repeated short-lived app_process messages reporting Samsung boot.oat OAT version mismatch (expected 0x32373900, got 0x32373500), imageless fallback, and System.exit status 0. These messages overlap repeated RDC/rish diagnostics and are not proof of a recovery trigger.
+- Fixed the DirtyInit watcher stale-lock bug: lock owner now records boot ID/PID and prior-boot or legacy empty locks are reclaimed safely. Device regression test passes, including stale-lock recovery.
+- See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. Android Developer Verification 24-hour wait is a separate anti-coercion safeguard; setenforce 0 does not bypass it. ADB APK installs are unaffected per Android documentation.
