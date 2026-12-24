@@ -23,6 +23,7 @@ RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
 LATE_LOAD_TIMEOUT="${KSU_LATE_LOAD_TIMEOUT_SECONDS:-60}"
+LOADER_TIMEOUT="${KSU_LOADER_TIMEOUT_SECONDS:-240}"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
 LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$HOME/.cache/kernelsu-late-load.$BOOT_ID}"
 LATE_LOAD_LOG="${KSU_LATE_LOAD_LOG:-$HOME/ksu-late-load.$BOOT_ID.log}"
@@ -48,12 +49,13 @@ resolve_ksu_su() {
   done
   return 1
 }
-for n in "$KSU_SU_TIMEOUT" "$RISH_TIMEOUT" "$LATE_LOAD_TIMEOUT"; do
+for n in "$KSU_SU_TIMEOUT" "$RISH_TIMEOUT" "$LATE_LOAD_TIMEOUT" "$LOADER_TIMEOUT"; do
   case "$n" in ''|*[!0-9]*) die "invalid timeout value: $n" ;; esac
 done
 [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || die "KSU_SU_TIMEOUT_SECONDS must be 1..30"
 [ "$RISH_TIMEOUT" -ge 1 ] && [ "$RISH_TIMEOUT" -le 30 ] || die "KSU_RISH_TIMEOUT_SECONDS must be 1..30"
 [ "$LATE_LOAD_TIMEOUT" -ge 10 ] && [ "$LATE_LOAD_TIMEOUT" -le 180 ] || die "KSU_LATE_LOAD_TIMEOUT_SECONDS must be 10..180"
+[ "$LOADER_TIMEOUT" -ge 30 ] && [ "$LOADER_TIMEOUT" -le 600 ] || die "KSU_LOADER_TIMEOUT_SECONDS must be 30..600"
 
 verify_ksu_root() {
   KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
@@ -133,7 +135,7 @@ if ! verify_ksu_root; then
   # The loader already performs its own non-mutating native probe and exits
   # ALREADY_LOADED when appropriate. Invoke it exactly once: probe-only followed
   # by ensure repeats Gate A, artifact staging, and the JNI probe unnecessarily.
-  LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "firmware-matched KernelSU loader failed"; }
+  LOAD_OUTPUT="$(timeout "$LOADER_TIMEOUT" "$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "firmware-matched KernelSU loader failed"; }
   printf '%s\n' "$LOAD_OUTPUT"
   printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_A146U:ALREADY_LOADED|KSU_A146U:VERIFIED' ||
     die "loader returned success without explicit active-KernelSU evidence"
