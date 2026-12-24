@@ -3,6 +3,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/home/.cache"
 
 cat > "$TMP/dirtyinit" <<'SH'
 #!/bin/sh
@@ -15,12 +16,20 @@ cat > "$TMP/loader" <<'SH'
 #!/bin/sh
 case "$*" in
   *--probe-only*) echo 'HAS_KSU_BEFORE=1' ;;
-  *) echo 'LOAD_RC=0'; echo 'HAS_KSU_AFTER=1' ;;
+  *) touch "$KSU_TEST_LKM_LOADED"; echo 'LOAD_RC=0'; echo 'HAS_KSU_AFTER=1' ;;
 esac
+SH
+cat > "$TMP/su" <<'SH'
+#!/bin/sh
+case "$*" in
+  *late-load*) echo 'KSUD_LATE_LOAD_TEST_OK'; exit 0 ;;
+esac
+if [ "${KSU_TEST_SU_FAIL:-0}" = 1 ] && [ ! -f "${KSU_TEST_LKM_LOADED:-/nonexistent}" ]; then exit 1; fi
+cat "$KSU_TEST_SU_OUTPUT"
 SH
 cat > "$TMP/rish-good" <<'SH'
 #!/bin/sh
-cat "$KSU_TEST_RISH_OUTPUT"
+echo 'SUI_RISH_OK'
 SH
 cat > "$TMP/rish-unavailable" <<'SH'
 #!/bin/sh
@@ -31,9 +40,10 @@ cat > "$TMP/rish-hang" <<'SH'
 #!/bin/sh
 exec sleep 10
 SH
-chmod 0755 "$TMP/dirtyinit" "$TMP/loader" "$TMP/rish-good" "$TMP/rish-unavailable" "$TMP/rish-hang"
+chmod 0755 "$TMP/dirtyinit" "$TMP/loader" "$TMP/su" "$TMP/rish-good" "$TMP/rish-unavailable" "$TMP/rish-hang"
+cp "$TMP/dirtyinit" "$TMP/home/dirtyinit-stable-v2"
 
-cat > "$TMP/good" <<'EOF'
+cat > "$TMP/ksu-state" <<'EOF'
 0
 u:r:ksu:s0
 mnt:[4026533401]
@@ -42,51 +52,60 @@ kernelsu 167936 0 - Live 0x0000000000000000 (O)
 ksud samsung-v2.2 (uapi: 5)
 android15-6.6
 EOF
-cat > "$TMP/bad-ns" <<'EOF'
-0
-u:r:ksu:s0
-mnt:[111]
-mnt:[222]
-kernelsu 167936 0 - Live 0x0000000000000000 (O)
-ksud samsung-v2.2 (uapi: 5)
-android15-6.6
-EOF
 
+export HOME="$TMP/home"
 export BROCCOLI_DEXEC_BIN="$TMP/dirtyinit"
 export KSU_LOADER="$TMP/loader"
-export KSU_RISH_BIN="$TMP/rish-unavailable"
-
-# LKM initialization remains successful while Sui/rish is unavailable, but
-# the script must explicitly leave root handoff unproven.
-bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/unavailable.out"
-grep -Fq 'KSU:LKM_VERIFIED' "$TMP/unavailable.out"
-grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/unavailable.out"
-grep -Fq 'KSU:INITIALIZED' "$TMP/unavailable.out"
-
-# A live rish connection must pass the complete KSU identity + namespace gate.
-export KSU_RISH_BIN="$TMP/rish-good"
-export KSU_TEST_RISH_OUTPUT="$TMP/good"
-bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/good.out"
-grep -Fq 'KSU:VERIFIED' "$TMP/good.out"
-
-# Namespace mismatch leaves the separate root-handoff gate unproven without
-# undoing or blocking the already verified LKM initialization.
-export KSU_TEST_RISH_OUTPUT="$TMP/bad-ns"
-bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/bad.out"
-grep -Fq 'KSU:LKM_VERIFIED' "$TMP/bad.out"
-grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/bad.out"
-
-# A stuck rish endpoint must be bounded; it cannot hang the init transaction.
-export KSU_RISH_BIN="$TMP/rish-hang"
+export KSU_SU_BIN="$TMP/su"
+export KSU_TEST_SU_OUTPUT="$TMP/ksu-state"
+export KSU_TEST_LKM_LOADED="$TMP/lkm-loaded"
+export KSU_SU_TIMEOUT_SECONDS=2
 export KSU_RISH_TIMEOUT_SECONDS=1
-bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/hang.out"
-grep -Fq 'KSU:LKM_VERIFIED' "$TMP/hang.out"
-grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/hang.out"
-unset KSU_RISH_TIMEOUT_SECONDS
+export KSU_LATE_LOAD_TIMEOUT_SECONDS=10
+export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
+export KSU_LATE_LOAD_LOG="$TMP/late-load.log"
 
-# Check-only must use the non-mutating native probe path.
+# Existing KSU root must not depend on DirtyInit; late-load runs once and
+# a missing Sui bridge remains a separate non-fatal acceptance gate.
+export KSU_TEST_SU_FAIL=0
 export KSU_RISH_BIN="$TMP/rish-unavailable"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/fast.out"
+grep -Fq 'KSU:ROOT_VERIFIED' "$TMP/fast.out"
+grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fast.out"
+grep -Fq 'KSU:SUI_HANDOFF_NOT_PROVEN' "$TMP/fast.out"
+[ -f "$KSU_LATE_LOAD_MARKER" ]
+grep -Fq 'KSUD_LATE_LOAD_TEST_OK' "$KSU_LATE_LOAD_LOG"
+
+# A responsive Sui rish endpoint is reported separately from KSU root.
+export KSU_RISH_BIN="$TMP/rish-good"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/sui.out"
+grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui.out"
+
+# If KSU root is not yet available, the native loader runs only after the
+# DirtyInit init-context gate; the resulting su root is then verified.
+rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
+export KSU_TEST_SU_FAIL=1
+export KSU_RISH_BIN="$TMP/rish-unavailable"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/fallback.out"
+grep -Fq 'KSU:INIT_CONTEXT_VERIFIED' "$TMP/fallback.out"
+grep -Fq 'HAS_KSU_AFTER=1' "$TMP/fallback.out"
+grep -Fq 'KSU:ROOT_VERIFIED' "$TMP/fallback.out"
+grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fallback.out"
+
+# check-only must not load the LKM or run late-load; it uses the non-mutating
+# native probe and leaves root handoff explicitly unproven.
+rm -f "$KSU_LATE_LOAD_MARKER"
+export KSU_TEST_SU_FAIL=1
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
+grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/check.out"
+[ ! -f "$KSU_LATE_LOAD_MARKER" ]
 
-echo 'KERNELSU_PREFLIGHT_TESTS_PASS: init-context, DEXEC LKM, rish-unavailable separation, root handoff, namespace handoff not-proven, check-only'
+# A stuck rish endpoint is bounded and cannot hang initialization.
+export KSU_TEST_SU_FAIL=0
+export KSU_RISH_BIN="$TMP/rish-hang"
+export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/hang.out"
+grep -Fq 'KSU:SUI_HANDOFF_NOT_PROVEN' "$TMP/hang.out"
+
+echo 'KERNELSU_PREFLIGHT_TESTS_PASS: KSU-su root, init-context fallback, ksud late-load, Sui separation, bounded rish, check-only'
