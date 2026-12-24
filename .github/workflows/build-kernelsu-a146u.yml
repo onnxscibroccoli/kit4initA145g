@@ -26,6 +26,7 @@ on:
       - "scripts/verify-kernelsu-kallsyms.py"
       - "tests/kernelsu-preflight.test.sh"
       - "tests/ksuinit.test.sh"
+      - "tests/init-order.test.sh"
       - "scripts/kernelsu-preflight.sh"
       - "scripts/ksuinit"
       - "scripts/kernelsu-a146u-gate-b.sh"
@@ -67,6 +68,7 @@ jobs:
           bash -n scripts/kernelsu-a146u-stage.sh
           bash -n tests/kernelsu-preflight.test.sh
           bash -n tests/ksuinit.test.sh
+          bash -n tests/init-order.test.sh
           sh -n scripts/kernelsu-a146u-gate-b.sh
           sh -n scripts/kernelsu-a146u-capture.sh
           sh -n scripts/launch-kernelsu-a146u-loader.sh
@@ -74,6 +76,7 @@ jobs:
           bash tests/test-zygisk-runtime-verifier.sh
           bash tests/kernelsu-preflight.test.sh
           bash tests/ksuinit.test.sh
+          bash tests/init-order.test.sh
           python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py scripts/verify-kernelsu-kallsyms.py
 
       - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
