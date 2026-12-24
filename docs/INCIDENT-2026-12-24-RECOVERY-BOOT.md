@@ -56,3 +56,13 @@ After explicit root-log collection approval:
 3. Inspect /data/system/dropbox, tombstones, and previous-boot shutdown logs for fatal system_server, init, watchdog, or kernel evidence.
 4. Correlate exact timestamps with Termux:Boot and service logs.
 5. Do not reboot during collection. No bootloader, vbmeta, recovery, or Samsung firmware partitions are to be modified as part of this investigation.
+
+
+## Post-fix current-boot confirmation — 2026-12-24 17:33 EST
+
+- The updated Termux:Boot launcher was run manually in the recovered normal boot. It reclaimed the legacy empty lock directory and started a new watcher process.
+- Watcher log: DAEMON_STARTED interval_seconds=30 boot_id=ec50fed3-cff5-4ffd-b487-19e641ce13cb pid=21162, followed by WAITING_FOR_DIRTYINIT at 17:32:30 and 17:33:02.
+- Lock owner file matches current boot ID and PID 21162. This verifies stale-lock recovery and live daemon startup in the current boot.
+- DirtyInit still returns no valid identity from its relay, so KSUINIT has not been dispatched.
+- SELinux mode could not be read from the unprivileged Termux shell. The explicit privileged setenforce 0 + log collection command was presented for approval; it has not executed unless the user approves it in the device prompt.
+- GitHub Actions incident run: https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51679000935 (running at time of update).
