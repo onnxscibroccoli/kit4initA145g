@@ -134,3 +134,11 @@ NOT_PROVEN:
 Safety boundary:
 - No module enable/disable operation, denylist change, service restart, SystemServer restart, soft reboot, or hard reboot was performed during this diagnosis.
 - Continue with read-only NeoZygisk/KernelSU process-exclusion inspection. If the remaining recovery path requires a framework restart, obtain explicit user authorization first. The previously reported missing lock-screen PIN keypad remains a reboot safety gate until normal keypad visibility and credential unlock are confirmed.
+
+
+Next non-mutating configuration check:
+- KernelSU's documented global "Umount modules by default" setting defaults to enabled. Apps without an explicit profile can therefore receive a clean mount view; Zygisk implementations may use this state as their per-app denylist signal.
+- The current kernel feature list reports `kernel_umount` enabled. This does not reveal the global default or per-UID profile values.
+- Sui's installer recorded Settings as UID 1000 and SystemUI as UID 10061. SystemServer also runs as UID 1000 on this device. Inspect the KernelSU global default and the per-UID Umount Modules profiles for UID 1000 and UID 10061 before changing anything.
+- Do not globally disable Umount Modules merely to make Sui inject; that would broaden module visibility to unrelated apps. Prefer the narrowest supported per-UID exceptions if the effective profile confirms these targets are excluded.
+- References: KernelSU App Profile guide (https://kernelsu.org/guide/app-profile.html); NeoZygisk DenyList guidance (https://github.com/JingMatrix/NeoZygisk#configuration); Sui install requirements (https://github.com/XiaoTong6666/zygisk-sui#install).
