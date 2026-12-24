@@ -123,3 +123,36 @@ Final exit semantics:
 - Exit 2 is reserved for the incomplete state where the LKM is active but no usable KSU `su -M` root shell is exposed. This keeps shell callers from treating a healthy KSU bootstrap as a failure merely because Sui has not been granted.
 - Final live invocation: `KSUINIT_EXIT=0`, `KSUINIT:KSU_ROOT_VERIFIED`, `KSUINIT:LATE_LOAD_ALREADY_RUN`, and `KSUINIT:SUI_PENDING`; current-boot marker hash unchanged.
 - Final GitHub Actions Run #76 (`51660891832`) completed successfully.
+## Sui / NeoZygisk integration investigation — 2026-12-24 18:20 EST
+
+### Current evidence
+
+- Installed Sui module: v13.5.4.3, build 619. Its supervisor process is alive, but its log repeatedly reports: `waiting for Zygisk injection in current system_server; not starting servers`.
+- `/data/adb/sui/system_server_zygisk` still contains the previous boot ID `5de89621-363a-4a6d-9ecd-feebc27b5a8a`, SystemServer PID 2851 and prior process start ticks. Current boot ID is `ec50fed3-cff5-4ffd-b487-19e641ce13cb`, with current SystemServer PID 1518. Therefore Sui injection into the current SystemServer is NOT_VERIFIED.
+- Installed provider is NeoZygisk v2.4-289 (`zygisk-ptrace64`). Before the targeted recovery, no monitor process was running. Running the installed NeoZygisk `post-fs-data.sh` directly created `/data/adb/neozygisk/init_monitor` and started monitor PID 3136.
+- `zygisk-ptrace64 ctl start` returned success but Zygote64 PID 842 still reported `TracerPid: 0`; command success is not evidence of Zygote attachment.
+- A foreground `zygisk-ptrace64 trace 842` request was issued to test late attachment. It remained running and subsequent RDC process-control calls stopped returning results. The device listing still reported the phone online, but the final tracer state and command result are NOT_VERIFIED. Do not infer that injection succeeded.
+- KernelSU driver queries were run as the registered manager UID. UID 1000 resolves to profile key `com.sec.sve`; UID 10061 resolves to `com.android.systemui`. Both return `should_umount=false`, with explicit `umount_modules=0`. The global default and both per-UID profiles were left unchanged.
+- Manager identity is valid: when queried as manager UID 10407, KernelSU reports `flags=0x7`, UAPI 5 and `manager_appid=10407`. The earlier `flags=0x5` result came from running the same diagnostic as root UID 0, not from the manager app. The earlier suspicion that manager registration was missing was incorrect; no manager registration change was made.
+
+### Root-cause direction and code correction
+
+The existing bootstrap ran `ksud late-load` but did not explicitly trigger KernelSU's `post-fs-data` module event. NeoZygisk starts its monitor from its `post-fs-data.sh` hook. In the current late-loaded KernelSU path, the service/supervisor can be running while the NeoZygisk monitor initialization was skipped. This is the strongest current explanation for the stale Sui injection marker; it is a lifecycle blocker, not an Umount-modules policy issue.
+
+The existing branch now includes:
+- `scripts/kernelsu-preflight.sh`: run `ksud post-fs-data` once per boot before `ksud late-load`, with a boot-scoped marker and a guard that recognizes an already-running NeoZygisk monitor plus its socket to avoid duplicate monitor creation.
+- `scripts/ksuinit`: re-enter preflight when the post-fs-data marker is missing even if the late-load marker already exists.
+- Sui health diagnostics: report module presence, NeoZygisk monitor/socket state, whether the Sui injection marker matches the current boot and SystemServer PID, and the separate `rish -c 'id -u'` result.
+- Regression tests: cover post-fs-data ordering, once-per-boot behavior, current-SystemServer injection-marker matching and the existing late-load fast/fallback paths.
+
+These repository changes are IMPLEMENTED but not yet device-verified. GitHub Actions run #51685262212 is queued for the latest test commit.
+
+### Remaining acceptance gates
+
+1. Reconnect RDC and determine whether the outstanding `trace 842` process attached to Zygote64; inspect `TracerPid`, monitor PID, sockets and current Sui marker.
+2. If Zygote attachment is healthy, perform a controlled Android framework/Zygote restart only when the device is responsive and recovery is understood; this is needed for a newly forked SystemServer to receive Zygisk injection. No full device reboot is required for the test.
+3. Verify the Sui marker's boot ID and SystemServer PID match the current values.
+4. Verify Sui Binder service publication and `rish -c 'id -u'` from Termux.
+5. Verify a Shizuku-compatible client can request and use the Sui Binder service, then test persistence on a later controlled boot.
+
+Do not change global Umount-modules defaults, either target UID profile, NeoZygisk binaries, Sui binaries, vendor libraries, boot images or module enablement as an exploratory workaround.
