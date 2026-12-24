@@ -13,6 +13,7 @@ PREFLIGHT="${KSU_PREFLIGHT:-$HOME/kit4initA145g/scripts/kernelsu-preflight.sh}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSUINIT_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
+KSU_SU_OVERRIDE="${KSU_SU_BIN:-}"
 LKM_MARKER="${KSU_LKM_MARKER:-$CACHE_DIR/kernelsu-lkm.$BOOT_ID}"
 LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$CACHE_DIR/kernelsu-late-load.$BOOT_ID}"
 
@@ -58,7 +59,7 @@ probe_dirtyinit() {
 resolve_ksu_su() {
   local candidate probe
   local -a candidates=()
-  [ -n "${KSU_SU_BIN:-}" ] && candidates+=("$KSU_SU_BIN")
+  [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
   candidates+=("$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
