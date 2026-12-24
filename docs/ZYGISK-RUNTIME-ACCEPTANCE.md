@@ -164,3 +164,29 @@ Least-privilege correction to apply through the authorized KernelSU Manager:
 - KernelSU's SET_APP_PROFILE is manager-only, so do not attempt to edit `.allowlist` or bypass manager identity from a root shell.
 
 After those profiles are confirmed, current SystemServer still needs a new Zygisk fork to receive Sui. Any framework/soft reboot remains gated on separate explicit user approval and confirmation that lock-screen PIN entry is visible and usable.
+
+
+## KernelSU per-UID mount profiles applied — 2026-12-24 16:38 EST
+
+VERIFIED_BY_EXECUTION through the signed KernelSU Manager App Profile UI (manager-only profile API; no direct allowlist edit):
+- UID 10061 (android.uid.systemui, 3 packages including com.android.systemui): App Profile = Custom; Umount modules = OFF; Superuser = OFF.
+- UID 1000 (android.uid.system, 43 packages including Settings and the Android system process group): App Profile = Custom; Umount modules = OFF; Superuser = OFF.
+- Global "Umount modules by default" remains ON. No global policy was relaxed.
+- Both profile screens showed the Umount modules switch OFF after saving. The group profile labels changed to CUSTOM in the app list.
+- The shared UID scopes are important: UID 10061 covers 3 packages; UID 1000 covers 43 packages. The UID 1000 exception is therefore broader than Settings alone, but is the smallest available profile boundary that also covers SystemServer. This trade-off is recorded rather than hidden.
+- No root grant was left enabled for either UID. A transient accidental toggle of the SystemUI Superuser switch was immediately reverted; final saved state is OFF and the Superuser grant count returned to its prior value.
+
+CURRENT BOOT (after profile save):
+- SystemServer PID remains 1498; /proc/1498/maps contains no Sui/Zygisk mapping.
+- Sui supervisor PID 28931 still logs "waiting for Zygisk injection in current system_server; not starting servers".
+- The current kernel boot ID remains different from the Sui persisted handoff/install boot ID.
+- Termux rish now reports "Server is not running"; Sui/Shizuku Binder acceptance is therefore still NOT_PROVEN.
+- Profile changes do not retroactively inject into an already-running SystemServer. A new Zygisk fork is still required.
+
+NEXT ACCEPTANCE GATE:
+1. After a separately approved soft reboot, verify the new SystemServer PID and current boot ID.
+2. Confirm Sui's current-boot handoff marker matches that boot ID and the supervisor starts its servers.
+3. Confirm rish returns the expected Shizuku shell identity, then verify Binder ping, permission dialog, allow/deny behavior, and shell execution.
+4. Keep global Umount modules by default ON; do not grant root to SystemServer or SystemUI.
+
+No module/profile setting was changed outside the two per-UID App Profile exceptions. No framework restart, soft reboot, or hard reboot was performed.
