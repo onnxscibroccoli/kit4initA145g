@@ -104,7 +104,8 @@ Observed sequence:
 - Canonical `~/init` confirmed existing OverlayFS, hosts, DISU, and DNS state and did not rebuild healthy mounts or replace the DNS configuration.
 - The firmware-matched loader reported `HAS_KSU_BEFORE=0`, then `LOAD_RC=0` and `HAS_KSU_AFTER=1`. Gate B returned `rc=0` and `restore.rc=0`; `kptr_restrict` remained at its original value `2`.
 - After LKM activation, KernelSU `su -M` became available. A direct full verification returned UID 0, `u:r:ksu:s0`, a live `kernelsu` module, matching PID 1 mount namespace, `ksud samsung-v2.2 (uapi: 5)`, and KMI `android15-6.6`.
-- A subsequent `~/ksuinit` run used the KSU fast path and reported `KSU:LATE_LOAD_VERIFIED`; the current-boot late-load marker was created.
+- A subsequent `~/ksuinit` run used the KSU fast path and reported `KSU:LATE_LOAD_VERIFIED`; the current-boot late-load marker was created. A further repeat reported `KSU:LATE_LOAD_ALREADY_RUN`; the marker SHA-256 was unchanged, proving the completed late-load stage is not repeated.
+- Sourcing `~/.ksu-env.sh` in a clean Bash process returned `KSU_ROOT_VECTOR=kernelsu`, the KSU `su` path, and the retained DirtyInit/DEXEC recovery paths.
 - Sui rish/SystemServer API verification remains separate and currently reports `SUI_PENDING`; this does not invalidate the verified KSU root/bootstrap path.
 
 Automated on-device tests after the state-aware changes:
