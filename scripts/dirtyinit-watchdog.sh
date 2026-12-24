@@ -84,11 +84,13 @@ acquire_lock() {
       owner_boot="$(sed -n 's/^boot_id=//p' "$LOCK_OWNER" | head -n 1)"
       owner_pid="$(sed -n 's/^pid=//p' "$LOCK_OWNER" | head -n 1)"
     else
-      sleep 1
-      continue
+      if [ "$attempt" -lt 3 ]; then sleep 1; continue; fi
+      owner_boot=""
+      owner_pid=""
     fi
     case "$owner_pid" in ''|*[!0-9]*) owner_pid="" ;; esac
     stale=0
+    [ -n "$owner_boot" ] && [ -n "$owner_pid" ] || stale=1
     [ "$owner_boot" = "$BOOT_ID" ] || stale=1
     if [ -z "$owner_pid" ] || ! kill -0 "$owner_pid" 2>/dev/null; then stale=1; fi
     if [ "$stale" -eq 1 ]; then
