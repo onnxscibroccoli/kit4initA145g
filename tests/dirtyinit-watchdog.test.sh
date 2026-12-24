@@ -47,6 +47,8 @@ bash "$ROOT/scripts/dirtyinit-watchdog.sh" --not-a-mode >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 64 ]
 
 # A failed dispatch is still one attempt per boot; the watcher never retries it.
+touch "$KSU_INIT_ENTRYPOINT"
+chmod 0600 "$KSU_INIT_ENTRYPOINT"
 rm -f "$DIRTYINIT_WATCH_STATE_DIR/attempted.$(cat /proc/sys/kernel/random/boot_id)"
 export KSUINIT_TEST_RC=17
 rc=0
