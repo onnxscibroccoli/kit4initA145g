@@ -1,38 +1,92 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Idempotent SM-A146U KernelSU bootstrap/recovery entrypoint.
-# KSU su -M proves the root shell; rish separately proves the Sui bridge.
+# State-aware current-boot KernelSU bootstrap for Samsung A14 (locked bootloader).
+# Prefer an already-working KSU root shell; otherwise reuse the live DirtyInit
+# init-context relay and run the canonical ~/init without guessing privilege.
 set -Eeuo pipefail
 
 TAG="KSUINIT"
-KSU_SU_BIN="${KSU_SU_BIN:-$(command -v su 2>/dev/null || true)}"
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+CACHE_DIR="${KSUINIT_CACHE_DIR:-$HOME/.cache}"
+LOCK_DIR="${KSUINIT_LOCK_DIR:-$CACHE_DIR/ksuinit.lock}"
+INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
+PREFLIGHT="${KSU_PREFLIGHT:-$HOME/kit4initA145g/scripts/kernelsu-preflight.sh}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSUINIT_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
-DIRTYINIT="${KSU_DIRTYINIT:-$HOME/dirtyinit}"
-INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
-PREFLIGHT="${KSU_PREFLIGHT:-$HOME/kit4initA145g/scripts/kernelsu-preflight.sh}"
-LOCK_DIR="${TMPDIR:-$HOME/.cache}/ksuinit.lock"
-LATE_LOAD_MARKER=""
+LKM_MARKER="${KSU_LKM_MARKER:-$CACHE_DIR/kernelsu-lkm.$BOOT_ID}"
+LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$CACHE_DIR/kernelsu-late-load.$BOOT_ID}"
 
 log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
 
+# Keep the interactive ~/ksuinit entrypoint synchronized with the tracked
+# implementation. The tracked script remains the sole source of truth.
+TRACKED_SELF="$HOME/kit4initA145g/scripts/ksuinit"
+if [ -f "$TRACKED_SELF" ] && [ -f "${BASH_SOURCE[0]}" ] &&
+   [ "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")" != "$(readlink -f "$TRACKED_SELF" 2>/dev/null || echo "$TRACKED_SELF")" ]; then
+  if ! cmp -s "$TRACKED_SELF" "${BASH_SOURCE[0]}"; then
+    cp "$TRACKED_SELF" "$HOME/ksuinit.sync.$$" || die "cannot stage tracked ksuinit"
+    chmod 0700 "$HOME/ksuinit.sync.$$"
+    mv -f "$HOME/ksuinit.sync.$$" "$HOME/ksuinit" || die "cannot atomically sync ~/ksuinit"
+    log ENTRYPOINT_SYNCED "deployed ~/ksuinit from tracked repository implementation"
+  fi
+  exec bash "$TRACKED_SELF" "$@"
+fi
+
+# DirtyInit may be installed under either name. Select by live identity, not
+# filename or executable bit alone. The stable-v2 client is also the DEXEC tool.
+probe_dirtyinit() {
+  local candidate identity
+  local -a candidates=()
+  [ -n "${KSU_DIRTYINIT:-}" ] && candidates+=("$KSU_DIRTYINIT")
+  [ -n "${BROCCOLI_DEXEC_BIN:-}" ] && candidates+=("$BROCCOLI_DEXEC_BIN")
+  candidates+=("$HOME/dirtyinit" "$HOME/dirtyinit-stable-v2" "$PREFIX/bin/dirtyinit")
+  for candidate in "${candidates[@]}"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    identity="$(timeout 5 "$candidate" id 2>&1)" || continue
+    if printf '%s\n' "$identity" | grep -Fq 'uid=0(root)' &&
+       printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0'; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# KernelSU's userspace su is not necessarily on Termux PATH. In particular,
+# Termux's own "su" placeholder must never be mistaken for KernelSU.
+resolve_ksu_su() {
+  local candidate probe
+  local -a candidates=()
+  [ -n "${KSU_SU_BIN:-}" ] && candidates+=("$KSU_SU_BIN")
+  candidates+=("$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  for candidate in "${candidates[@]}"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
+    if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+       printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 verify_ksu_root() {
-  [ -n "$KSU_SU_BIN" ] && [ -x "$KSU_SU_BIN" ] || return 1
+  KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
+  [ -n "$KSU_SU_BIN" ] || return 1
   local state uid context self_ns pid1_ns
   state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
   context="$(printf '%s\n' "$state" | sed -n '2p')"
   self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
   pid1_ns="$(printf '%s\n' "$state" | sed -n '4p')"
-  [ "$uid" = 0 ] || return 1
-  [ "$context" = 'u:r:ksu:s0' ] || return 1
+  [ "$uid" = 0 ] && [ "$context" = 'u:r:ksu:s0' ] || return 1
   [ -n "$self_ns" ] && [ "$self_ns" = "$pid1_ns" ] || return 1
   printf '%s\n' "$state" | grep -Eq '^kernelsu[[:space:]]' || return 1
   printf '%s\n' "$state" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' || return 1
   printf '%s\n' "$state" | grep -Fxq 'android15-6.6' || return 1
-  printf '%s\n' "$state"
-  log KSU_ROOT_VERIFIED "UID=0; u:r:ksu:s0; LKM Live; KMI=android15-6.6; mount namespace matches PID 1"
+  log KSU_ROOT_VERIFIED "su=$KSU_SU_BIN; UID=0; u:r:ksu:s0; LKM live; KMI=android15-6.6; mount namespace matches PID 1"
 }
 
 verify_sui_rish() {
@@ -40,49 +94,48 @@ verify_sui_rish() {
   timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1
 }
 
-run_preflight_if_needed() {
-  if [ -f "$LATE_LOAD_MARKER" ]; then
-    log LATE_LOAD_ALREADY_RUN "current boot marker exists"
-    return 0
-  fi
-  [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
-  log LATE_LOAD_START "running tracked preflight to execute ksud late-load"
-  bash "$PREFLIGHT" --ensure || die "KernelSU preflight/late-load failed"
-}
-
-mkdir -p "$(dirname "$LOCK_DIR")"
+mkdir -p "$CACHE_DIR"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing the lock"
+  die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing it"
 fi
 trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
-
-BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
-LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$HOME/.cache/kernelsu-late-load.$BOOT_ID}"
 log START "boot_id=$BOOT_ID"
 
-# Fast path: do not depend on DirtyInit after KSU has established its own root
-# context. If the Sui bridge is still unavailable, report SUI_PENDING without
-# rerunning overlays, DNS, or module insertion.
+# Fast path: use the actual KSU su implementation only if it proves the
+# expected KSU domain and global mount namespace. Ignore Termux's su stub.
 if verify_ksu_root; then
-  run_preflight_if_needed
-  verify_ksu_root || die "KernelSU root verification failed after late-load"
+  if [ ! -f "$LATE_LOAD_MARKER" ]; then
+    [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
+    log LATE_LOAD_START "KSU root shell available; reconciling current-boot module lifecycle"
+    KSU_SU_BIN="$KSU_SU_BIN" bash "$PREFLIGHT" --ensure || die "KernelSU late-load reconciliation failed"
+  else
+    log LATE_LOAD_ALREADY_RUN "current-boot marker exists"
+  fi
+  verify_ksu_root || die "KernelSU root verification failed after lifecycle reconciliation"
   if verify_sui_rish; then
-    log COMPLETE "KernelSU root, module lifecycle, and Sui rish bridge verified for boot_id=$BOOT_ID"
+    log COMPLETE "KSU root and module lifecycle verified; Sui rish responds (SystemServer injection remains a separate test)"
     exit 0
   fi
-  log SUI_PENDING "KernelSU root and late-load verified; Sui/SystemServer Binder bridge remains NOT_PROVEN"
+  log SUI_PENDING "KSU root is healthy; Sui rish/API bridge remains unverified"
   exit 2
 fi
 
-log INCOMPLETE "KernelSU root is not verified; checking SamsungRootKit/DirtyInit prerequisite"
-[ -x "$DIRTYINIT" ] || die "DirtyInit client missing. Run SamsungRootKit, initialize DirtyInit for this boot, then rerun ~/ksuinit."
-[ -f "$INIT_ENTRYPOINT" ] || die "~/init missing: $INIT_ENTRYPOINT"
+# Fallback vector: select whichever DirtyInit binary is actually connected.
+DIRTYINIT="$(probe_dirtyinit 2>/dev/null || true)"
+[ -n "$DIRTYINIT" ] || die "no live DirtyInit relay found; run SamsungRootKit and initialize DirtyInit for this boot first"
+[ -f "$INIT_ENTRYPOINT" ] || die "canonical init entrypoint missing: $INIT_ENTRYPOINT"
+DEXEC_BIN="$HOME/dirtyinit-stable-v2"
+[ -x "$DEXEC_BIN" ] || DEXEC_BIN="$DIRTYINIT"
+export KSU_DIRTYINIT="$DIRTYINIT"
+export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+export KSU_PREFLIGHT="$PREFLIGHT"
+export KSU_LKM_MARKER="$LKM_MARKER"
+export KSU_LATE_LOAD_MARKER="$LATE_LOAD_MARKER"
+export KSU_SU_BIN=""
+log DIRTYINIT_SELECTED "relay=$DIRTYINIT; dexec=$DEXEC_BIN; UID=0; context=u:r:init:s0"
 
-IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit relay is not reachable. Run SamsungRootKit first, then initialize DirtyInit for this boot. Detail: $IDENTITY"
-printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit did not provide UID 0: $IDENTITY"
-printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit SELinux context mismatch: $IDENTITY"
-log PREREQUISITES_VERIFIED "SamsungRootKit/DirtyInit privilege relay is active for this boot"
-
+# Reuse the canonical setup chain. It is idempotent and orders OverlayFS,
+# approved hosts, DISU, DNS, then the device-matched KernelSU DEXEC loader.
 INIT_LOG="${KSUINIT_LOG:-$HOME/ksuinit.$BOOT_ID.log}"
 set +e
 bash "$INIT_ENTRYPOINT" >"$INIT_LOG" 2>&1
@@ -91,10 +144,19 @@ set -e
 cat "$INIT_LOG"
 [ "$INIT_RC" -eq 0 ] || die "canonical ~/init failed (rc=$INIT_RC); inspect $INIT_LOG"
 
-verify_ksu_root || die "canonical init returned without a verified KernelSU su -M root handoff; inspect $INIT_LOG"
-if verify_sui_rish; then
-  log COMPLETE "full bootstrap, KSU root, late-load, and Sui rish bridge verified for boot_id=$BOOT_ID"
-  exit 0
+if verify_ksu_root; then
+  if verify_sui_rish; then
+    log COMPLETE "canonical init completed; KSU root and Sui rish shell verified"
+    exit 0
+  fi
+  log SUI_PENDING "canonical init completed; KSU root verified, Sui API bridge not verified"
+  exit 2
 fi
-log SUI_PENDING "KernelSU root and late-load verified; Sui/SystemServer Binder bridge remains NOT_PROVEN"
-exit 2
+
+if [ -f "$LKM_MARKER" ]; then
+  log ROOT_SHELL_PENDING "firmware-matched KSU LKM is active, but no working KernelSU su -M executable is exposed; DirtyInit remains the verified root vector"
+  log NEXT_ACTION "open KernelSU Manager and complete its root-shell/userspace setup; rerun ~/ksuinit after su -M responds"
+  exit 2
+fi
+
+die "canonical init returned without a verified KSU LKM or KSU su shell; inspect $INIT_LOG"
