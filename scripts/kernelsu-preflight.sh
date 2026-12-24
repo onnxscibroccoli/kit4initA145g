@@ -15,12 +15,12 @@ DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
 LOADER="${KSU_LOADER:-$SCRIPT_DIR/kernelsu-a146u-load.sh}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish || true)}"
-RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
-case "$RISH_TIMEOUT" in ''|*[!0-9]*) die "invalid KSU_RISH_TIMEOUT_SECONDS" ;; esac
-[ "$RISH_TIMEOUT" -ge 1 ] && [ "$RISH_TIMEOUT" -le 30 ] || die "KSU_RISH_TIMEOUT_SECONDS must be 1..30"
 
 log() { printf 'KSU:%s %s\n' "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
+RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
+case "$RISH_TIMEOUT" in ''|*[!0-9]*) die "invalid KSU_RISH_TIMEOUT_SECONDS" ;; esac
+[ "$RISH_TIMEOUT" -ge 1 ] && [ "$RISH_TIMEOUT" -le 30 ] || die "KSU_RISH_TIMEOUT_SECONDS must be 1..30"
 
 [ -x "$DIRTYINIT" ] || die "DirtyInit relay unavailable; run SamsungRootKit and initialize DirtyInit first"
 [ -x "$HOME/dirtyinit-stable-v2" ] || die "stable DirtyInit DEXEC binary unavailable"
