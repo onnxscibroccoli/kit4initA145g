@@ -85,6 +85,8 @@ grep -Fq 'KSUINIT:KSU_ROOT_VERIFIED' "$TMP/full.out"
 grep -Fq 'KSUINIT:COMPLETE' "$TMP/full.out"
 [ -f "$HOME/.ksu-env.sh" ]
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
+grep -Fq "export KSU_DIRTYINIT=$TMP/dirtyinit" "$HOME/.ksu-env.sh"
+grep -Fq "export BROCCOLI_DEXEC_BIN=$TMP/home/dirtyinit-stable-v2" "$HOME/.ksu-env.sh"
 [ ! -e "$TMP/ksuinit.log" ]
 # A second invocation with the current-boot marker is idempotent.
 bash "$ROOT/scripts/ksuinit" > "$TMP/repeat.out" 2>&1
