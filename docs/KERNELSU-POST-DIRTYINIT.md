@@ -156,3 +156,11 @@ These repository changes are IMPLEMENTED but not yet device-verified. GitHub Act
 5. Verify a Shizuku-compatible client can request and use the Sui Binder service, then test persistence on a later controlled boot.
 
 Do not change global Umount-modules defaults, either target UID profile, NeoZygisk binaries, Sui binaries, vendor libraries, boot images or module enablement as an exploratory workaround.
+
+ 
+### CI and RDC follow-up — 2026-12-24 18:25 EST
+
+- Workflow run #51685262212 checked out commit `cca43202500b7aa1a6d7acbf589a5386b4e6bc4c`. Its Shell/Python job failed inside the combined syntax/unit-test step after the Zygisk verifier test passed. The failure was in the new preflight test fixture: its generic root-shell stub returned success for the negative `pidof zygisk-ptrace64` probe, incorrectly simulating an already-running monitor.
+- Corrected the fixture in commit `73c6ed1ff21e0002bef98522d486beb6327a094a` so the pre-post-fs-data monitor probe returns failure; added the lifecycle comment in `1840720d26fac81055d2ab17aba543055d847de3`. The corrected commits have not yet produced a new workflow run in the Actions query. Therefore the new shell test is NOT_YET_CI_VERIFIED. The other jobs from #51685262212 were still running at the last status query.
+- A foreground `zygisk-ptrace64 trace 842` process remains the last RDC command issued. The RDC process-control and kill requests are pending; device inventory still lists the phone Online but its last-seen timestamp is stale. No device reboot was confirmed or requested. The tracer state, SystemServer health and Sui marker must be re-read after RDC reconnects.
+- Do not report Sui operational until the current-boot marker matches the current SystemServer PID, the Sui Binder endpoint is published, and `rish -c 'id -u'` succeeds.
