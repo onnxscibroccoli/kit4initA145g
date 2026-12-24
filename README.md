@@ -437,3 +437,18 @@ bash scripts/kit-nethunter status
 bash scripts/kit-nethunter check --mode proot
 bash scripts/kit-nethunter start --mode proot --dry-run
 ```
+
+## Kali initialization and live PRoot execution — 2026-12-24
+
+Device verification on the SM-A146U through the authorized Termux/RDC session:
+
+- ~/kali was absent; created it as a symlink to the existing rootfs at /data/local/tmp/kali/rootfs. The rootfs was already initialized: Kali GNU/Linux Rolling 2025.4 metadata, /etc/passwd, and executable /bin/bash and /bin/sh were present. No rootfs reinstall or extraction was performed.
+- bash scripts/kit-nethunter status reported READY_FOR_PREFLIGHT.
+- bash scripts/kit-nethunter check --mode proot returned KIT_NETHUNTER_PREFLIGHT_PASS.
+- Entered a live PRoot Kali shell. Guest id reported UID 0 (emulated by PRoot).
+- Invoked the DISU shim by its explicit Android path, /android/data/local/tmp/disu/bin/su -c 'id; /system/bin/getenforce'; it returned host Android UID 0 and Permissive (exit 0). This verifies the host-root bridge from the Kali guest in this session.
+- SELinux was already Permissive before the test; setenforce 0 was issued and the state remained Permissive. No SELinux policy or persistent boot configuration was changed.
+- The default login-shell startup attempted to read /root/.bash_profile and received Permission denied because the rootfs /root directory is host-owned by shell with mode 0700. A no-profile interactive shell (/bin/bash --noprofile --norc -i) entered successfully. This startup-profile ownership issue remains to be corrected separately; do not recursively chown the rootfs as a workaround.
+- Inside a login shell, su resolved to Kali's /bin/su and failed authentication. The explicit DISU shim path above succeeded. PATH/profile integration remains a follow-up item.
+
+Evidence scope: VERIFIED_BY_EXECUTION for rootfs presence, home symlink creation, PRoot preflight, Kali guest UID 0, and DISU host UID 0 bridge in this session. This does not establish direct chroot support or a persistent SELinux mode change.
