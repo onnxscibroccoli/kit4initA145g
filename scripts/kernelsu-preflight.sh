@@ -63,14 +63,14 @@ if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ]; then
     if [ "$UID_NOW" = "0" ] &&
        [ "$CTX_NOW" = "u:r:ksu:s0" ] &&
        [ -n "$SELF_NS" ] && [ "$SELF_NS" = "$PID1_NS" ] &&
-       printf '%s\\n' "$KSU_STATE" | grep -Eq '^kernelsu[[:space:]]' &&
-       printf '%s\\n' "$KSU_STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' &&
-       printf '%s\\n' "$KSU_STATE" | grep -Fxq 'android15-6.6'; then
-      printf '%s\\n' "$KSU_STATE"
+       printf '%s\n' "$KSU_STATE" | grep -Eq '^kernelsu[[:space:]]' &&
+       printf '%s\n' "$KSU_STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' &&
+       printf '%s\n' "$KSU_STATE" | grep -Fxq 'android15-6.6'; then
+      printf '%s\n' "$KSU_STATE"
       log VERIFIED "UID 0, u:r:ksu:s0, live LKM, KMI android15-6.6, PID 1 mount namespace"
       exit 0
     fi
-    printf '%s\\n' "$KSU_STATE"
+    printf '%s\n' "$KSU_STATE"
     log ROOT_HANDOFF_NOT_PROVEN "rish responded but one or more KSU identity, module, KMI, or namespace checks did not pass"
     exit 0
   else
