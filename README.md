@@ -456,3 +456,10 @@ bash "$HOME/kit4initA145g/scripts/ksuinit"
 Run after SamsungRootKit and DirtyInit have been initialized when KSU is not yet active. The wrapper verifies KernelSU root with `su -M` first and runs the tracked `ksud late-load` preflight once per boot. If KSU root is absent, it validates DirtyInit UID 0 / `u:r:init:s0` and invokes the full `~/init` bootstrap. The tracked init loads the firmware-matched LKM through DirtyInit DEXEC and runs module lifecycle stages through KSU root. It does not rely on raw `insmod` or a kernel reboot.
 
 See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygisk/Sui acceptance checklist](docs/ZYGISK-RUNTIME-ACCEPTANCE.md). The latest device checkpoint has KSU root and late-load verified, with rish responding. Sui's supervisor still reports waiting for current-SystemServer injection; SystemServer/SystemUI injection and a fresh app permission prompt remain `NOT_PROVEN`. Before the targeted Zygote restart, WindowManager reported the device was not logically locked (`mKeyguardShowing=false`, `deviceLocked=0`). The restart request returned 0, but post-restart PID/marker/keypad verification is pending RDC reconnection.
+
+
+## Optional DirtyInit boot watcher (2026-12-24)
+
+An opt-in Termux:Boot watcher is available at [scripts/dirtyinit-watchdog.sh](scripts/dirtyinit-watchdog.sh). It checks the live `~/dirtyinit id` response every 30 seconds, requires UID 0 plus `u:r:init:s0`, waits for `~/init` and `~/ksuinit`, then dispatches `ksuinit` once per boot with a persistent attempt marker. It does not initialize DirtyInit itself, modify module state, or request a reboot. It is **not installed or enabled by default**. See [the watcher runbook](docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md).
+
+Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, init-entrypoint gate, one-shot marker, idempotency, and invalid-mode rejection. Host/CI results are pending.
