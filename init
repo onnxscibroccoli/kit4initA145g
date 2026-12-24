@@ -197,7 +197,25 @@ reconcile_disu_broker() {
 
   if [ ! -f "$DISU_STAGE_DIR/SHA256SUMS" ] || [ ! -f "$jar_src" ] ||
      [ ! -f "$lib_src" ] || [ ! -f "$ctl_src" ] || [ ! -f "$su_src" ]; then
-    status_class skipped "DISU broker start skipped: complete CI artifact set/SHA256SUMS not present in $DISU_STAGE_DIR"
+    # A previously validated runtime may already be staged under /data/local/tmp.
+    # Reuse only the exact hash-pinned JAR/JNI pair accepted by disu-broker-start;
+    # never copy or replace the existing su shim during normal init.
+    if [ -f "$jar_dst" ] && [ -f "$lib_dst" ] && [ -x "$ctl_dst" ]; then
+      status_class initialized "DISU CI staging absent; reusing existing runtime JAR/JNI/control artifacts"
+      (
+        export DISU_DIRTYINIT="$DIRTYINIT"
+        export DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN"
+        export DISU_ADMIN_UID="$(id -u)"
+        export DISU_CTL="$ctl_dst"
+        export DISU_BASE="$base"
+        export DISU_SOCKET="$DISU_SOCKET"
+        export DISU_BROKER_JAR="$jar_dst"
+        export DISU_PTY_LIBRARY="$lib_dst"
+        bash "$SCRIPT_DIR/scripts/disu-broker-start"
+      ) || fail "DISU existing-runtime broker reconcile/start helper failed"
+      return 0
+    fi
+    status_class skipped "DISU broker start skipped: no staged CI artifact set or complete existing runtime"
     return 0
   fi
 
@@ -248,13 +266,18 @@ reconcile_disu_broker
 # SO_PEERCRED remains authoritative: this is only the UID authorized to inspect
 # pending requests and submit Allow Once / Allow Always / Deny decisions.
 MANAGER_UID_HELPER="$SCRIPT_DIR/scripts/disu-register-manager-uid"
-[ -x "$MANAGER_UID_HELPER" ] || fail "DISU Manager UID registration helper missing"
-DISU_DIRTYINIT="$DIRTYINIT" \
-DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN" \
-DISU_CTL_BIN="$DISU_CTL_BIN" \
-DISU_SOCKET="$DISU_SOCKET" \
-bash "$MANAGER_UID_HELPER" || fail "DISU Manager UID registration failed"
-status_class initialized "DISU Manager PackageManager UID registered and broker status verified"
+[ -f "$MANAGER_UID_HELPER" ] || fail "DISU Manager UID registration helper missing"
+if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] &&
+   env DISU_EXPECTED_ADMIN_UID="$(id -u)" DISU_CTL="$DISU_CTL_BIN" DISU_BASE="/data/local/tmp/disu" bash "$SCRIPT_DIR/scripts/disu-broker-health" >/dev/null 2>&1; then
+  DISU_DIRTYINIT="$DIRTYINIT" \
+  DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN" \
+  DISU_CTL_BIN="$DISU_CTL_BIN" \
+  DISU_SOCKET="$DISU_SOCKET" \
+  bash "$MANAGER_UID_HELPER" || fail "DISU Manager UID registration failed"
+  status_class initialized "DISU Manager PackageManager UID registered and broker status verified"
+else
+  status_class skipped "DISU Manager UID registration deferred because broker health is not established"
+fi
 
 # Never copy or fsck a scratch image while /dev/.overlay is mounted or its
 # backing loop device is attached. Normal boot keeps it live; retain the previous
