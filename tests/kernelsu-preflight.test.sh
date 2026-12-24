@@ -15,8 +15,14 @@ SH
 cat > "$TMP/loader" <<'SH'
 #!/bin/sh
 case "$*" in
-  *--probe-only*) echo 'HAS_KSU_BEFORE=1' ;;
-  *) touch "$KSU_TEST_LKM_LOADED"; echo 'LOAD_RC=0'; echo 'HAS_KSU_AFTER=1' ;;
+  *--probe-only*)
+    if [ -f "$KSU_TEST_LKM_LOADED" ]; then echo 'HAS_KSU_BEFORE=1'; else echo 'HAS_KSU_BEFORE=0'; fi
+    ;;
+  *)
+    touch "$KSU_TEST_LKM_LOADED"
+    echo 'LOAD_RC=0'
+    echo 'HAS_KSU_AFTER=1'
+    ;;
 esac
 SH
 cat > "$TMP/su" <<'SH'
@@ -95,6 +101,7 @@ grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fallback.out"
 # check-only must not load the LKM or run late-load; it uses the non-mutating
 # native probe and leaves root handoff explicitly unproven.
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
+touch "$KSU_TEST_LKM_LOADED"
 export KSU_TEST_SU_FAIL=1
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
@@ -107,5 +114,24 @@ export KSU_RISH_BIN="$TMP/rish-hang"
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/hang.out"
 grep -Fq 'KSU:SUI_HANDOFF_NOT_PROVEN' "$TMP/hang.out"
+
+# A live LKM with no usable su binary is a distinct, non-fatal bootstrap state.
+cat > "$TMP/su-stub" <<'SH'
+#!/bin/sh
+echo 'No su program found on this device.'
+exit 1
+SH
+chmod 0755 "$TMP/su-stub"
+export KSU_SU_BIN="$TMP/su-stub"
+export KSU_TEST_SU_FAIL=1
+export KSU_LKM_MARKER="$TMP/lkm-only.marker"
+rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_LKM_MARKER"
+touch "$KSU_TEST_LKM_LOADED"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/lkm-only.out"
+grep -Fq 'KSU:LKM_ALREADY_ACTIVE' "$TMP/lkm-only.out"
+grep -Fq 'KSU:ROOT_SHELL_PENDING' "$TMP/lkm-only.out"
+grep -Fq 'KSU:INITIALIZED_PARTIAL' "$TMP/lkm-only.out"
+[ -f "$KSU_LKM_MARKER" ]
+[ ! -f "$KSU_LATE_LOAD_MARKER" ]
 
 echo 'KERNELSU_PREFLIGHT_TESTS_PASS: KSU-su root, init-context fallback, ksud late-load, Sui separation, bounded rish, check-only'
