@@ -64,18 +64,15 @@ grep -Fq 'ALREADY_ATTEMPTED' "$TMP/fail-repeat.out"
 # A legacy lock directory without an owner file must not block the next boot.
 rm -rf "$DIRTYINIT_WATCH_STATE_DIR"
 mkdir -p "$DIRTYINIT_WATCH_STATE_DIR/daemon.lock"
+touch "$DIRTYINIT_READY" "$KSU_INIT_ENTRYPOINT"
 export DIRTYINIT_WATCH_INTERVAL_SECONDS=5
 bash "$ROOT/scripts/dirtyinit-watchdog.sh" --daemon > "$TMP/stale-lock.out" 2>&1 &
 stale_pid=$!
-started=0
-for _ in 1 2 3 4 5 6; do
-  if grep -Fq 'DAEMON_STARTED' "$TMP/stale-lock.out"; then started=1; break; fi
-  sleep 1
-done
-[ "$started" -eq 1 ]
-[ -f "$DIRTYINIT_WATCH_STATE_DIR/daemon.lock/owner" ]
-kill -TERM "$stale_pid" 2>/dev/null || true
-wait "$stale_pid" || true
+wait "$stale_pid"
+grep -Fq 'DAEMON_STARTED' "$TMP/stale-lock.out"
+grep -Fq 'DAEMON_EXIT' "$TMP/stale-lock.out"
+[ ! -d "$DIRTYINIT_WATCH_STATE_DIR/daemon.lock" ]
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 3 ]
 
 # Exercise the actual daemon polling loop with a short test interval.
 rm -rf "$DIRTYINIT_WATCH_STATE_DIR"
