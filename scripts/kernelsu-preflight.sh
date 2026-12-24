@@ -35,9 +35,13 @@ die() { log FAILED "$*"; exit 1; }
 resolve_ksu_su() {
   local candidate probe
   local -a candidates=()
-  [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
-  candidates+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  if [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+    IFS=: read -r -a candidates <<< "$KSU_SU_CANDIDATES"
+  else
+    [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
+    candidates+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
   [ -n "$(command -v su 2>/dev/null || true)" ] && candidates+=("$(command -v su)")
+  fi
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
     probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
