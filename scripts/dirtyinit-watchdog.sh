@@ -24,7 +24,7 @@ run_once() {
   mkdir -p "$STATE_DIR"
   [ ! -e "$ATTEMPT_MARKER" ] || { log "ALREADY_ATTEMPTED boot_id=$BOOT_ID"; return 0; }
   if ! valid_identity; then log "WAITING_FOR_DIRTYINIT path=$DIRTYINIT"; return 10; fi
-  [ -x "$INIT_ENTRYPOINT" ] || { log "WAITING_FOR_INIT path=$INIT_ENTRYPOINT"; return 11; }
+  [ -r "$INIT_ENTRYPOINT" ] || { log "WAITING_FOR_INIT path=$INIT_ENTRYPOINT"; return 11; }
   [ -f "$KSUINIT" ] || { log "WAITING_FOR_KSUINIT path=$KSUINIT"; return 12; }
   {
     printf 'boot_id=%s\n' "$BOOT_ID"
