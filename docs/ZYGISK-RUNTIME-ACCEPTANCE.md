@@ -213,3 +213,12 @@ Interpretation:
 - The SystemServer Zygisk hook is the remaining missing layer for Sui's integrated permission flow. The KernelSU per-UID mount exceptions have now been saved, but they cannot inject into the already-running SystemServer. A new Zygote/SystemServer fork is required.
 
 No reboot or framework restart has been performed.
+
+
+## Provider-generation correction — 2026-12-24 (latest live check)
+
+The current installed provider is NeoZygisk v2.4 build 289 / commit `08080ef`. It has no `late-load.sh` and its tracer CLI does not expose `stage late-load`; therefore any older runbook instruction that assumes that interface does not apply to the installed binary. The current upstream source at `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688` includes that late-load entrypoint. A pinned GitHub Actions build is being validated separately; no live module has been replaced.
+
+Current live observation: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemServer PID `1532`, SELinux Enforcing, monitor PID `26945`, Sui supervisor PID `26946`. Sui's correct wrapper is `/data/adb/modules/zygisk-sui/rish`; invoking it from the root diagnostic shell currently returns `Unable to acquire the binder of Sui`. This is consistent with the supervisor waiting for current-SystemServer injection. It is not proof that Sui is incompatible with the device. The previous reboot was manual, initiated by the device owner after the PIN was entered but the blurred lock screen did not transition to the home screen.
+
+Do not reboot or restart SystemServer as part of the build workflow. Preserve the installed Sui and NeoZygisk modules until the candidate is built, verified, staged through KernelSU's supported module-update path, and a separate activation window is safe.
