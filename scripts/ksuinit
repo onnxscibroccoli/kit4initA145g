@@ -138,7 +138,13 @@ log START "boot_id=$BOOT_ID"
 # Fast path: use the actual KSU su implementation only if it proves the
 # expected KSU domain and global mount namespace. Ignore Termux's su stub.
 if verify_ksu_root; then
-  write_ksu_env "kernelsu" "" "" "$KSU_SU_BIN"
+  FALLBACK_DIRTYINIT="${KSU_DIRTYINIT:-}"
+  FALLBACK_DEXEC="${BROCCOLI_DEXEC_BIN:-}"
+  [ -x "$FALLBACK_DIRTYINIT" ] || FALLBACK_DIRTYINIT=""
+  [ -x "$FALLBACK_DEXEC" ] || FALLBACK_DEXEC=""
+  [ -n "$FALLBACK_DIRTYINIT" ] || { [ -x "$HOME/dirtyinit" ] && FALLBACK_DIRTYINIT="$HOME/dirtyinit"; }
+  [ -n "$FALLBACK_DEXEC" ] || { [ -x "$HOME/dirtyinit-stable-v2" ] && FALLBACK_DEXEC="$HOME/dirtyinit-stable-v2"; }
+  write_ksu_env "kernelsu" "$FALLBACK_DIRTYINIT" "$FALLBACK_DEXEC" "$KSU_SU_BIN"
   if [ ! -f "$LATE_LOAD_MARKER" ]; then
     [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
     log LATE_LOAD_START "KSU root shell available; reconciling current-boot module lifecycle"
