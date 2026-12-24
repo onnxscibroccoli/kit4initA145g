@@ -21,7 +21,8 @@ echo "KSUINIT_TEST_RAN" >> "$KSUINIT_CALLS"
 exit "${KSUINIT_TEST_RC:-0}"
 SH
 touch "$KSU_INIT_ENTRYPOINT"
-chmod 0700 "$DIRTYINIT_WATCH_BIN" "$KSUINIT_ENTRYPOINT" "$KSU_INIT_ENTRYPOINT"
+chmod 0700 "$DIRTYINIT_WATCH_BIN" "$KSUINIT_ENTRYPOINT"
+chmod 0600 "$KSU_INIT_ENTRYPOINT" # ksuinit runs it through bash; executable mode is not required
 export DIRTYINIT_READY="$TMP/ready"
 export KSUINIT_CALLS="$TMP/calls"
 rc=0
@@ -44,4 +45,17 @@ bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/noinit.out" 2>&1 || rc
 rc=0
 bash "$ROOT/scripts/dirtyinit-watchdog.sh" --not-a-mode >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 64 ]
+
+# A failed dispatch is still one attempt per boot; the watcher never retries it.
+rm -f "$DIRTYINIT_WATCH_STATE_DIR/attempted.$(cat /proc/sys/kernel/random/boot_id)"
+export KSUINIT_TEST_RC=17
+rc=0
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/fail.out" 2>&1 || rc=$?
+[ "$rc" -eq 17 ]
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 2 ]
+unset KSUINIT_TEST_RC
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/fail-repeat.out" 2>&1
+grep -Fq 'ALREADY_ATTEMPTED' "$TMP/fail-repeat.out"
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 2 ]
+
 echo 'DIRTYINIT_WATCHDOG_TESTS_PASS: identity gate, init gate, one-shot marker, idempotency, invalid mode'
