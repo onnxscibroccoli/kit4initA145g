@@ -29,8 +29,7 @@ exit 1
 SH
 cat > "$TMP/rish-hang" <<'SH'
 #!/bin/sh
-sleep 10
-cat "$KSU_TEST_RISH_OUTPUT"
+exec sleep 10
 SH
 chmod 0755 "$TMP/dirtyinit" "$TMP/loader" "$TMP/rish-good" "$TMP/rish-unavailable" "$TMP/rish-hang"
 
