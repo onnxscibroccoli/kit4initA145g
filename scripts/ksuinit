@@ -1,0 +1,42 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Canonical current-boot entrypoint: verify existing KSU first, otherwise run
+# the full documented SamsungRootKit -> DirtyInit -> ~/init workflow.
+set -Eeuo pipefail
+
+INIT="${BROCCOLI_INIT:-$HOME/init}"
+DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}"
+RISH_BIN="${KSU_RISH_BIN:-$(command -v rish || true)}"
+
+log() { printf 'KSUINIT:%s %s\n' "$1" "$2"; }
+fail() { log FAILED "$*"; exit 1; }
+
+# KSU may deny direct Termux access to @dfi_init after the root transition.
+# Therefore check the healthy KSU/rish fast path before touching DirtyInit.
+if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ]; then
+  if STATE="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)"; then
+    UID_NOW="$(printf '%s\n' "$STATE" | sed -n '1p')"
+    CTX_NOW="$(printf '%s\n' "$STATE" | sed -n '2p')"
+    SELF_NS="$(printf '%s\n' "$STATE" | sed -n '3p')"
+    PID1_NS="$(printf '%s\n' "$STATE" | sed -n '4p')"
+    if [ "$UID_NOW" = "0" ] &&
+       [ "$CTX_NOW" = "u:r:ksu:s0" ] &&
+       [ -n "$SELF_NS" ] && [ "$SELF_NS" = "$PID1_NS" ] &&
+       printf '%s\n' "$STATE" | grep -Eq '^kernelsu[[:space:]]' &&
+       printf '%s\n' "$STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' &&
+       printf '%s\n' "$STATE" | grep -Fxq 'android15-6.6'; then
+      printf '%s\n' "$STATE"
+      log VERIFIED "existing KSU root handoff healthy; no bootstrap mutation needed"
+      exit 0
+    fi
+  fi
+fi
+
+[ -x "$DIRTYINIT" ] || fail "DirtyInit client missing; run SamsungRootKit and initialize DirtyInit for this boot"
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay unavailable: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "DirtyInit is not UID 0"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit is not in init context"
+[ -x "$INIT" ] || fail "canonical bootstrap missing: $INIT"
+
+log INIT_CONTEXT_VERIFIED "uid=0 context=u:r:init:s0"
+log EXEC "running canonical ~/init; it reconciles overlays, hosts, DNS, DISU, then KernelSU"
+exec /data/data/com.termux/files/usr/bin/bash "$INIT"
