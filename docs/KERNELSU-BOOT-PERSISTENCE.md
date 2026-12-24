@@ -38,7 +38,7 @@ References:
 | Current boot acceptance | FAIL: `KERNELSU_BOOT_CHECK_EXIT=1` |
 | Two-cold-boot acceptance | NOT_PROVEN |
 
-The pre-existing log contained a successful entry at `2026-12-24T02:03:23-05:00`, but it had no boot ID. The current boot uptime was already 446 seconds at 02:12, placing that success before the current boot. It must not be counted as a pass for this boot. The manually invoked current-boot probe appended a failure at 02:11:45-05:00.
+The pre-existing log contained a successful entry at `2026-12-24T02:03:23-05:00`, but it had no boot ID and therefore cannot be reliably assigned to the current boot. It must not be counted as a cold-boot pass. The manually invoked probe at 02:11:45-05:00 and repeated at 02:13:14-05:00 on boot ID `5de89621-363a-4a6d-9ecd-feebc27b5a8a` both found the LKM absent and no independent UID 0 executor.
 
 The Termux:Boot package is installed (`pm path com.termux.boot` returned its APK path). However, the current boot did not produce a boot-hook log entry automatically before the manual probe. Automatic receiver execution for this boot is therefore NOT_PROVEN.
 
