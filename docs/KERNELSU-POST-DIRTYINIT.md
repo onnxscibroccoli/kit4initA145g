@@ -164,3 +164,10 @@ Do not change global Umount-modules defaults, either target UID profile, NeoZygi
 - Corrected the fixture in commit `73c6ed1ff21e0002bef98522d486beb6327a094a` so the pre-post-fs-data monitor probe returns failure; added the lifecycle comment in `1840720d26fac81055d2ab17aba543055d847de3`. The corrected commits have not yet produced a new workflow run in the Actions query. Therefore the new shell test is NOT_YET_CI_VERIFIED. The other jobs from #51685262212 were still running at the last status query.
 - A foreground `zygisk-ptrace64 trace 842` process remains the last RDC command issued. The RDC process-control and kill requests are pending; device inventory still lists the phone Online but its last-seen timestamp is stale. No device reboot was confirmed or requested. The tracer state, SystemServer health and Sui marker must be re-read after RDC reconnects.
 - Do not report Sui operational until the current-boot marker matches the current SystemServer PID, the Sui Binder endpoint is published, and `rish -c 'id -u'` succeeds.
+
+ 
+### CI validation correction — 2026-12-24 18:28 EST
+
+- The corrected test fixture and post-fs-data bootstrap passed GitHub Actions run #51685500426 (run 112) with all four jobs successful: Shell/Python + regression suite, SM-A146U DEX loader JAR, KernelSU LKM, and libksud.so C ABI/JNI build.
+- The Shell/Python job explicitly ran `bash -n` over the KernelSU scripts and all unit suites, including `tests/kernelsu-preflight.test.sh` and `tests/ksuinit.test.sh`; it completed successfully.
+- This proves repository build/test health for the updated branch. It does not prove the live phone's Sui injection, Binder service or rish path; those remain pending RDC reconnection and device-side acceptance.
