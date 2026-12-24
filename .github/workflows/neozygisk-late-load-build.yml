@@ -6,6 +6,7 @@ on:
     branches: [feat/kernelsu-lkm-a146u]
     paths:
       - ".github/workflows/neozygisk-late-load-build.yml"
+      - "docs/NEOZYGISK-LATE-LOAD-CANDIDATE.md"
 
 permissions:
   contents: read
