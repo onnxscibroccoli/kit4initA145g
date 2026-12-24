@@ -68,6 +68,7 @@ export HOME="$TMP/home"
 export BROCCOLI_DEXEC_BIN="$TMP/dirtyinit"
 export KSU_LOADER="$TMP/loader"
 export KSU_SU_BIN="$TMP/su"
+export KSU_SU_CANDIDATES="$TMP/su"
 export KSU_TEST_SU_OUTPUT="$TMP/ksu-state"
 export KSU_TEST_LKM_LOADED="$TMP/lkm-loaded"
 export KSU_SU_TIMEOUT_SECONDS=2
@@ -114,6 +115,7 @@ exit 1
 SH
 chmod 0755 "$TMP/su-stub"
 export KSU_SU_BIN="$TMP/su-stub"
+export KSU_SU_CANDIDATES="$TMP/su-stub"
 export KSU_TEST_SU_FAIL=1
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
@@ -122,6 +124,7 @@ grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/check.out"
 
 # A stuck rish endpoint is bounded and cannot hang initialization.
 export KSU_SU_BIN="$TMP/su"
+export KSU_SU_CANDIDATES="$TMP/su"
 export KSU_TEST_SU_FAIL=0
 export KSU_RISH_BIN="$TMP/rish-hang"
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
@@ -136,6 +139,7 @@ exit 1
 SH
 chmod 0755 "$TMP/su-stub"
 export KSU_SU_BIN="$TMP/su-stub"
+export KSU_SU_CANDIDATES="$TMP/su-stub"
 export KSU_TEST_SU_FAIL=1
 export KSU_LKM_MARKER="$TMP/lkm-only.marker"
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_LKM_MARKER"
