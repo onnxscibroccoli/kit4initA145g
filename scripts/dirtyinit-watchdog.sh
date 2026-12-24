@@ -116,7 +116,8 @@ cleanup_lock() {
   fi
   if [ "$owner_boot" = "$BOOT_ID" ] && [ "$owner_pid" = "${BASHPID}" ]; then rm -rf "$LOCK_DIR"; fi
 }
-trap cleanup_lock EXIT HUP INT TERM
+trap cleanup_lock EXIT
+trap 'exit 0' HUP INT TERM
 log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID pid=${BASHPID}"
 while [ ! -e "$ATTEMPT_MARKER" ]; do
   rc=0
