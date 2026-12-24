@@ -50,7 +50,7 @@ fi
 
 echo "--- NeoZygisk ---"
 if [ -f "$NEO/module.prop" ]; then
-    echo "NEO_ACTIVE_VERSION=$(prop "$NEO" version)"
+    echo "NEO_MODULE_PROP_VERSION=$(prop "$NEO" version)"
 else
     warn "NeoZygisk has no active module.prop"
 fi
