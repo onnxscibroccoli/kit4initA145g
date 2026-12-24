@@ -65,17 +65,16 @@ export KSU_TEST_RISH_OUTPUT="$TMP/good"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/good.out"
 grep -Fq 'KSU:VERIFIED' "$TMP/good.out"
 
-# Namespace mismatch is a hard failure when rish is available and responding.
+# Namespace mismatch leaves the separate root-handoff gate unproven without
+# undoing or blocking the already verified LKM initialization.
 export KSU_TEST_RISH_OUTPUT="$TMP/bad-ns"
-if bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/bad.out" 2>&1; then
-  echo 'FAIL: namespace mismatch was accepted' >&2
-  exit 1
-fi
-grep -Fq 'KSU rish mount namespace mismatch' "$TMP/bad.out"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/bad.out"
+grep -Fq 'KSU:LKM_VERIFIED' "$TMP/bad.out"
+grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/bad.out"
 
 # Check-only must use the non-mutating native probe path.
 export KSU_RISH_BIN="$TMP/rish-unavailable"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
 
-echo 'KERNELSU_PREFLIGHT_TESTS_PASS: init-context, DEXEC LKM, rish-unavailable separation, root handoff, namespace fail-closed, check-only'
+echo 'KERNELSU_PREFLIGHT_TESTS_PASS: init-context, DEXEC LKM, rish-unavailable separation, root handoff, namespace handoff not-proven, check-only'
