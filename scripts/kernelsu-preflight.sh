@@ -23,6 +23,9 @@ RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
 LATE_LOAD_TIMEOUT="${KSU_LATE_LOAD_TIMEOUT_SECONDS:-60}"
+POST_FS_DATA_TIMEOUT="${KSU_POST_FS_DATA_TIMEOUT_SECONDS:-60}"
+POST_FS_DATA_MARKER="${KSU_POST_FS_DATA_MARKER:-$HOME/.cache/kernelsu-post-fs-data.$BOOT_ID}"
+POST_FS_DATA_LOG="${KSU_POST_FS_DATA_LOG:-$HOME/ksu-post-fs-data.$BOOT_ID.log}"
 LOADER_TIMEOUT="${KSU_LOADER_TIMEOUT_SECONDS:-240}"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
 LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$HOME/.cache/kernelsu-late-load.$BOOT_ID}"
@@ -53,12 +56,13 @@ resolve_ksu_su() {
   done
   return 1
 }
-for n in "$KSU_SU_TIMEOUT" "$RISH_TIMEOUT" "$LATE_LOAD_TIMEOUT" "$LOADER_TIMEOUT"; do
+for n in "$KSU_SU_TIMEOUT" "$RISH_TIMEOUT" "$LATE_LOAD_TIMEOUT" "$POST_FS_DATA_TIMEOUT" "$LOADER_TIMEOUT"; do
   case "$n" in ''|*[!0-9]*) die "invalid timeout value: $n" ;; esac
 done
 [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || die "KSU_SU_TIMEOUT_SECONDS must be 1..30"
 [ "$RISH_TIMEOUT" -ge 1 ] && [ "$RISH_TIMEOUT" -le 30 ] || die "KSU_RISH_TIMEOUT_SECONDS must be 1..30"
 [ "$LATE_LOAD_TIMEOUT" -ge 10 ] && [ "$LATE_LOAD_TIMEOUT" -le 180 ] || die "KSU_LATE_LOAD_TIMEOUT_SECONDS must be 10..180"
+[ "$POST_FS_DATA_TIMEOUT" -ge 10 ] && [ "$POST_FS_DATA_TIMEOUT" -le 180 ] || die "KSU_POST_FS_DATA_TIMEOUT_SECONDS must be 10..180"
 [ "$LOADER_TIMEOUT" -ge 30 ] && [ "$LOADER_TIMEOUT" -le 600 ] || die "KSU_LOADER_TIMEOUT_SECONDS must be 30..600"
 
 verify_ksu_root() {
@@ -80,6 +84,61 @@ verify_ksu_root() {
   log ROOT_VERIFIED "UID=0; u:r:ksu:s0; LKM Live; KMI=android15-6.6; mount namespace matches PID 1"
 }
 
+verify_sui_zygisk() {
+  [ -n "$KSU_SU_BIN" ] && [ -x "$KSU_SU_BIN" ] || {
+    log SUI_ZYGISK_CHECK_UNAVAILABLE "KernelSU su binary unavailable for Sui injection inspection"
+    return 1
+  }
+
+  local state current_boot system_server_pid monitor_pid socket_state marker_boot marker_pid
+  state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c '
+    [ -d /data/adb/modules/zygisk-sui ] && echo sui_module=present || echo sui_module=missing
+    [ -d /data/adb/modules/zygisksu ] && echo provider_module=present || echo provider_module=missing
+    printf "current_boot=%s\n" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+    printf "system_server_pid=%s\n" "$(pidof system_server 2>/dev/null || echo none)"
+    printf "monitor_pid=%s\n" "$(pidof zygisk-ptrace64 2>/dev/null || echo none)"
+    if [ -S /data/adb/neozygisk/init_monitor ]; then echo socket_state=present; else echo socket_state=missing; fi
+    if [ -r /data/adb/sui/system_server_zygisk ]; then
+      printf "marker_boot=%s\n" "$(sed -n "1p" /data/adb/sui/system_server_zygisk)"
+      printf "marker_pid=%s\n" "$(sed -n "2p" /data/adb/sui/system_server_zygisk)"
+    else
+      echo marker_boot=missing
+      echo marker_pid=missing
+    fi
+  ' 2>&1)" || {
+    log SUI_ZYGISK_CHECK_FAILED "could not read Sui/NeoZygisk runtime state"
+    return 1
+  }
+
+  printf '%s\n' "$state" | grep -Fxq 'sui_module=present' || {
+    log SUI_MODULE_NOT_INSTALLED "zygisk-sui module directory is absent"
+    return 1
+  }
+  printf '%s\n' "$state" | grep -Fxq 'provider_module=present' || {
+    log SUI_ZYGISK_PROVIDER_MISSING "NeoZygisk module directory is absent"
+    return 1
+  }
+
+  current_boot="$(printf '%s\n' "$state" | sed -n 's/^current_boot=//p' | head -n1)"
+  system_server_pid="$(printf '%s\n' "$state" | sed -n 's/^system_server_pid=//p' | head -n1)"
+  monitor_pid="$(printf '%s\n' "$state" | sed -n 's/^monitor_pid=//p' | head -n1)"
+  socket_state="$(printf '%s\n' "$state" | sed -n 's/^socket_state=//p' | head -n1)"
+  marker_boot="$(printf '%s\n' "$state" | sed -n 's/^marker_boot=//p' | head -n1)"
+  marker_pid="$(printf '%s\n' "$state" | sed -n 's/^marker_pid=//p' | head -n1)"
+
+  if [ -z "$monitor_pid" ] || [ "$monitor_pid" = none ] || [ "$socket_state" != present ]; then
+    log SUI_ZYGISK_MONITOR_NOT_READY "monitor_pid=\${monitor_pid:-none}; init_monitor_socket=$socket_state"
+    return 1
+  fi
+  if [ -n "$current_boot" ] && [ "$marker_boot" = "$current_boot" ] &&
+     [ -n "$system_server_pid" ] && [ "$marker_pid" = "$system_server_pid" ]; then
+    log SUI_SYSTEM_SERVER_INJECTED "current_boot=$current_boot; system_server_pid=$system_server_pid; monitor_pid=$monitor_pid"
+    return 0
+  fi
+  log SUI_SYSTEM_SERVER_INJECTION_PENDING "current_boot=$current_boot; system_server_pid=\${system_server_pid:-none}; marker_boot=\${marker_boot:-missing}; marker_pid=\${marker_pid:-missing}; monitor_pid=$monitor_pid"
+  return 1
+}
+
 verify_sui_rish() {
   if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] &&
      timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1; then
@@ -89,7 +148,41 @@ verify_sui_rish() {
   fi
 }
 
+run_post_fs_data() {
+  if [ -f "$POST_FS_DATA_MARKER" ]; then
+    log POST_FS_DATA_ALREADY_RUN "current boot post-fs-data marker exists: $POST_FS_DATA_MARKER"
+    return 0
+  fi
+
+  [ -n "$KSU_SU_BIN" ] && [ -x "$KSU_SU_BIN" ] || die "KernelSU su binary unavailable for ksud post-fs-data"
+  mkdir -p "$(dirname "$POST_FS_DATA_MARKER")"
+
+  # If NeoZygisk's post-fs-data hook has already been started manually or by
+  # init, do not execute it a second time and create duplicate monitors.
+  # A stale socket alone is never sufficient: require a live monitor process.
+  if timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'pidof zygisk-ptrace64 >/dev/null 2>&1 && [ -S /data/adb/neozygisk/init_monitor ]' >/dev/null 2>&1; then
+    printf 'boot_id=%s\nsource=verified-running-NeoZygisk-monitor\n' "$BOOT_ID" >"$POST_FS_DATA_MARKER.tmp.$"
+    chmod 0600 "$POST_FS_DATA_MARKER.tmp.$"
+    mv -f "$POST_FS_DATA_MARKER.tmp.$" "$POST_FS_DATA_MARKER"
+    log POST_FS_DATA_MONITOR_ALREADY_ACTIVE "NeoZygisk monitor and current-boot socket are present; avoided duplicate hook execution"
+    return 0
+  fi
+
+  if timeout "$POST_FS_DATA_TIMEOUT" "$KSU_SU_BIN" -M -c '/data/adb/ksud post-fs-data' >"$POST_FS_DATA_LOG" 2>&1; then
+    cat "$POST_FS_DATA_LOG"
+    printf 'boot_id=%s\ncommand=ksud post-fs-data\n' "$BOOT_ID" >"$POST_FS_DATA_MARKER.tmp.$"
+    chmod 0600 "$POST_FS_DATA_MARKER.tmp.$"
+    mv -f "$POST_FS_DATA_MARKER.tmp.$" "$POST_FS_DATA_MARKER"
+    log POST_FS_DATA_VERIFIED "KernelSU post-fs-data module hooks completed"
+  else
+    rc=$?
+    cat "$POST_FS_DATA_LOG" >&2 || true
+    die "ksud post-fs-data failed or timed out (rc=$rc); inspect $POST_FS_DATA_LOG"
+  fi
+}
+
 run_late_load() {
+  run_post_fs_data
   if [ -f "$LATE_LOAD_MARKER" ]; then
     log LATE_LOAD_ALREADY_RUN "current boot late-load marker exists: $LATE_LOAD_MARKER"
     return 0
@@ -109,6 +202,7 @@ run_late_load() {
 
 if [ "$MODE" = "--check-only" ]; then
   if verify_ksu_root; then
+    verify_sui_zygisk || true
     verify_sui_rish
     exit 0
   fi
@@ -161,6 +255,7 @@ fi
 
 run_late_load
 verify_ksu_root || die "KernelSU root verification failed after ksud late-load"
+verify_sui_zygisk || true
 verify_sui_rish
 log INITIALIZED "KernelSU root and module lifecycle verified; Sui API bridge reported separately"
 exit 0
