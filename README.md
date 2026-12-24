@@ -436,3 +436,8 @@ Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/s
 ## KernelSU device-readiness checkpoint — 2026-12-21
 
 Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readiness-20261221.md](notes/kernelsu-device-readiness-20261221.md). The device confirms SCS and CFI are disabled and exposes the stock module vermagic, but exact `Module.symvers`, matching kernel build artifacts, signing requirements and KDP/DEFEX source compatibility are not established. No custom module was loaded; a vermagic-only build is not accepted as safe.
+
+
+## KernelSU / NeoZygisk / Sui runtime acceptance
+
+The SM-A146U KernelSU runtime and the pending NeoZygisk/Sui module activation state are tracked on feat/kernelsu-lkm-a146u. Use [scripts/verify-zygisk-runtime.sh](scripts/verify-zygisk-runtime.sh) for read-only device verification and [docs/ZYGISK-RUNTIME-ACCEPTANCE.md](docs/ZYGISK-RUNTIME-ACCEPTANCE.md) for activation gates and functional acceptance. Do not manually promote /data/adb/modules_update; KernelSU applies staged updates through its supported reboot lifecycle.

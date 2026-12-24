@@ -7,6 +7,9 @@ on:
     paths:
       - ".github/workflows/build-kernelsu-a146u.yml"
       - "kernelsu/**"
+      - "docs/ZYGISK-RUNTIME-ACCEPTANCE.md"
+      - "scripts/verify-zygisk-runtime.sh"
+      - "tests/test-zygisk-runtime-verifier.sh"
       - "scripts/verify-kernelsu-ko-a146u.py"
       - "scripts/kernelsu-a146u-stage.sh"
       - "scripts/launch-kernelsu-a146u-loader.sh"
@@ -41,6 +44,8 @@ jobs:
           bash -n scripts/kernelsu-a146u-load.sh
           bash -n scripts/kernelsu-a146u-stage.sh
           sh -n scripts/launch-kernelsu-a146u-loader.sh
+          sh -n scripts/verify-zygisk-runtime.sh
+          bash tests/test-zygisk-runtime-verifier.sh
           python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py
 
       - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
