@@ -71,7 +71,7 @@ esac
 acquire_lock() {
   local owner_boot="" owner_pid="" attempt stale
   mkdir -p "$STATE_DIR"
-  for attempt in 1 2 3; do
+  for attempt in 1 2 3 4 5; do
     if mkdir "$LOCK_DIR" 2>/dev/null; then
       {
         printf 'boot_id=%s\n' "$BOOT_ID"
@@ -117,7 +117,7 @@ cleanup_lock() {
   if [ "$owner_boot" = "$BOOT_ID" ] && [ "$owner_pid" = "${BASHPID}" ]; then rm -rf "$LOCK_DIR"; fi
 }
 trap cleanup_lock EXIT HUP INT TERM
-log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID pid=$"
+log "DAEMON_STARTED interval_seconds=$INTERVAL boot_id=$BOOT_ID pid=${BASHPID}"
 while [ ! -e "$ATTEMPT_MARKER" ]; do
   rc=0
   run_once || rc=$?
