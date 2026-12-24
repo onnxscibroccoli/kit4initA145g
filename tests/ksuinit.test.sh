@@ -80,6 +80,8 @@ touch "$KSU_LATE_LOAD_MARKER"
 bash "$ROOT/scripts/ksuinit" > "$TMP/full.out" 2>&1
 grep -Fq 'KSUINIT:KSU_ROOT_VERIFIED' "$TMP/full.out"
 grep -Fq 'KSUINIT:COMPLETE' "$TMP/full.out"
+[ -f "$HOME/.ksu-env.sh" ]
+grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
 [ ! -e "$TMP/ksuinit.log" ]
 
 # KSU root is healthy but Sui is not: report SUI_PENDING and do not rerun init.
@@ -106,6 +108,9 @@ bash "$ROOT/scripts/ksuinit" > "$TMP/fallback.out" 2>&1 || rc=$?
 [ "$rc" -eq 2 ]
 grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/fallback.out"
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/fallback.out"
+grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
+grep -Fq "export KSU_DIRTYINIT=$TMP/dirtyinit" "$HOME/.ksu-env.sh"
+grep -Fq "export BROCCOLI_DEXEC_BIN=$TMP/dirtyinit-stable-v2" "$HOME/.ksu-env.sh"
 
 # A successful init without a verified KSU root shell must fail closed.
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
@@ -157,6 +162,7 @@ set -e
 [ "$rc" -eq 2 ]
 grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/lkm-only.out"
 grep -Fq 'KSUINIT:ROOT_SHELL_PENDING' "$TMP/lkm-only.out"
+grep -Fq 'export KSU_ROOT_VECTOR=dirtyinit-init-context' "$HOME/.ksu-env.sh"
 [ -f "$KSU_LKM_MARKER" ]
 
 echo 'KSUINIT_TESTS_PASS: KSU-root fast path, Sui pending, late-load marker, DirtyInit fallback, fail-closed, rish timeout'
