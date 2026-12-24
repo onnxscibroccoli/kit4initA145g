@@ -185,3 +185,8 @@ Upstream references:
 - NeoZygisk control/status/trace modes and kernel_umount requirement: https://context7.com/jingmatrix/neozygisk
 - NeoZygisk source: https://github.com/jingmatrix/neozygisk
 - KernelSU boot-stage order (post-fs-data runs module post-fs-data.sh before Zygote starts): https://github.com/tiann/KernelSU/blob/main/website/docs/guide/module.md
+### Latest CI — 2026-12-24 18:40 EST
+
+- Run #51685971542 completed 4/4 green: Shell/Python regression suite, SM-A146U KernelSU LKM, DEX loader JAR and libksud.so.
+- Added a negative regression case proving that an enabled global kernel_umount feature prevents Sui injection acceptance. The test and script-comment commits are included in run #51686171903, queued at the last query; the negative case is not yet CI-verified.
+- The device-side Sui injection and Binder/rish acceptance remain pending RDC reconnection.
