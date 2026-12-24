@@ -1,8 +1,8 @@
 # KernelSU boot persistence and mount-namespace verification
 
-**Target:** Samsung Galaxy A14 5G SM-A146U, Android 15 / API 35, arm64  
-**Kernel:** 6.6.127-android15-8-abA146USQUKEZJ3-4k  
-**Repository branch at implementation:** feat/disu-kali-production-rc1  
+**Target:** Samsung Galaxy A14 5G SM-A146U, Android 15 / API 35, arm64
+**Kernel:** 6.6.127-android15-8-abA146USQUKEZJ3-4k
+**Repository branch at implementation:** feat/disu-kali-production-rc1
 **Evidence date:** 2026-12-24
 
 ## Terminology: loaded is not mounted
