@@ -22,8 +22,7 @@ cat "$KSU_TEST_RISH_OUTPUT"
 SH
 cat > "$TMP/rish-hang" <<'SH'
 #!/bin/sh
-sleep 10
-cat "$KSU_TEST_RISH_OUTPUT"
+exec sleep 10
 SH
 cat > "$TMP/init-good" <<'SH'
 #!/bin/sh
