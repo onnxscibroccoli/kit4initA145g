@@ -121,9 +121,18 @@ verify_sui_zygisk() {
     return 1
   }
 
-  printf '%s\n' "$state" | grep -E '^(neozygisk_status|ksu_feature)=' | while IFS= read -r line; do
+  printf '%s\n' "$state" | grep -E '^(neozygisk_status|ksu_feature|kernel_umount_value|kernel_umount_ownership)=' | while IFS= read -r line; do
     log SUI_DIAGNOSTIC "$line"
   done
+
+  local kernel_umount_status kernel_umount_owner
+  kernel_umount_status="$(printf '%s\n' "$state" | sed -n 's/^kernel_umount_value=Status: //p' | head -n1)"
+  kernel_umount_owner="$(printf '%s\n' "$state" | sed -n 's/^kernel_umount_ownership=//p' | head -n1)"
+  if [ "$kernel_umount_status" != disabled ]; then
+    log SUI_KERNEL_UMOUNT_NOT_READY "kernel_umount_status=${kernel_umount_status:-unknown}; ownership=${kernel_umount_owner:-unknown}; NeoZygisk requires this global feature disabled"
+    return 1
+  fi
+  log SUI_KERNEL_UMOUNT_DISABLED "kernel_umount feature is disabled; ownership=${kernel_umount_owner:-unknown}"
 
   printf '%s\n' "$state" | grep -Fxq 'sui_module=present' || {
     log SUI_MODULE_NOT_INSTALLED "zygisk-sui module directory is absent"
