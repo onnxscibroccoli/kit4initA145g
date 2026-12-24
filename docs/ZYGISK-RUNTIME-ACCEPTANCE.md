@@ -21,7 +21,7 @@ Use the documented manual chain:
 3. Confirm `~/dirtyinit id` returns UID 0 and `u:r:init:s0`.
 4. Run `bash "$HOME/kit4initA145g/scripts/ksuinit"`.
 5. The wrapper checks an existing KSU/rish root handoff first. If not healthy, it verifies DirtyInit and invokes `~/init`.
-6. `~/init` reconciles OverlayFS, approved hosts, Broccoli DNS, and DISU before running the KernelSU preflight.
+6. `~/init` reconciles OverlayFS and approved hosts first; DISU broker/Manager UID next (the Kali DNS listener depends on DISU); Broccoli DNS after that; KernelSU preflight last.
 7. The preflight uses the firmware-matched JNI loader through DirtyInit DEXEC; it does not require Termux `su`, raw `insmod`, or a direct `ksud` exec from the init domain.
 
 Use `bash scripts/kernelsu-preflight.sh --check-only` for a non-mutating native probe. Use `--ensure` only after the current-boot SamsungRootKit and DirtyInit stages are complete.
