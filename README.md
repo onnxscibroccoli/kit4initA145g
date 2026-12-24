@@ -8,6 +8,28 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 - **SamsungRootKit**: https://github.com/shangu2003/SamsungRootKit (forked to https://github.com/onnxscibroccoli/SamsungRootKit)
 - XDA Thread: https://xdaforums.com/t/root-dirtyinit-universal-no-config-u-r-init-s0-root-for-all-samsung-devices.4802242/
 
+## KernelSU LKM Live Milestone — SM-A146U (2026-12-23)
+
+Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n`, `CONFIG_SHADOW_CALL_STACK=n`, exact `vermagic`, live `module_layout=0x93b4d7ac`, 235/235 live `/proc/kallsyms` symbols resolved) loaded live in RAM on **SM-A146U** via the DEFEX SafePlace-compliant `/system/bin/app_process` + `libksud.so` JNI loader (`REPORT-013`, `VERIFIED_BY_EXECUTION`, zero block/boot writes, zero panic).
+
+![SM-A146U KernelSU Manager Working in Jailbreak Mode (LKM, 2026-12-23)](docs/assets/sm-a146u-kernelsu-lkm-working-2026-12-23.png)
+
+### Verified On-Device State (Screenshot + `REPORT-013`)
+
+- **KernelSU Manager Status:** `Working [Jailbreak mode]`
+- **KernelSU Version / Mode:** `32687-5 Custom` (`LKM`)
+- **Manager:** `samsung-v2.2 (32687-5)`
+- **Kernel:** `6.6.127-android15-8-abA146USQUKEZJ3-4k`
+- **Device:** `Samsung Galaxy A14 5G` (`SM-A146U`)
+- **Fingerprint:** `samsung/a14xmsq/a14xm:15/AP3A.240905.015.A2/A146USQUKEZJ3:user/release-keys`
+- **Loader Result (`REPORT-013`):** `LOAD_RC=0`, `HAS_KSU_AFTER=1`, `APP_PROCESS_EXIT=0`
+- **SELinux / Seccomp Observed:** `SELinux status: Enforcing`, `Seccomp status: Filter`
+
+### Follow-Up Engineering Fix (`DIRECTIVE-014`, Commit `8a26f4b`, CI Run `51498332550`)
+
+- Because upstream `diabl0w/KernelSU` (`samsung-v2.2`, `kernel/core/init.c`) unconditionally flipped SELinux from Permissive (`0`) to Enforcing (`1`) on late-load (confirmed by `SELinux status: Enforcing` in the screenshot), post-load Termux calls to `/data/local/tmp/disu/bin/su` returned `Permission denied` (exit 126).
+- Branch `feat/kernelsu-lkm-a146u` adds an opt-in `preserve_permissive=1` module parameter to `kernelsu-a146u.ko` (default in `scripts/kernelsu-a146u-load.sh`, with `--enforce` to opt into Enforcing) plus in-process `u:r:su:s0` post-load kernel auditing (`nativePostLoadAudit()`) in `libksud.so` without modifying `broccoli-core`, the DISU production broker, or mandatory `/system/etc/hosts` checks. See [`kernelsu/README.md`](kernelsu/README.md) and [Issue #2 `DIRECTIVE-014`](https://github.com/onnxscibroccoli/kit4initA145g/issues/2#issuecomment-8018756858).
+
 ## Instructions
 
 See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script provides a Termux entrypoint to reactivate the existing OverlayFS after reboot.
