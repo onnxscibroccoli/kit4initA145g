@@ -1,0 +1,47 @@
+# KernelSU automatic activation policy
+
+The device's KernelSU build uses the standard module state markers:
+
+- \`/data/adb/modules/<id>/disable\` means disabled.
+- New installs are staged under \`/data/adb/modules_update/<id>\`.
+- KernelSU's \`on_post_fs_data()\` runs common \`/data/adb/post-fs-data.d\` scripts **before** \`handle_updated_modules()\`.
+- During update rotation, KernelSU preserves an existing module's user-disabled state by copying its old \`disable\` marker into the new directory.
+
+The source for this device branch (\`diabl0w/KernelSU@samsung-v2.2\`) confirms that a fresh install is enabled by default unless a disable marker is present, and that update rotation preserves the old module's disabled state.
+
+## Broccoli policy
+
+\`scripts/ksu-auto-enable-modules.sh\` is installed as:
+
+\`/data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh\`
+
+Before KernelSU rotates staged updates, it removes a staged \`disable\` marker only when the currently installed module was not already disabled. This means:
+
+- New modules are enabled automatically at the next boot, even if their staged payload contains a disable marker.
+- Updates to currently enabled modules are not left disabled by a staged marker.
+- A module that the user had already disabled remains disabled; KernelSU recreates the old marker during update rotation.
+- Pending removals are untouched.
+- Active module directories are never edited by this script.
+- It does not enable/disable the Zygisk framework, alter module contents, or request a reboot.
+
+To intentionally disable a module, use KernelSU Manager or \`ksud module disable <id>\` after installation. That creates the authoritative marker in \`/data/adb/modules/<id>/disable\`, which this policy preserves.
+
+## Install / verify
+
+The repository script is tested with isolated fixtures:
+
+\`\`\`bash
+bash -n scripts/ksu-auto-enable-modules.sh
+bash tests/ksu-auto-enable-modules.test.sh
+\`\`\`
+
+On-device installation is performed only after tests pass:
+
+\`\`\`bash
+su -M -c 'mkdir -p /data/adb/post-fs-data.d'
+su -M -c 'cp "$HOME/kit4initA145g/scripts/ksu-auto-enable-modules.sh" /data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh'
+su -M -c 'chmod 0755 /data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh'
+su -M -c 'restorecon /data/adb/post-fs-data.d /data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh 2>/dev/null || true'
+\`\`\`
+
+A live post-fs-data execution is proven only after the next boot. No reboot is initiated by this installer or policy.
