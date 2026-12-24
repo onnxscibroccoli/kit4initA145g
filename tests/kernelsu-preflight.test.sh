@@ -19,9 +19,14 @@ case "$*" in
     if [ -f "$KSU_TEST_LKM_LOADED" ]; then echo 'HAS_KSU_BEFORE=1'; else echo 'HAS_KSU_BEFORE=0'; fi
     ;;
   *)
-    touch "$KSU_TEST_LKM_LOADED"
-    echo 'LOAD_RC=0'
-    echo 'HAS_KSU_AFTER=1'
+    if [ -f "$KSU_TEST_LKM_LOADED" ]; then
+      echo 'HAS_KSU_BEFORE=1'
+      echo 'KSU_A146U:ALREADY_LOADED'
+    else
+      touch "$KSU_TEST_LKM_LOADED"
+      echo 'LOAD_RC=0'
+      echo 'HAS_KSU_AFTER=1'
+    fi
     ;;
 esac
 SH
