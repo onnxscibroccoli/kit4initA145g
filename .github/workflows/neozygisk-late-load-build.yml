@@ -45,9 +45,12 @@ jobs:
           release_zip="$(find module/build/outputs/release -type f -name 'NeoZygisk-v*-release.zip' -print -quit)"
           test -n "$release_zip"
           unzip -t "$release_zip"
-          unzip -l "$release_zip" | grep -E 'late-load.sh|zygisk-ptrace64|module.prop'
-          unzip -p "$release_zip" '*/late-load.sh' | grep -F 'stage late-load'
-          unzip -p "$release_zip" '*/module.prop' | grep -E '^(id|version|versionCode|managedFeatures)='
+          unzip -l "$release_zip" | grep -F 'late-load.sh'
+          unzip -l "$release_zip" | grep -F 'bin/arm64-v8a/zygiskd'
+          unzip -l "$release_zip" | grep -F 'lib/arm64-v8a/libzygisk_ptrace.so'
+          unzip -p "$release_zip" late-load.sh | grep -F 'stage late-load'
+          unzip -p "$release_zip" customize.sh | grep -F 'zygisk-ptrace64'
+          unzip -p "$release_zip" module.prop | grep -E '^(id|version|versionCode|managedFeatures)='
           mkdir -p dist
           cp "$release_zip" dist/
           sha256sum dist/*.zip | tee dist/SHA256SUMS
