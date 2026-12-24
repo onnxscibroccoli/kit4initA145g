@@ -27,7 +27,12 @@ cat > "$TMP/rish-unavailable" <<'SH'
 echo 'Server is not running' >&2
 exit 1
 SH
-chmod 0755 "$TMP/dirtyinit" "$TMP/loader" "$TMP/rish-good" "$TMP/rish-unavailable"
+cat > "$TMP/rish-hang" <<'SH'
+#!/bin/sh
+sleep 10
+cat "$KSU_TEST_RISH_OUTPUT"
+SH
+chmod 0755 "$TMP/dirtyinit" "$TMP/loader" "$TMP/rish-good" "$TMP/rish-unavailable" "$TMP/rish-hang"
 
 cat > "$TMP/good" <<'EOF'
 0
@@ -71,6 +76,14 @@ export KSU_TEST_RISH_OUTPUT="$TMP/bad-ns"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/bad.out"
 grep -Fq 'KSU:LKM_VERIFIED' "$TMP/bad.out"
 grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/bad.out"
+
+# A stuck rish endpoint must be bounded; it cannot hang the init transaction.
+export KSU_RISH_BIN="$TMP/rish-hang"
+export KSU_RISH_TIMEOUT_SECONDS=1
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/hang.out"
+grep -Fq 'KSU:LKM_VERIFIED' "$TMP/hang.out"
+grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/hang.out"
+unset KSU_RISH_TIMEOUT_SECONDS
 
 # Check-only must use the non-mutating native probe path.
 export KSU_RISH_BIN="$TMP/rish-unavailable"
