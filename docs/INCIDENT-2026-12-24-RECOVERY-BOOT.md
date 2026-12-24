@@ -66,3 +66,8 @@ After explicit root-log collection approval:
 - DirtyInit still returns no valid identity from its relay, so KSUINIT has not been dispatched.
 - SELinux mode could not be read from the unprivileged Termux shell. The explicit privileged setenforce 0 + log collection command was presented for approval; it has not executed unless the user approves it in the device prompt.
 - GitHub Actions incident run: https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51679000935 (running at time of update).
+
+
+## Additional recovery candidate to correlate
+
+The KernelSU post-fs-data auto-enable hook was installed before the incident boot. It only processes directories in /data/adb/modules_update and removes a staged disable marker when the corresponding installed module was not already user-disabled. If modules_update contained a newly staged module or update, that module could have become active on that boot. This is a candidate requiring evidence, not a conclusion. The next privileged collection must include /data/adb/broccoli-auto-enable-modules.log, a listing of modules_update and modules (module IDs/status only), and KernelSU boot logs. Do not disable the policy globally or mass-enable/disable modules without identifying what was staged.
