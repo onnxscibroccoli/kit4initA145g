@@ -3,7 +3,7 @@
 # The firmware-matched LKM is loaded through DirtyInit DEXEC in init context.
 # The late-loaded path explicitly runs post-fs-data before late-load so Zygisk
 # providers initialize even when the LKM becomes available after normal boot.
-# KSU su, current-SystemServer injection and Sui/rish are separate gates.
+# KSU su, global kernel_umount, current-SystemServer injection and Sui/rish are separate gates.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
