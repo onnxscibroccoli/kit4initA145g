@@ -114,3 +114,7 @@ Automated on-device tests after the state-aware changes:
 - Shell syntax checks passed for `scripts/ksuinit`, `scripts/kernelsu-preflight.sh`, `init`, and both test scripts.
 
 Current-boot result: **KernelSU LKM + root shell + late-load lifecycle VERIFIED. Sui bridge NOT_PROVEN.**
+CI portability follow-up:
+- `scripts/ksuinit` now handles an unset `PREFIX` safely, so the same candidate-discovery code works in Termux and GitHub's Ubuntu runner.
+- On-device tests with `env -u PREFIX` passed for both `tests/ksuinit.test.sh` and `tests/kernelsu-preflight.test.sh`.
+- GitHub Actions Run #73 (`51660509063`) completed successfully with all four jobs green, including shell/Python syntax, Gate B pipeline, LKM build, DEX loader build, and libksud build.
