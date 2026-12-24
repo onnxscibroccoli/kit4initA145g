@@ -460,9 +460,9 @@ See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygi
 
 ## Optional DirtyInit boot watcher (2026-12-24)
 
-An opt-in Termux:Boot watcher is available at [scripts/dirtyinit-watchdog.sh](scripts/dirtyinit-watchdog.sh). It checks the live `~/dirtyinit id` response every 30 seconds, requires UID 0 plus `u:r:init:s0`, waits for `~/init` and `~/ksuinit`, then dispatches `ksuinit` once per boot with a persistent attempt marker. It does not initialize DirtyInit itself, modify module state, or request a reboot. It is **not installed or enabled by default**. See [the watcher runbook](docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md).
+An opt-in Termux:Boot watcher is available at [scripts/dirtyinit-watchdog.sh](scripts/dirtyinit-watchdog.sh). It checks the live `~/dirtyinit id` response every 30 seconds, requires UID 0 plus `u:r:init:s0`, waits for `~/init` and `~/ksuinit`, then dispatches `ksuinit` once per boot with a persistent attempt marker. It does not initialize DirtyInit itself, modify module state, or request a reboot. The Termux:Boot launcher is installed on the device at `~/.termux/boot/20-dirtyinit-watchdog`; the daemon is not running now and its next-boot execution is not yet verified. See [the watcher runbook](docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md).
 
-Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, init-entrypoint gate, one-shot marker, idempotency, and invalid-mode rejection. On-device syntax and test suite passed on 2026-12-24; Termux:Boot installation and watcher activation remain intentionally unperformed.
+Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, init-entrypoint gate, one-shot marker, idempotency, and invalid-mode rejection. On-device syntax and all three regression suites passed on 2026-12-24. The launcher syntax and executable mode were verified after installation.
 
 
 ### Sui current-boot gate — 2026-12-24
