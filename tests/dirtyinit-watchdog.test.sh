@@ -60,4 +60,27 @@ bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/fail-repeat.out" 2>&1
 grep -Fq 'ALREADY_ATTEMPTED' "$TMP/fail-repeat.out"
 [ "$(wc -l < "$KSUINIT_CALLS")" -eq 2 ]
 
+
+# Exercise the actual daemon polling loop with a short test interval.
+rm -rf "$DIRTYINIT_WATCH_STATE_DIR"
+rm -f "$KSUINIT_CALLS" "$DIRTYINIT_READY"
+export DIRTYINIT_WATCH_INTERVAL_SECONDS=5
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --daemon > "$TMP/daemon.out" 2>&1 &
+watcher_pid=$!
+waiting_seen=0
+for _ in 1 2 3 4 5; do
+  if grep -Fq 'WAITING_FOR_DIRTYINIT' "$TMP/daemon.out"; then waiting_seen=1; break; fi
+  sleep 1
+done
+[ "$waiting_seen" -eq 1 ]
+touch "$DIRTYINIT_READY"
+for _ in 1 2 3 4 5 6 7 8; do
+  if ! kill -0 "$watcher_pid" 2>/dev/null; then break; fi
+  sleep 1
+done
+wait "$watcher_pid"
+grep -Fq 'DAEMON_STARTED interval_seconds=5' "$TMP/daemon.out"
+grep -Fq 'DAEMON_EXIT' "$TMP/daemon.out"
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 1 ]
+
 echo 'DIRTYINIT_WATCHDOG_TESTS_PASS: identity gate, init gate, one-shot marker, idempotency, invalid mode'
