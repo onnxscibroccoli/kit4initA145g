@@ -53,3 +53,6 @@ A live post-fs-data execution is proven only after the next boot. No reboot is i
 - The script and CI test are committed to feat/kernelsu-lkm-a146u.
 - The live hook is installed at /data/adb/post-fs-data.d/00-broccoli-auto-enable-modules.sh with mode 0755 and SELinux label u:object_r:adb_data_file:s0. Its SHA-256 matches the repository script, and the production-mode dry run returned 0. The live post-fs-data execution remains NOT_PROVEN until the next boot.
 - No reboot has been performed. Live post-fs-data execution remains NOT_PROVEN until the hook is installed and a separately approved future boot reaches that stage.
+
+
+Safety: KernelSU's own post-fs-data implementation skips all common post-fs-data.d scripts in safe mode and disables modules for that boot. Therefore this auto-enable policy is not executed during KernelSU safe mode; it does not defeat the recovery path.
