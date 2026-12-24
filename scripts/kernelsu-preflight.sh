@@ -15,7 +15,7 @@ esac
 DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
 LOADER="${KSU_LOADER:-$SCRIPT_DIR/kernelsu-a146u-load.sh}"
-KSU_SU_BIN="${KSU_SU_BIN:-$(command -v su 2>/dev/null || true)}"
+KSU_SU_BIN="${KSU_SU_BIN:-}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
@@ -23,9 +23,28 @@ LATE_LOAD_TIMEOUT="${KSU_LATE_LOAD_TIMEOUT_SECONDS:-60}"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
 LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$HOME/.cache/kernelsu-late-load.$BOOT_ID}"
 LATE_LOAD_LOG="${KSU_LATE_LOAD_LOG:-$HOME/ksu-late-load.$BOOT_ID.log}"
+LKM_MARKER="${KSU_LKM_MARKER:-$HOME/.cache/kernelsu-lkm.$BOOT_ID}"
 
 log() { printf 'KSU:%s %s\n' "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
+# Resolve only a real KernelSU su shell. The Termux su placeholder is not evidence.
+resolve_ksu_su() {
+  local candidate probe
+  local -a candidates=()
+  [ -n "${KSU_SU_BIN:-}" ] && candidates+=("$KSU_SU_BIN")
+  candidates+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  [ -n "$(command -v su 2>/dev/null || true)" ] && candidates+=("$(command -v su)")
+  for candidate in "${candidates[@]}"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
+    if printf '%s\\n' "$probe" | head -n1 | grep -Fxq '0' &&
+       printf '%s\\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+      printf '%s\\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
 for n in "$KSU_SU_TIMEOUT" "$RISH_TIMEOUT" "$LATE_LOAD_TIMEOUT"; do
   case "$n" in ''|*[!0-9]*) die "invalid timeout value: $n" ;; esac
 done
@@ -34,7 +53,8 @@ done
 [ "$LATE_LOAD_TIMEOUT" -ge 10 ] && [ "$LATE_LOAD_TIMEOUT" -le 180 ] || die "KSU_LATE_LOAD_TIMEOUT_SECONDS must be 10..180"
 
 verify_ksu_root() {
-  [ -n "$KSU_SU_BIN" ] && [ -x "$KSU_SU_BIN" ] || return 1
+  KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
+  [ -n "$KSU_SU_BIN" ] || return 1
   local state uid context self_ns pid1_ns
   state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
@@ -96,20 +116,35 @@ if [ "$MODE" = "--check-only" ]; then
   exit 0
 fi
 
-# Fast path: a KSU root shell is already active. This path intentionally does
-# not depend on DirtyInit, which may be inaccessible after the SELinux transition.
+# Fast path: use KSU's real su binary only when it proves the KSU domain.
+# Otherwise use the verified DirtyInit relay and probe before attempting a load.
 if ! verify_ksu_root; then
   [ -x "$DIRTYINIT" ] || die "DirtyInit relay unavailable; run SamsungRootKit and initialize DirtyInit first"
-  [ -x "$HOME/dirtyinit-stable-v2" ] || die "stable DirtyInit DEXEC binary unavailable"
+  [ -x "$DEXEC" ] || die "stable DirtyInit DEXEC binary unavailable: $DEXEC"
   [ -x "$LOADER" ] || die "firmware-matched KernelSU loader missing: $LOADER"
   IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit identity check failed: $IDENTITY"
-  printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit relay is not UID 0"
-  printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit relay is not u:r:init:s0"
-  log INIT_CONTEXT_VERIFIED "uid=0 context=u:r:init:s0"
-  LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "DirtyInit DEXEC KernelSU loader failed"; }
-  printf '%s\n' "$LOAD_OUTPUT"
-  printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_ALREADY_LOADED=1|ALREADY_LOADED' || die "loader returned success without explicit active-KernelSU evidence"
-  verify_ksu_root || die "native loader reports KSU active but KernelSU su -M root handoff failed"
+  printf '%s\\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit relay is not UID 0"
+  printf '%s\\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit relay is not u:r:init:s0"
+  log INIT_CONTEXT_VERIFIED "relay=$DIRTYINIT; uid=0 context=u:r:init:s0"
+
+  PROBE_OUTPUT="$("$LOADER" --probe-only 2>&1)" || { printf '%s\\n' "$PROBE_OUTPUT" >&2; die "non-mutating KernelSU LKM probe failed"; }
+  printf '%s\\n' "$PROBE_OUTPUT"
+  if printf '%s\\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=1'; then
+    log LKM_ALREADY_ACTIVE "native libksud probe confirms current-boot LKM is loaded; no duplicate insertion"
+  else
+    LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\\n' "$LOAD_OUTPUT" >&2; die "DirtyInit DEXEC KernelSU loader failed"; }
+    printf '%s\\n' "$LOAD_OUTPUT"
+    printf '%s\\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_ALREADY_LOADED=1|ALREADY_LOADED' || die "loader returned success without explicit active-KernelSU evidence"
+  fi
+
+  if ! verify_ksu_root; then
+    mkdir -p "$(dirname "$LKM_MARKER")"
+    printf 'boot_id=%s\\nsource=DirtyInit DEXEC JNI loader\\n' "$BOOT_ID" > "$LKM_MARKER"
+    log ROOT_SHELL_PENDING "KernelSU LKM is active, but no working su -M executable is exposed; DirtyInit remains the verified root vector"
+    verify_sui_rish
+    log INITIALIZED_PARTIAL "LKM verified; KSU su shell and ksud late-load remain pending"
+    exit 0
+  fi
 fi
 
 run_late_load
