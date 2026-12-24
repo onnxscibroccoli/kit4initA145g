@@ -102,6 +102,13 @@ grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/fallback.out"
 # native probe and leaves root handoff explicitly unproven.
 rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_LKM_LOADED"
 touch "$KSU_TEST_LKM_LOADED"
+cat > "$TMP/su-stub" <<'SH'
+#!/bin/sh
+echo 'No su program found on this device.'
+exit 1
+SH
+chmod 0755 "$TMP/su-stub"
+export KSU_SU_BIN="$TMP/su-stub"
 export KSU_TEST_SU_FAIL=1
 bash "$ROOT/scripts/kernelsu-preflight.sh" --check-only > "$TMP/check.out"
 grep -Fq 'HAS_KSU_BEFORE=1' "$TMP/check.out"
@@ -109,6 +116,7 @@ grep -Fq 'KSU:ROOT_HANDOFF_NOT_PROVEN' "$TMP/check.out"
 [ ! -f "$KSU_LATE_LOAD_MARKER" ]
 
 # A stuck rish endpoint is bounded and cannot hang initialization.
+export KSU_SU_BIN="$TMP/su"
 export KSU_TEST_SU_FAIL=0
 export KSU_RISH_BIN="$TMP/rish-hang"
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
