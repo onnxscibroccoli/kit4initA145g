@@ -171,3 +171,17 @@ Do not change global Umount-modules defaults, either target UID profile, NeoZygi
 - The corrected test fixture and post-fs-data bootstrap passed GitHub Actions run #51685500426 (run 112) with all four jobs successful: Shell/Python + regression suite, SM-A146U DEX loader JAR, KernelSU LKM, and libksud.so C ABI/JNI build.
 - The Shell/Python job explicitly ran `bash -n` over the KernelSU scripts and all unit suites, including `tests/kernelsu-preflight.test.sh` and `tests/ksuinit.test.sh`; it completed successfully.
 - This proves repository build/test health for the updated branch. It does not prove the live phone's Sui injection, Binder service or rish path; those remain pending RDC reconnection and device-side acceptance.
+
+### NeoZygisk control-plane clarification — 2026-12-24 18:32 EST
+
+Upstream NeoZygisk documentation adds important distinctions:
+
+- The monitor is intended to ptrace-seize init and inject the loader into every Zygote it forks. Its status command reports monitor/daemon state. A monitor sleeping in its epoll loop is normal; it is not evidence of a hang.
+- The tracer supports trace <pid> --system_server for injecting a running SystemServer. The earlier trace 842 request targeted Zygote64 without an explicit mode; it was not a valid Sui acceptance test and its final state remains unknown. The next direct target is the current SystemServer PID (1518), using the documented --system_server mode, after RDC reconnects and the outstanding session is reconciled.
+- NeoZygisk requires KernelSU's global kernel_umount feature to be disabled because NeoZygisk performs module unmounting itself. This is distinct from the per-app umount_modules profile bit. The per-app bit is already false for UID 1000 and 10061. The KernelSU Manager UI previously showed the separate global “Kernel umount” toggle enabled before the monitor was started; its current value after monitor initialization is NOT_VERIFIED. Do not confuse this with “Umount modules by default,” and do not change the per-app profiles.
+- The current post-fs-data bootstrap correction is still the right lifecycle fix: NeoZygisk's monitor is a post-fs-data stage. After reconnect, query zygisk-ptrace64 status and ksud feature list to verify the monitor, Zygote/daemon state and global kernel_umount value before attempting the direct SystemServer injection.
+
+Upstream references:
+- NeoZygisk control/status/trace modes and kernel_umount requirement: https://context7.com/jingmatrix/neozygisk
+- NeoZygisk source: https://github.com/jingmatrix/neozygisk
+- KernelSU boot-stage order (post-fs-data runs module post-fs-data.sh before Zygote starts): https://github.com/tiann/KernelSU/blob/main/website/docs/guide/module.md
