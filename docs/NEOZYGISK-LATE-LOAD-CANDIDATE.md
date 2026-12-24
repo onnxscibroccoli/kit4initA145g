@@ -35,3 +35,8 @@ This is an upstream-compatible candidate, not a custom Sui patch. Do not modify 
 ## Current live checkpoint
 
 Boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID `1532`; SELinux Enforcing; KernelSU root available. Sui v13.5.4.3 build 619 and NeoZygisk v2.4 build 289 are installed. Current Sui Binder/rish service is **NOT_PROVEN**; the tested module-local rish path is not present at the guessed location, so acceptance must use the installed Sui documentation/actual binary path rather than assuming that path.
+
+
+## CI validation refinement — 2026-12-24
+
+The first pinned build completed successfully and produced `NeoZygisk-v2.4-301-cc0bbba-release.zip`; its post-build validation failed only because the ZIP stores module files at archive root, not under a directory wildcard. The upstream installer extracts `lib/arm64-v8a/libzygisk_ptrace.so` and renames it to `bin/zygisk-ptrace64` on-device. The corrected validator now checks the archive-root `late-load.sh`, arm64 daemon and ptrace library, and the installer's rename mapping. It does not mistake the pre-install archive layout for the installed module layout.
