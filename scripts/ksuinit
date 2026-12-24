@@ -1,42 +1,80 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Canonical current-boot entrypoint: verify existing KSU first, otherwise run
-# the full documented SamsungRootKit -> DirtyInit -> ~/init workflow.
+# Idempotent SM-A146U KernelSU bootstrap/recovery entrypoint.
+# Run after SamsungRootKit and DirtyInit have initialized for this Android boot.
 set -Eeuo pipefail
 
-INIT="${BROCCOLI_INIT:-$HOME/init}"
-DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}"
-RISH_BIN="${KSU_RISH_BIN:-$(command -v rish || true)}"
+TAG="KSUINIT"
+RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
+DIRTYINIT="${KSU_DIRTYINIT:-$HOME/dirtyinit}"
+INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
+LOCK_DIR="${TMPDIR:-$HOME/.cache}/ksuinit.lock"
 
-log() { printf 'KSUINIT:%s %s\n' "$1" "$2"; }
-fail() { log FAILED "$*"; exit 1; }
+log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
+die() { log FAILED "$*"; exit 1; }
 
-# KSU may deny direct Termux access to @dfi_init after the root transition.
-# Therefore check the healthy KSU/rish fast path before touching DirtyInit.
-if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ]; then
-  if STATE="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)"; then
-    UID_NOW="$(printf '%s\n' "$STATE" | sed -n '1p')"
-    CTX_NOW="$(printf '%s\n' "$STATE" | sed -n '2p')"
-    SELF_NS="$(printf '%s\n' "$STATE" | sed -n '3p')"
-    PID1_NS="$(printf '%s\n' "$STATE" | sed -n '4p')"
-    if [ "$UID_NOW" = "0" ] &&
-       [ "$CTX_NOW" = "u:r:ksu:s0" ] &&
-       [ -n "$SELF_NS" ] && [ "$SELF_NS" = "$PID1_NS" ] &&
-       printf '%s\n' "$STATE" | grep -Eq '^kernelsu[[:space:]]' &&
-       printf '%s\n' "$STATE" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' &&
-       printf '%s\n' "$STATE" | grep -Fxq 'android15-6.6'; then
-      printf '%s\n' "$STATE"
-      log VERIFIED "existing KSU root handoff healthy; no bootstrap mutation needed"
-      exit 0
-    fi
-  fi
+verify_ksu() {
+  [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
+  local state uid context self_ns pid1_ns
+  state="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  uid="$(printf '%s\n' "$state" | sed -n '1p')"
+  context="$(printf '%s\n' "$state" | sed -n '2p')"
+  self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
+  pid1_ns="$(printf '%s\n' "$state" | sed -n '4p')"
+  [ "$uid" = 0 ] || return 1
+  [ "$context" = 'u:r:ksu:s0' ] || return 1
+  [ -n "$self_ns" ] && [ "$self_ns" = "$pid1_ns" ] || return 1
+  printf '%s\n' "$state" | grep -Eq '^kernelsu[[:space:]]' || return 1
+  printf '%s\n' "$state" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' || return 1
+  printf '%s\n' "$state" | grep -Fxq 'android15-6.6' || return 1
+  printf '%s\n' "$state"
+  log VERIFIED "LKM active; UID=0; context=u:r:ksu:s0; KMI=android15-6.6; mount namespace=$self_ns matches PID 1"
+}
+
+# Avoid concurrent attempts to stage/load the same firmware-specific module.
+mkdir -p "$(dirname "$LOCK_DIR")"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing the lock"
+fi
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
+
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+log START "boot_id=$BOOT_ID"
+
+# Fast path: a complete KSU root handoff is already live. Do not rerun DirtyInit
+# or attempt a second module insertion; the relay may be inaccessible to the
+# untrusted Termux domain after the SELinux transition.
+if verify_ksu; then
+  log ALREADY_INITIALIZED "KernelSU is healthy for this boot; no loader or mount operation needed"
+  exit 0
 fi
 
-[ -x "$DIRTYINIT" ] || fail "DirtyInit client missing; run SamsungRootKit and initialize DirtyInit for this boot"
-IDENTITY="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay unavailable: $IDENTITY"
-printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "DirtyInit is not UID 0"
-printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit is not in init context"
-[ -x "$INIT" ] || fail "canonical bootstrap missing: $INIT"
+log INCOMPLETE "KernelSU root handoff is not fully verified; checking SamsungRootKit/DirtyInit prerequisite"
+[ -x "$DIRTYINIT" ] || die "DirtyInit client missing. Run SamsungRootKit, initialize DirtyInit for this boot, then rerun ~/ksuinit."
+[ -f "$INIT_ENTRYPOINT" ] || die "~/init missing: $INIT_ENTRYPOINT"
 
-log INIT_CONTEXT_VERIFIED "uid=0 context=u:r:init:s0"
-log EXEC "running canonical ~/init; it reconciles overlays, hosts, DNS, DISU, then KernelSU"
-exec /data/data/com.termux/files/usr/bin/bash "$INIT"
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit relay is not reachable from Termux. Run SamsungRootKit first, then initialize DirtyInit for this boot. Detail: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit did not provide UID 0: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit SELinux context mismatch: $IDENTITY"
+log PREREQUISITES_VERIFIED "SamsungRootKit/DirtyInit privilege relay is active for this boot"
+
+# ~/init is the canonical full bootstrap. It runs OverlayFS, approved hosts,
+# Broccoli DNS and DISU reconciliation before the tracked KernelSU DEXEC loader.
+INIT_LOG="${KSUINIT_LOG:-$HOME/ksuinit.$BOOT_ID.log}"
+set +e
+bash "$INIT_ENTRYPOINT" >"$INIT_LOG" 2>&1
+INIT_RC=$?
+set -e
+cat "$INIT_LOG"
+[ "$INIT_RC" -eq 0 ] || die "canonical ~/init failed (rc=$INIT_RC); inspect $INIT_LOG"
+
+# Never report success solely because ~/init returned zero. The LKM gate and
+# Sui/rish root-handoff gate are separate acceptance criteria.
+if verify_ksu; then
+  log COMPLETE "full bootstrap and KernelSU root handoff verified for boot_id=$BOOT_ID"
+  exit 0
+fi
+if grep -Fq 'KSU:LKM_VERIFIED' "$INIT_LOG"; then
+  log PARTIAL "KernelSU LKM initialized through DirtyInit DEXEC; Sui/rish root handoff remains NOT_PROVEN"
+  exit 2
+fi
+die "canonical init returned without an explicit KSU:LKM_VERIFIED result; inspect $INIT_LOG"
