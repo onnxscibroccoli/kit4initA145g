@@ -60,7 +60,7 @@ After SamsungRootKit and DirtyInit are initialized for the current boot:
 bash "$HOME/kit4initA145g/scripts/ksuinit"
 ```
 
-The wrapper checks an existing healthy KSU/rish handoff first. Otherwise it verifies UID 0 / `u:r:init:s0` from DirtyInit and runs the deployed `~/init`. The tracked `init` invokes `scripts/kernelsu-preflight.sh` only after OverlayFS, approved hosts, Broccoli DNS, and DISU reconciliation.
+The wrapper checks an existing healthy KSU/rish handoff first. Otherwise it verifies UID 0 / `u:r:init:s0` from DirtyInit and runs the deployed `~/init`. The tracked `init` invokes `scripts/kernelsu-preflight.sh` only after OverlayFS and approved hosts, then DISU broker/Manager UID (required by the Kali DNS listener), then Broccoli DNS.
 
 The preflight uses the firmware-matched JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`, not Termux `su`, raw `insmod`, or a direct `ksud` execution from the init domain. Default module parameters include `allow_shell=1 preserve_permissive=1`.
 
