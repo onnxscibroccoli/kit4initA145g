@@ -60,9 +60,9 @@ After SamsungRootKit and DirtyInit are initialized for the current boot:
 bash "$HOME/kit4initA145g/scripts/ksuinit"
 ```
 
-The wrapper checks an existing healthy KSU/rish handoff first. Otherwise it verifies UID 0 / `u:r:init:s0` from DirtyInit and runs the deployed `~/init`. The tracked `init` invokes `scripts/kernelsu-preflight.sh` only after OverlayFS and approved hosts, then DISU broker/Manager UID (required by the Kali DNS listener), then Broccoli DNS.
+The wrapper resolves a real KSU `su -M` binary by execution test rather than trusting `command -v su` (which may be Termux's placeholder). If KSU shell is unavailable, it probes `~/dirtyinit` and `~/dirtyinit-stable-v2` for UID 0 / `u:r:init:s0`, selects the live relay, and runs the deployed `~/init`. The tracked init invokes the preflight after OverlayFS/hosts, DISU Manager UID, and Broccoli DNS.
 
-The preflight uses the firmware-matched JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`, not Termux `su`, raw `insmod`, or a direct `ksud` execution from the init domain. Default module parameters include `allow_shell=1 preserve_permissive=1`.
+The preflight first uses a non-mutating JNI probe and only invokes the firmware-matched loader through `dirtyinit-stable-v2 dexec -d toolbox` when the LKM is absent. It never uses Termux `su`, raw `insmod`, or direct `ksud` execution from the init domain. If the LKM is active but no KSU `su -M` entrypoint exists, it records `ROOT_SHELL_PENDING` and completes safe initialization without claiming `ksud late-load` or a KSU root shell. Default module parameters include `allow_shell=1 preserve_permissive=1`.
 
 The LKM gate and KSU root handoff gate are separate. If Sui/rish is unavailable, the preflight reports `KSU:LKM_VERIFIED` plus `KSU:ROOT_HANDOFF_NOT_PROVEN`; it does not claim `KSU:VERIFIED`.
 
