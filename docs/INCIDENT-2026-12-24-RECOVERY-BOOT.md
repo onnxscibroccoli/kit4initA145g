@@ -48,14 +48,9 @@ Validation on device:
 
 The reported allow-apps-from-unverified-developers 24-hour delay matches Android Developer Verification's documented advanced-flow safety delay. It is separate from SELinux and KernelSU. setenforce 0 does not disable or bypass that Android verification state. Android documentation says ADB installs are not subject to this delay; use the normal ADB install route for engineering APKs where applicable. Do not patch verification state, manipulate system settings databases, or bypass the one-day anti-coercion safeguard.
 
-## Next diagnostic gate
+## Initial diagnostic gate (superseded)
 
-After explicit root-log collection approval:
-1. Save readable pstore/last_kmsg and recovery last_log/last_kmsg if present.
-2. Collect boot-control/bootreason properties and kernel panic/watchdog markers.
-3. Inspect /data/system/dropbox, tombstones, and previous-boot shutdown logs for fatal system_server, init, watchdog, or kernel evidence.
-4. Correlate exact timestamps with Termux:Boot and service logs.
-5. Do not reboot during collection. No bootloader, vbmeta, recovery, or Samsung firmware partitions are to be modified as part of this investigation.
+The initial unprivileged collection gate is complete. Privileged RDC root collection and the recovered evidence are documented in the later section, “Privileged recovery evidence update.” No reboot is required for the next investigation steps. No bootloader, vbmeta, recovery, or Samsung firmware partitions are to be modified.
 
 
 ## Post-fix current-boot confirmation — 2026-12-24 17:33 EST
@@ -110,3 +105,8 @@ Privileged inspection found /data/adb/modules_update empty. The installed module
 - Device tests passed: ksuinit.test.sh, dirtyinit-watchdog.test.sh, kernelsu-preflight.test.sh, ksu-auto-enable-modules.test.sh, init-order.test.sh, and test-zygisk-runtime-verifier.sh.
 - /data/adb/modules_update is empty. The two installed modules are enabled; no module state was changed.
 - Next work: establish why the previous-boot linker could not resolve the existing vendor libudf.so, inspect camera HAL restart history and MediaTek ISP crash context, and observe stability without reboot. Do not modify vendor libraries, framework binaries, boot images, or module enablement as an exploratory step.
+### Follow-up observation — 2026-12-24 17:58 EST
+
+- The current camerahalserver process (PID 1179) shares PID 1's mount namespace and has /vendor/lib64/libudf.so mapped in its address space. This confirms the library is available to the current HAL process; the previous-boot linker errors remain a transient/namespace-resolution anomaly, not proof the file is absent from the vendor image.
+- After the reversible notification-setting change, Settings.System reads camera_flash_notification=0 and screen_flash_notification=1. Camera HAL and cameraserver remain running. The only system_server_crash Dropbox record remains the 16:54:17 incident record; this short observation window is not a reboot-stability acceptance test.
+- Separate resource anomaly: dnsmasq PID 21076 was observed in a running state at approximately 95% of one CPU core, with about 51 minutes accumulated CPU time and no new dnsmasq query log entries after 17:04. Device-wide CPU remained mostly idle. This is NOT_PROVEN to be related to the recovery incident; preserve the resolver and investigate the busy-loop separately before restarting or changing DNS/firewall state.
