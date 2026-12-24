@@ -15,6 +15,8 @@ esac
 DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
 LOADER="${KSU_LOADER:-$SCRIPT_DIR/kernelsu-a146u-load.sh}"
+DEXEC="${KSU_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+[ -x "$DEXEC" ] || DEXEC="$DIRTYINIT"
 KSU_SU_BIN="${KSU_SU_BIN:-}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
@@ -37,9 +39,9 @@ resolve_ksu_su() {
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
     probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
-    if printf '%s\\n' "$probe" | head -n1 | grep -Fxq '0' &&
-       printf '%s\\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
-      printf '%s\\n' "$candidate"
+    if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+       printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+      printf '%s\n' "$candidate"
       return 0
     fi
   done
@@ -123,23 +125,23 @@ if ! verify_ksu_root; then
   [ -x "$DEXEC" ] || die "stable DirtyInit DEXEC binary unavailable: $DEXEC"
   [ -x "$LOADER" ] || die "firmware-matched KernelSU loader missing: $LOADER"
   IDENTITY="$("$DIRTYINIT" id 2>&1)" || die "DirtyInit identity check failed: $IDENTITY"
-  printf '%s\\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit relay is not UID 0"
-  printf '%s\\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit relay is not u:r:init:s0"
+  printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || die "DirtyInit relay is not UID 0"
+  printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit relay is not u:r:init:s0"
   log INIT_CONTEXT_VERIFIED "relay=$DIRTYINIT; uid=0 context=u:r:init:s0"
 
-  PROBE_OUTPUT="$("$LOADER" --probe-only 2>&1)" || { printf '%s\\n' "$PROBE_OUTPUT" >&2; die "non-mutating KernelSU LKM probe failed"; }
-  printf '%s\\n' "$PROBE_OUTPUT"
-  if printf '%s\\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=1'; then
+  PROBE_OUTPUT="$("$LOADER" --probe-only 2>&1)" || { printf '%s\n' "$PROBE_OUTPUT" >&2; die "non-mutating KernelSU LKM probe failed"; }
+  printf '%s\n' "$PROBE_OUTPUT"
+  if printf '%s\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=1'; then
     log LKM_ALREADY_ACTIVE "native libksud probe confirms current-boot LKM is loaded; no duplicate insertion"
   else
-    LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\\n' "$LOAD_OUTPUT" >&2; die "DirtyInit DEXEC KernelSU loader failed"; }
-    printf '%s\\n' "$LOAD_OUTPUT"
-    printf '%s\\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_ALREADY_LOADED=1|ALREADY_LOADED' || die "loader returned success without explicit active-KernelSU evidence"
+    LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "DirtyInit DEXEC KernelSU loader failed"; }
+    printf '%s\n' "$LOAD_OUTPUT"
+    printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_ALREADY_LOADED=1|ALREADY_LOADED' || die "loader returned success without explicit active-KernelSU evidence"
   fi
 
   if ! verify_ksu_root; then
     mkdir -p "$(dirname "$LKM_MARKER")"
-    printf 'boot_id=%s\\nsource=DirtyInit DEXEC JNI loader\\n' "$BOOT_ID" > "$LKM_MARKER"
+    printf 'boot_id=%s\nsource=DirtyInit DEXEC JNI loader\n' "$BOOT_ID" > "$LKM_MARKER"
     log ROOT_SHELL_PENDING "KernelSU LKM is active, but no working su -M executable is exposed; DirtyInit remains the verified root vector"
     verify_sui_rish
     log INITIALIZED_PARTIAL "LKM verified; KSU su shell and ksud late-load remain pending"
