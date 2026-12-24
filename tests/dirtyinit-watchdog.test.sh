@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/home" "$TMP/bin"
+export HOME="$TMP/home"
+export DIRTYINIT_WATCH_STATE_DIR="$TMP/state"
+export DIRTYINIT_WATCH_BIN="$TMP/bin/dirtyinit"
+export KSUINIT_ENTRYPOINT="$TMP/home/ksuinit"
+export KSU_INIT_ENTRYPOINT="$TMP/home/init"
+cat > "$DIRTYINIT_WATCH_BIN" <<'SH'
+#!/bin/sh
+[ "$1" = id ] || exit 2
+[ -f "$DIRTYINIT_READY" ] || { echo 'relay unavailable' >&2; exit 1; }
+echo 'uid=0(root) gid=0(root) context=u:r:init:s0'
+SH
+cat > "$KSUINIT_ENTRYPOINT" <<'SH'
+#!/bin/sh
+echo "KSUINIT_TEST_RAN" >> "$KSUINIT_CALLS"
+exit "${KSUINIT_TEST_RC:-0}"
+SH
+touch "$KSU_INIT_ENTRYPOINT"
+chmod 0700 "$DIRTYINIT_WATCH_BIN" "$KSUINIT_ENTRYPOINT" "$KSU_INIT_ENTRYPOINT"
+export DIRTYINIT_READY="$TMP/ready"
+export KSUINIT_CALLS="$TMP/calls"
+rc=0
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/wait.out" 2>&1 || rc=$?
+[ "$rc" -eq 10 ]
+[ ! -e "$KSUINIT_CALLS" ]
+touch "$DIRTYINIT_READY"
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/run.out" 2>&1
+grep -Fq 'IDENTITY_VERIFIED' "$TMP/run.out"
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 1 ]
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/repeat.out" 2>&1
+grep -Fq 'ALREADY_ATTEMPTED' "$TMP/repeat.out"
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 1 ]
+rm -f "$DIRTYINIT_WATCH_STATE_DIR/attempted.$(cat /proc/sys/kernel/random/boot_id)"
+rm -f "$KSU_INIT_ENTRYPOINT"
+rc=0
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/noinit.out" 2>&1 || rc=$?
+[ "$rc" -eq 11 ]
+[ "$(wc -l < "$KSUINIT_CALLS")" -eq 1 ]
+rc=0
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --not-a-mode >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 64 ]
+echo 'DIRTYINIT_WATCHDOG_TESTS_PASS: identity gate, init gate, one-shot marker, idempotency, invalid mode'
