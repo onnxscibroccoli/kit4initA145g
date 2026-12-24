@@ -498,3 +498,11 @@ KernelSU/Sui follow-up: KernelSU source for this device branch defaults non-root
 
 
 Sui's current SystemServer injection remains the final critical blocker: the supervisor still waits for a current-boot Zygisk callback, and the handoff marker is stale. The root Shizuku server/rish shell works (UID 0, u:r:ksu:s0), but the SystemUI permission dialog and allow/deny flow are not yet accepted. The two KernelSU mount-profile exceptions are saved; only a separately approved soft reboot can create the new SystemServer fork needed to verify the integrated Sui path.
+
+
+### Latest verification
+
+- On-device regression: all four suites passed (ksuinit, preflight, DirtyInit watcher, auto-enable module policy).
+- GitHub Actions Run #84: 4/4 jobs passed — https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51673057537.
+- Live auto-enable hook is installed and production dry-run passes; actual post-fs-data execution is pending the next boot.
+- Sui's rish root-shell path is working. Sui SystemServer/SystemUI injection and permission UI are still pending a new Zygote/SystemServer fork. No reboot has been performed.
