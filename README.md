@@ -80,6 +80,12 @@ The Termux runsv service attempts to snapshot the image every 30 minutes to `/st
 
 The supported operator workflow is Termux CLI first. DISU is not limited to the Manager APK: the repository builds and documents a command-line `su` shim and `disu-ctl` client. The Manager is an optional approval/management UI; it does not replace the CLI or bypass broker authorization.
 
+### After reboot: reattach SamsungRootKit → DirtyInit → KernelSU
+
+Every reboot clears the runtime privilege relay and volatile mounts. Run **SamsungRootKit first**, initialize **DirtyInit second**, then open Termux and run `~/init`. The bootstrap restores the DirtyInit-dependent services and reconciles KernelSU last through the firmware-matched JNI loader. Verify `KSU:VERIFIED` and the current boot's KSU `rish` identity; a previous boot's socket, mount namespace, or log is not evidence for the new boot. Do not remove the existing recovery path until two distinct boot IDs pass the complete acceptance test. **Termux:Boot does not and must not attempt to launch SamsungRootKit, DirtyInit, or KernelSU before the manual relay exists.**
+
+Canonical step-by-step procedure, verification command, failure handling, and evidence log: [KernelSU post-reboot reattachment runbook](docs/KERNELSU-POST-DIRTYINIT.md#per-reboot-reattachment-runbook-canonical).
+
 ### Session startup and reconciliation
 
 #### KernelSU post-DirtyInit LKM reconcile

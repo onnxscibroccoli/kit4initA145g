@@ -9,14 +9,16 @@
 
 The earlier Termux:Boot/independent-`su` preflight was the wrong execution model for this device workflow. SamsungRootKit and DirtyInit are intentionally run first. The KernelSU loader then runs from the already-established DirtyInit privilege context.
 
-`~/init` now follows this order:
+`~/init` is the post-reboot reattachment entrypoint and follows this order:
 
-1. Verify the DirtyInit CLI and stable DEXEC binary are present.
-2. Call `~/dirtyinit id` and require `uid=0(root)` plus `context=u:r:init:s0`.
-3. Invoke `scripts/kernelsu-preflight.sh --ensure`.
-4. The preflight invokes `scripts/kernelsu-a146u-load.sh`.
-5. The loader performs the firmware-specific gates and launches the stock `/system/bin/app_process` JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`.
-6. Verify the KSU root handoff through `rish` (UID 0, `u:r:ksu:s0`, live LKM, and PID 1 mount namespace). The KSU reconcile now runs after all DirtyInit-dependent overlay/hosts/DNS/DISU work.
+1. **After every Android reboot, run SamsungRootKit first.** This is the external prerequisite; Termux:Boot cannot create this privilege context or replace the SamsungRootKit step.
+2. **Run DirtyInit next** and initialize its relay for the current boot. The relay must return `uid=0(root)` and `context=u:r:init:s0`.
+3. Open Termux and run `~/init`. It verifies the DirtyInit CLI and stable DEXEC binary, then restores the DirtyInit-dependent overlay, approved hosts, Broccoli DNS and DISU state in the repository's prescribed order.
+4. **KernelSU reconciliation runs last**, after the DirtyInit-dependent work. `~/init` invokes `scripts/kernelsu-preflight.sh --ensure`.
+5. The preflight invokes `scripts/kernelsu-a146u-load.sh`. The loader performs the firmware-specific gates and launches the stock `/system/bin/app_process` JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`.
+6. Verify the KSU root handoff through `rish` (UID 0, `u:r:ksu:s0`, live LKM, `ksud`/KMI, and PID 1 mount namespace). The bootstrap must emit `KSU:VERIFIED` before the run is considered successful.
+
+Do not run the KernelSU loader before SamsungRootKit and DirtyInit. Do not treat a surviving file, socket pathname, or old log as proof that the current boot has either privilege context.
 
 No Termux `su` provider is assumed. No standalone `ksud` binary is executed through the DirtyInit init domain. No raw `insmod` is used.
 
@@ -115,6 +117,51 @@ The current handoff state is:
 ## Termux:Boot correction
 
 The previously added `~/.termux/boot/10-kernelsu-persistence-check` hook was inappropriate for this workflow: it ran before SamsungRootKit and DirtyInit, when the required privilege context does not exist. The installed hook has been removed. The obsolete tracked hook source is also removed. The existing overlay backup hook/workflow is separate and is not changed by this correction.
+
+## Per-reboot reattachment runbook (canonical)
+
+This is a **manual two-stage privilege reattachment**, not an autonomous boot exploit and not a persistent mount operation:
+
+```text
+Android reboot
+  -> SamsungRootKit (run for this boot)
+  -> DirtyInit (initialize the relay for this boot)
+  -> Termux: ~/init
+       -> restore OverlayFS / approved hosts / Broccoli DNS / DISU
+       -> reconcile KernelSU LKM through the firmware-matched JNI loader
+       -> verify KSU rish identity + PID 1 mount namespace
+```
+
+From Termux, after both external stages have completed:
+
+```bash
+cd "$HOME/kit4initA145g"
+bash -n "$HOME/init" init scripts/kernelsu-preflight.sh scripts/kernelsu-a146u-load.sh
+"$HOME/init"
+```
+
+The script itself performs the fail-closed DirtyInit identity check. If it reports `DirtyInit relay unavailable`, UID/SELinux-context mismatch, missing loader artifacts, or a failed Gate A/B/C check, stop; rerun the required SamsungRootKit/DirtyInit setup for the current boot. Do not bypass the gates, invoke raw `insmod`, or weaken SELinux/DEFEX.
+
+After `KSU:VERIFIED`, capture current-boot evidence through Shizuku `rish`:
+
+```bash
+rish -c 'echo BOOT_ID=$(cat /proc/sys/kernel/random/boot_id); id; id -Z; grep -E "^kernelsu[[:space:]]" /proc/modules; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi; echo SELF_NS=$(readlink /proc/self/ns/mnt); echo PID1_NS=$(readlink /proc/1/ns/mnt)'
+```
+
+Acceptance requires all of the following in the same boot: UID 0, `u:r:ksu:s0`, a live `kernelsu` line in `/proc/modules`, `ksud samsung-v2.2 (uapi: 5)`, KMI `android15-6.6`, and identical `SELF_NS`/`PID1_NS`. Also verify the full bootstrap's overlay, hosts, DNS and DISU checks; KSU alone is not full-system acceptance.
+
+Record the boot ID and result for each acceptance run. A second pass counts only if its boot ID differs from the first. **Do not remove the SamsungRootKit/DirtyInit recovery path until two distinct post-reboot runs pass the complete checks.** Current-boot KSU connectivity is not proof of cross-reboot persistence.
+
+### Current live connection evidence — 2026-12-24
+
+`VERIFIED_BY_EXECUTION` on the connected SM-A146U at boot ID `5de89621-363a-4a6d-9ecd-feebc27b5a8a`:
+
+- `rish` returned UID 0 and SELinux context `u:r:ksu:s0`.
+- `/proc/modules` contained `kernelsu 167936 1 - Live`.
+- `/data/adb/ksud -V` returned `ksud samsung-v2.2 (uapi: 5)`.
+- KSU `rish` mount namespace and PID 1 both returned `mnt:[4026533401]`.
+
+This confirms KernelSU is connected and its global mount namespace is reachable **in the recorded current boot**. It does not count as a post-reboot acceptance pass by itself; the two-distinct-boot requirement remains open.
 
 ## Reboot acceptance test
 
