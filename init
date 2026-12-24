@@ -39,6 +39,13 @@ fi
 status_class() { printf 'STATUS:%s %s\n' "$1" "$2"; }
 fail() { status_class failed-safely "$*"; exit 1; }
 
+# KernelSU is a kernel module, not a filesystem mount. Verify the LKM and
+# use su --mount-master to access PID 1's mount namespace. The helper's
+# late-load fallback requires an independent existing root provider.
+KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+[ -x "$KSU_PREFLIGHT" ] || fail "KernelSU preflight helper missing/not executable: $KSU_PREFLIGHT"
+"$KSU_PREFLIGHT" --ensure || fail "KernelSU module/mount-namespace preflight failed"
+
 [ -x "$DIRTYINIT" ] || fail "DirtyInit CLI missing/not executable: $DIRTYINIT"
 [ -x "$HOME/dirtyinit-stable-v2" ] || fail "stable DEXEC binary missing"
 [ -x "$DNS_START" ] || fail "DNS orchestrator missing/not executable: $DNS_START"

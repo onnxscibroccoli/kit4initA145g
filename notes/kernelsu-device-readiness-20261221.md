@@ -72,3 +72,18 @@ The proposed `ksud` Rust `cdylib`/constructor approach is not accepted as a subs
 3. Establish the module-signing acceptance requirements from the stock kernel configuration/build metadata.
 4. Build in CI and perform static ABI/signature checks before any device load test.
 5. Only consider device load testing after the exact compatibility and recovery prerequisites are proven. Preserve the current DirtyInit, DISU, DNS, overlay and scratch-image state.
+
+## Live-device follow-up — 2026-12-24
+
+This section supersedes only the earlier live-state observations above; it does not retroactively change the 2026-12-21 reconnaissance.
+
+- VERIFIED_BY_EXECUTION: /proc/modules now contains kernelsu 167936 2 - Live.
+- VERIFIED_BY_EXECUTION: Termux su -c returns UID 0 and SELinux context u:r:ksu:s0.
+- VERIFIED_BY_EXECUTION: /data/adb/ksud -V reports ksud samsung-v2.2 (uapi: 5).
+- VERIFIED_BY_EXECUTION: ksud boot-info current-kmi reports android15-6.6.
+- VERIFIED_BY_EXECUTION: su --mount-master enters mnt:[4026533401], matching PID 1's mount namespace.
+- VERIFIED_BY_EXECUTION: the existing DirtyInit overlay mount tree is active at /dev/.overlay, /vendor, /system_ext, and /product; these are not evidence of a KernelSU metamodule.
+- VERIFIED_BY_EXECUTION: the shared scripts/kernelsu-preflight.sh passed both --check-only and --ensure in the live session.
+- NOT_PROVEN: cold-boot persistence after the new Termux:Boot probe is installed. Two cold boots are required before removing the prior recovery path.
+
+See docs/KERNELSU-BOOT-PERSISTENCE.md for terminology, helper behavior, boot logging, and acceptance criteria.

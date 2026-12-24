@@ -1,0 +1,22 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Boot persistence probe. Does not start DirtyInit or modify overlays/DNS.
+set -u
+mkdir -p "$HOME/logs"
+LOG="$HOME/logs/kernelsu-boot-persistence.log"
+{
+  echo "=== KERNELSU_BOOT_CHECK $(date -Iseconds 2>/dev/null || date) ==="
+  # Wait up to 3 minutes for Android's boot-completed property.
+  for _ in $(seq 1 90); do
+    [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ] && break
+    sleep 2
+  done
+  HELPER="$HOME/kit4initA145g/scripts/kernelsu-preflight.sh"
+  if [ ! -x "$HELPER" ]; then
+    echo "KSU:FAILED preflight helper missing: $HELPER"
+    exit 1
+  fi
+  "$HELPER" --ensure
+  RC=$?
+  echo "KERNELSU_BOOT_CHECK_EXIT=$RC"
+  exit "$RC"
+} >> "$LOG" 2>&1

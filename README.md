@@ -82,6 +82,14 @@ The supported operator workflow is Termux CLI first. DISU is not limited to the 
 
 ### Session startup and reconciliation
 
+#### KernelSU LKM and mount-namespace preflight
+
+KernelSU is a loaded kernel module, not a filesystem mount. The supported namespace operation is su --mount-master -c ..., which enters PID 1's mount namespace. It does not mount the KernelSU driver. See [KernelSU boot persistence and mount-namespace verification](docs/KERNELSU-BOOT-PERSISTENCE.md) and the [upstream late-load guide](https://kernelsu.org/guide/module.html#late-load-mode).
+
+Before the normal bootstrap continues, both the live ~/init and tracked repository init run scripts/kernelsu-preflight.sh --ensure. It verifies the kernelsu entry in /proc/modules, UID 0, u:r:ksu:s0, the ksud version, and that su --mount-master sees PID 1's mount namespace. If the LKM is absent, it attempts the documented ksud late-load path only when an independent root provider already grants UID 0. It never uses raw insmod or executes ksud through the DirtyInit init-domain relay; see [ksud execution limits](notes/ksud-execution-limits.md). If no independent root executor exists, it fails closed because an unprivileged Termux process cannot load a kernel module.
+
+The Termux:Boot hook 10-kernelsu-persistence-check runs this preflight after Android boot completion and logs to ~/logs/kernelsu-boot-persistence.log. It does not launch DirtyInit or restore OverlayFS, hosts, DNS, or DISU. The existing manual DirtyInit relay prerequisite remains unchanged. Do not remove the known-good path until two cold boots pass the acceptance criteria in the linked runbook.
+
 After reboot, Android does not preserve the DirtyInit relay, mount namespace, bind mounts, OverlayFS mounts, DNS processes/firewall rules, or detached DISU broker. Persistent files and verified artifacts remain on storage, but privileged runtime state must be re-established.
 
 1. Launch the external SamsungRootKit / DirtyInit app workflow and manually initialize the DirtyInit relay. Termux:Boot cannot create this privilege or silently trigger the exploit.
@@ -100,13 +108,14 @@ After reboot, Android does not preserve the DirtyInit relay, mount namespace, bi
 
 | Command | Purpose |
 |---|---|
+| `scripts/kernelsu-preflight.sh --check-only` | Verify KernelSU LKM, root context, ksud, and PID 1 mount namespace |
 | `~/dirtyinit id` | Verify manually initialized root relay and context |
 | `~/dirtyinit mount` | Inspect init-context mount table |
 | `~/dirtyinit overlay status` | Inspect OverlayFS state |
 | `~/dirtyinit overlay setup /vendor` | Reconcile vendor overlay |
 | `~/dirtyinit overlay setup /system_ext` | Reconcile system_ext overlay |
 | `~/dirtyinit overlay setup /product` | Reconcile product overlay |
-| `~/init` | Termux bootstrap for overlays, hosts, DNS, staged broker reconciliation, Manager UID registration and safe LKG snapshot |
+| `~/init` | KernelSU preflight, then Termux bootstrap for overlays, hosts, DNS, staged broker reconciliation, Manager UID registration and safe LKG snapshot |
 | `~/bin/overlay-image-backup` | Freeze-safe verified SD snapshot; defers on freeze failure |
 | `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` | Explicit offline restore; refuses while image mounted/attached |
 | `disu-ctl status` | Query broker status (requires broker and authorized control identity) |
@@ -119,8 +128,9 @@ DISU CLI requests remain subject to `SO_PEERCRED`, default-deny policy, bounded 
 ### Persistence and reboot model
 
 - **Persistent on storage:** repository checkout, DirtyInit CLI files, stable DEXEC binary, staged DISU DEX/JNI/shim/control artifacts, approved hosts backing file, DNS configuration, and verified SD LKG image/manifest.
+- **KernelSU:** the kernel LKM is expected to be loaded by the configured boot/late-load path. The Termux:Boot probe records whether it is available after boot; persistence is NOT_PROVEN until two cold boots pass. `su --mount-master` selects PID 1's mount namespace for a command; it is not a filesystem mount.
 - **Not persistent across reboot:** manual DirtyInit relay, init mount namespace, loop attachment and `/dev/.overlay`, OverlayFS mounts, `/system/etc/hosts` bind, DNS processes/firewall rules, and detached DISU broker. The staged app_process JAR/JNI/control binaries and policy file remain on storage; `~/init` restores the broker only after relay activation and artifact/hash checks.
-- **External app prerequisite:** after reboot, initialize DirtyInit through the external SamsungRootKit/DirtyInit app. Then run `~/init` from Termux. Termux:Boot is unprivileged; its existing hook starts the backup supervisor and requests a backup only.
+- **External app prerequisite:** after reboot, initialize DirtyInit through the external SamsungRootKit/DirtyInit app. Then run `~/init` from Termux. Termux:Boot remains unprivileged; its existing hook starts the backup supervisor and requests a backup, while the new KSU probe only checks KernelSU through the already-authorized su client and may invoke ksud late-load only if an independent root provider exists.
 - **Restore boundary:** `overlay-image-restore` is guarded manual recovery, not the normal boot path. Never restore over an attached or mounted image.
 - **Broker restoration boundary:** a complete commit-bound artifact bundle is required in $HOME/.local/share/disu/staged. A healthy broker is never restarted. A socket inode is removed only after proving no matching kernel listener, no broker process, and a numeric dead PID; otherwise startup fails closed. An orphan broker is never killed.
 
