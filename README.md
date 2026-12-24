@@ -441,3 +441,16 @@ Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readines
 ## KernelSU / NeoZygisk / Sui runtime acceptance
 
 The SM-A146U KernelSU runtime and the pending NeoZygisk/Sui module activation state are tracked on feat/kernelsu-lkm-a146u. Use [scripts/verify-zygisk-runtime.sh](scripts/verify-zygisk-runtime.sh) for read-only device verification and [docs/ZYGISK-RUNTIME-ACCEPTANCE.md](docs/ZYGISK-RUNTIME-ACCEPTANCE.md) for activation gates and functional acceptance. Do not manually promote /data/adb/modules_update; KernelSU applies staged updates through its supported reboot lifecycle.
+
+
+## KernelSU / NeoZygisk / Sui current-boot recovery
+
+The canonical temporary-root reattachment entrypoint is:
+
+```bash
+bash "$HOME/kit4initA145g/scripts/ksuinit"
+```
+
+Run only after SamsungRootKit and DirtyInit have been initialized for the current boot. The wrapper verifies an existing KSU/rish handoff first; otherwise it validates DirtyInit UID 0 / `u:r:init:s0` and invokes the full `~/init` bootstrap. The tracked init runs KernelSU reconciliation last through the firmware-matched JNI loader and DirtyInit DEXEC. It does not rely on Termux `su`, raw `insmod`, or a soft reboot.
+
+See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygisk/Sui acceptance checklist](docs/ZYGISK-RUNTIME-ACCEPTANCE.md). The latest device checkpoint has NeoZygisk reporting Zygote64 injection, while Sui SystemServer handoff and the reported lockscreen keypad regression remain unresolved; do not claim Sui API acceptance or reboot until those gates are recovered.
