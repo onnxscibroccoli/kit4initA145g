@@ -130,15 +130,13 @@ if ! verify_ksu_root; then
   printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || die "DirtyInit relay is not u:r:init:s0"
   log INIT_CONTEXT_VERIFIED "relay=$DIRTYINIT; uid=0 context=u:r:init:s0"
 
-  PROBE_OUTPUT="$("$LOADER" --probe-only 2>&1)" || { printf '%s\n' "$PROBE_OUTPUT" >&2; die "non-mutating KernelSU LKM probe failed"; }
-  printf '%s\n' "$PROBE_OUTPUT"
-  if printf '%s\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=1'; then
-    log LKM_ALREADY_ACTIVE "native libksud probe confirms current-boot LKM is loaded; no duplicate insertion"
-  else
-    LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "DirtyInit DEXEC KernelSU loader failed"; }
-    printf '%s\n' "$LOAD_OUTPUT"
-    printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_ALREADY_LOADED=1|ALREADY_LOADED' || die "loader returned success without explicit active-KernelSU evidence"
-  fi
+  # The loader already performs its own non-mutating native probe and exits
+  # ALREADY_LOADED when appropriate. Invoke it exactly once: probe-only followed
+  # by ensure repeats Gate A, artifact staging, and the JNI probe unnecessarily.
+  LOAD_OUTPUT="$("$LOADER" 2>&1)" || { printf '%s\n' "$LOAD_OUTPUT" >&2; die "firmware-matched KernelSU loader failed"; }
+  printf '%s\n' "$LOAD_OUTPUT"
+  printf '%s\n' "$LOAD_OUTPUT" | grep -Eq 'HAS_KSU_AFTER=1|KSU_A146U:ALREADY_LOADED|KSU_A146U:VERIFIED' ||
+    die "loader returned success without explicit active-KernelSU evidence"
 
   if ! verify_ksu_root; then
     mkdir -p "$(dirname "$LKM_MARKER")"
