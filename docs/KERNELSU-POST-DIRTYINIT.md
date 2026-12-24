@@ -190,3 +190,10 @@ Upstream references:
 - Run #51685971542 completed 4/4 green: Shell/Python regression suite, SM-A146U KernelSU LKM, DEX loader JAR and libksud.so.
 - Added a negative regression case proving that an enabled global kernel_umount feature prevents Sui injection acceptance. The test and script-comment commits are included in run #51686171903, queued at the last query; the negative case is not yet CI-verified.
 - The device-side Sui injection and Binder/rish acceptance remain pending RDC reconnection.
+### Device transport state and reconnect plan — 2026-12-24 18:45 EST
+
+- RDC now reports the SM-A146U device Offline, last seen approximately 16 minutes ago. There is no fresh boot ID, recovery report or device log, so an unexpected reboot cannot be confirmed or ruled out.
+- The last command issued before RDC stopped responding was the foreground NeoZygisk trace request targeting Zygote64 PID 842 without an explicit mode. It was not the correct direct Sui injection target; its final state is unknown. No further device command or reboot was issued after RDC stopped responding.
+- On reconnect, first establish whether Android completed a new boot and collect the current boot ID, SystemServer PID and recovery reason. Then reconcile/terminate any stale trace client, run zygisk-ptrace64 status, and read ksud feature list/get/check kernel_umount.
+- Only if the monitor is healthy and kernel_umount is disabled, use the documented direct mode against the current SystemServer PID: TMP_PATH=/data/adb/neozygisk zygisk-ptrace64 trace <current-system_server-pid> --system_server. This must be bounded and followed by checking that the Sui marker matches the current boot ID and SystemServer PID.
+- Final acceptance remains: Sui Binder service published, rish -c 'id -u' succeeds, and a Shizuku-compatible client can request/use the service. Do not call Sui production-ready before these device checks pass.
