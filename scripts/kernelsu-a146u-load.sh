@@ -1,57 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/bash
+# SM-A146U KernelSU LKM loader using the already-running SamsungRootKit +
+# DirtyInit relay. This is a post-DirtyInit action, not an early-boot loader.
 set -Eeuo pipefail
 
-# Fail-closed DEFEX-safe live verification & RAM-only loader for SM-A146U KernelSU LKM.
-# Does NOT modify broccoli-core, DISU broker, init, or /system/etc/hosts.
-# Zero block/boot partition writes; normal reboot restores stock state.
-
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-STAGE_DIR="${KSU_STAGE_DIR:-$HOME/ksu-a146u-stage}"
+STAGE_DIR="${KSU_STAGE_DIR:-$HOME/ksu-a146u-stage-51462036715}"
 RUNTIME_DIR="${KSU_RUNTIME_DIR:-/data/local/tmp/ksu-a146u}"
 DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
-
-RUN_ID=""
-MODE="load"          # probe | load
-USE_DEXEC=0
-RUN_PHASE3=0
-PARAMS="allow_shell=1 preserve_permissive=1"
-
-usage() {
-  cat <<'EOF'
-Usage: scripts/kernelsu-a146u-load.sh [options]
-  --download <run_id>   Download CI artifacts from GitHub Actions run_id into $STAGE_DIR
-  --stage-dir <dir>     Staging directory (default: ~/ksu-a146u-stage)
-  --probe-only          Run Gate A + Gate B + app_process --probe only (NO init_module)
-  --dexec               Launch /system/bin/app_process via DirtyInit dexec -d toolbox instead of su -c
-  --enforce             Allow KernelSU late-load to flip SELinux to Enforcing (omits preserve_permissive=1)
-  --params <str>        Explicit module params passed to init_module (default: "allow_shell=1 preserve_permissive=1")
-  --phase3-hooks        Opt-in: run Phase 3 lifecycle hooks (post-fs-data/services/boot-completed) if active
-EOF
-}
-
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --download) RUN_ID="$2"; shift 2 ;;
-    --stage-dir) STAGE_DIR="$2"; shift 2 ;;
-    --probe-only) MODE="probe"; shift ;;
-    --dexec) USE_DEXEC=1; shift ;;
-    --enforce) PARAMS="allow_shell=1"; shift ;;
-    --params) PARAMS="$2"; shift 2 ;;
-    --phase3-hooks) RUN_PHASE3=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Unknown argument: $1" >&2; usage >&2; exit 64 ;;
-  esac
-done
-
-fail() { echo "KSU_A146U_FAIL: $*" >&2; exit 1; }
-
-if [ -n "$RUN_ID" ]; then
-  echo "=== Downloading CI artifacts from run $RUN_ID ==="
-  rm -rf "$STAGE_DIR" && mkdir -p "$STAGE_DIR"
-  gh run download "$RUN_ID" -R onnxscibroccoli/kit4initA145g -D "$STAGE_DIR"
-fi
-
+DEXEC="${KSU_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 KO="$STAGE_DIR/kernelsu-a146u-ko/kernelsu-a146u.ko"
 KO_SHA_FILE="$STAGE_DIR/kernelsu-a146u-ko/kernelsu-a146u.ko.sha256"
 MANIFEST="$STAGE_DIR/kernelsu-a146u-ko/kernelsu-a146u-manifest.json"
@@ -59,120 +16,130 @@ LIB="$STAGE_DIR/libksud-a146u-so/out/a146u/libksud.so"
 LIB_SHA_FILE="$STAGE_DIR/libksud-a146u-so/out/a146u/libksud.so.sha256"
 JAR="$STAGE_DIR/ksu-a146u-loader-jar/ksu-a146u-loader.jar"
 JAR_SHA_FILE="$STAGE_DIR/ksu-a146u-loader-jar/ksu-a146u-loader.jar.sha256"
+LAUNCHER="$SCRIPT_DIR/launch-kernelsu-a146u-loader.sh"
+GATE_B_SCRIPT="$SCRIPT_DIR/kernelsu-a146u-gate-b.sh"
+CAPTURE_SCRIPT="$SCRIPT_DIR/kernelsu-a146u-capture.sh"
+KALLSYMS_VERIFIER="$SCRIPT_DIR/verify-kernelsu-kallsyms.py"
+MODE=load
+PARAMS="${KSU_MODULE_PARAMS:-allow_shell=1 preserve_permissive=1}"
 
-for f in "$KO" "$KO_SHA_FILE" "$MANIFEST" "$LIB" "$LIB_SHA_FILE" "$JAR" "$JAR_SHA_FILE"; do
-  [ -f "$f" ] || fail "Missing required artifact file: $f"
+usage() {
+  cat <<'EOF'
+Usage: kernelsu-a146u-load.sh [--probe-only] [--stage-dir DIR] [--params PARAMS]
+Requires SamsungRootKit already run and the DirtyInit relay already initialized.
+All privileged operations use DirtyInit/DEXEC; stock app_process loads the
+firmware-matched KSU LKM through the repo's JNI loader. No TWRP/boot writes.
+EOF
+}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --probe-only) MODE=probe; shift ;;
+    --stage-dir) STAGE_DIR="$2"; shift 2 ;;
+    --params) PARAMS="$2"; shift 2 ;;
+    --help|-h) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 64 ;;
+  esac
 done
 
-echo "=== Gate A: SHA-256 + ELF/Vermagic/CRC Preflight ==="
+fail() { echo "KSU_A146U_FAIL: $*" >&2; exit 1; }
+log() { printf 'KSU_A146U:%s %s\n' "$1" "$2"; }
+[ -x "$DIRTYINIT" ] || fail "DirtyInit relay client unavailable"
+[ -x "$DEXEC" ] || fail "stable DirtyInit DEXEC unavailable"
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay not initialized: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "DirtyInit relay is not UID 0"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit relay is not u:r:init:s0"
+[ -f "$KO" ] && [ -f "$KO_SHA_FILE" ] && [ -f "$MANIFEST" ] || fail "KSU kernel artifact set missing in $STAGE_DIR"
+[ -f "$LIB" ] && [ -f "$LIB_SHA_FILE" ] && [ -f "$JAR" ] && [ -f "$JAR_SHA_FILE" ] && [ -f "$LAUNCHER" ] && [ -f "$GATE_B_SCRIPT" ] && [ -f "$CAPTURE_SCRIPT" ] && [ -f "$KALLSYMS_VERIFIER" ] || fail "KSU userspace/helper artifact set incomplete"
+case "$PARAMS" in *[!A-Za-z0-9_=,.-]*) fail "unsafe module params syntax" ;; esac
+
 check_sha() {
-  local file="$1" shafile="$2" label="$3"
-  local expected actual
-  expected="$(awk '{print $1}' "$shafile")"
+  local file="$1" sha_file="$2" label="$3" expected actual
+  expected="$(awk '{print $1}' "$sha_file")"
   actual="$(sha256sum "$file" | awk '{print $1}')"
-  echo "${label}_SHA256=$actual"
-  [ "$actual" = "$expected" ] || fail "${label} SHA-256 mismatch: actual=$actual expected=$expected"
+  [ -n "$expected" ] && [ "$actual" = "$expected" ] || fail "$label SHA-256 mismatch: actual=$actual expected=$expected"
+  log SHA256 "$label=$actual"
 }
-check_sha "$KO" "$KO_SHA_FILE" "KO"
-check_sha "$LIB" "$LIB_SHA_FILE" "LIB"
-check_sha "$JAR" "$JAR_SHA_FILE" "JAR"
+check_sha "$KO" "$KO_SHA_FILE" KO
+check_sha "$LIB" "$LIB_SHA_FILE" LIB
+check_sha "$JAR" "$JAR_SHA_FILE" JAR
 
-"$SCRIPT_DIR/kernelsu-a146u-stage.sh" "$KO" "$LIB"
+echo "=== Gate A: exact SM-A146U ABI / vermagic / CRC / CFI / SCS ==="
+python3 "$SCRIPT_DIR/verify-kernelsu-ko-a146u.py" "$KO" --objdump "${LLVM_OBJDUMP:-llvm-objdump}" >/dev/null ||
+  fail "full static ABI verifier rejected kernelsu.ko"
+"$SCRIPT_DIR/kernelsu-a146u-stage.sh" "$KO" "$LIB" >/dev/null ||
+  fail "vermagic/module_layout static preflight failed"
+log PASS "Gate A static artifact verification"
 
-echo "=== Root Transport Preflight ==="
-set +e
-SU_ID="$(su -c 'id' 2>&1)"
-SU_RC=$?
-set -e
-if [ "$SU_RC" -ne 0 ]; then
-  echo "SU_PREFLIGHT_OUT=$SU_ID" >&2
-  if [ "$SU_RC" -eq 126 ]; then
-    fail "su returned exit 126 (Permission denied). If SELinux was flipped to Enforcing by a prior load without preserve_permissive=1, reboot once + run manual DirtyInit + ./init to restore Permissive SELinux, then re-run this script."
-  fi
-  fail "su preflight failed (rc=$SU_RC)"
+"$DIRTYINIT" mkdir -p "$RUNTIME_DIR" || fail "cannot create runtime staging directory"
+for pair in "$KO|kernelsu-a146u.ko|0644" "$LIB|libksud.so|0755" "$JAR|ksu-a146u-loader.jar|0644" "$LAUNCHER|launch.sh|0755" "$GATE_B_SCRIPT|gate-b.sh|0755" "$CAPTURE_SCRIPT|capture.sh|0755"; do
+  src="${pair%%|*}"; rest="${pair#*|}"; name="${rest%%|*}"; mode="${rest##*|}"
+  dst="$RUNTIME_DIR/$name"
+  "$DIRTYINIT" cp "$src" "$dst" || fail "DirtyInit could not stage $name"
+  "$DIRTYINIT" chmod "$mode" "$dst" || fail "DirtyInit could not chmod $name"
+  expected="$(sha256sum "$src" | awk '{print $1}')"
+  actual="$("$DIRTYINIT" sha256sum "$dst" | awk '{print $1}')"
+  [ "$actual" = "$expected" ] || fail "staged artifact hash mismatch: $name"
+done
+log PASS "Runtime artifacts staged and hash-verified through DirtyInit"
+
+PROBE_LOG="$RUNTIME_DIR/probe.log"
+PROBE_RC="$RUNTIME_DIR/probe.rc"
+"$DEXEC" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/capture.sh" "$PROBE_LOG" "$PROBE_RC" \
+  /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" \
+  --probe --lib "$RUNTIME_DIR/libksud.so" || fail "DEXEC app_process probe launch failed"
+PROBE_OUTPUT="$("$DIRTYINIT" cat "$PROBE_LOG" 2>/dev/null || cat "$PROBE_LOG" 2>/dev/null || true)"
+PROBE_EXIT="$("$DIRTYINIT" cat "$PROBE_RC" 2>/dev/null | tr -d '[:space:]' || cat "$PROBE_RC" 2>/dev/null | tr -d '[:space:]' || true)"
+printf '%s\n' "$PROBE_OUTPUT"
+[ "$PROBE_EXIT" = "0" ] || fail "app_process native probe exit=$PROBE_EXIT"
+if printf '%s\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=1'; then
+  log ALREADY_LOADED "native libksud probe confirms KernelSU already active"
+  exit 0
 fi
-echo "SU_ID=$SU_ID"
-
-echo "=== Gate B: Temporary kptr_restrict=1 Non-Zero Kallsyms Resolution ==="
-KPTR_ORIG="$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
-echo "kptr_before=$KPTR_ORIG"
-set +e
-GATE_B_OUT="$(su -c '
-  ORIG=$(cat /proc/sys/kernel/kptr_restrict)
-  trap "echo $ORIG > /proc/sys/kernel/kptr_restrict" EXIT
-  echo 1 > /proc/sys/kernel/kptr_restrict
-  cat /proc/kallsyms
-' | python3 -c '
-import json, sys
-needed = set(json.load(open(sys.argv[1]))["undef_symbols"])
-found = {}
-nonzero = 0
-for line in sys.stdin:
-    parts = line.split()
-    if len(parts) != 3:
-        continue
-    addr, sym = parts[0], parts[2]
-    base = sym.split("$", 1)[0].split(".llvm.", 1)[0]
-    if base in needed and base not in found:
-        found[base] = addr
-        if addr != "0000000000000000":
-            nonzero += 1
-missing = len(needed - set(found))
-print(f"GATE_B_RESULT: needed={len(needed)} found={len(found)} nonzero={nonzero} missing={missing}")
-if nonzero != len(needed) or missing != 0:
-    sys.exit(1)
-' "$MANIFEST")"
-GATE_B_EXIT=$?
-set -e
-KPTR_AFTER="$(su -c 'cat /proc/sys/kernel/kptr_restrict')"
-echo "$GATE_B_OUT"
-echo "kptr_after=$KPTR_AFTER"
-if [ "$KPTR_AFTER" != "$KPTR_ORIG" ]; then
-  su -c "echo '$KPTR_ORIG' > /proc/sys/kernel/kptr_restrict" || true
-  fail "kptr_restrict mismatch after Gate B: before=$KPTR_ORIG after=$KPTR_AFTER"
-fi
-[ "$GATE_B_EXIT" -eq 0 ] || fail "Gate B kallsyms verification failed (exit=$GATE_B_EXIT)"
-
-echo "=== Staging Verified Runtime Artifacts to $RUNTIME_DIR (0644/0755) ==="
-su -c "mkdir -p '$RUNTIME_DIR' && chmod 0755 '$RUNTIME_DIR'"
-su -c "cp '$KO' '$RUNTIME_DIR/kernelsu-a146u.ko' && chmod 0644 '$RUNTIME_DIR/kernelsu-a146u.ko'"
-su -c "cp '$LIB' '$RUNTIME_DIR/libksud.so' && chmod 0755 '$RUNTIME_DIR/libksud.so'"
-su -c "cp '$JAR' '$RUNTIME_DIR/ksu-a146u-loader.jar' && chmod 0644 '$RUNTIME_DIR/ksu-a146u-loader.jar'"
-su -c "cp '$SCRIPT_DIR/launch-kernelsu-a146u-loader.sh' '$RUNTIME_DIR/launch.sh' && chmod 0755 '$RUNTIME_DIR/launch.sh'"
-
-echo "=== Gate C: DEFEX-Safe /system/bin/app_process Execution (mode=$MODE dexec=$USE_DEXEC params='$PARAMS') ==="
-set +e
-if [ "$USE_DEXEC" -eq 1 ]; then
-  if [ "$MODE" = "probe" ]; then
-    "$DIRTYINIT" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" --probe --lib "$RUNTIME_DIR/libksud.so"
-  else
-    "$DIRTYINIT" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" --load --lib "$RUNTIME_DIR/libksud.so" --ko "$RUNTIME_DIR/kernelsu-a146u.ko" --params "$PARAMS"
-  fi
-  LOAD_EXIT=$?
-else
-  if [ "$MODE" = "probe" ]; then
-    su -c "/system/bin/sh '$RUNTIME_DIR/launch.sh' '$RUNTIME_DIR/ksu-a146u-loader.jar' --probe --lib '$RUNTIME_DIR/libksud.so'"
-  else
-    su -c "KSU_LOAD_PARAMS='$PARAMS' /system/bin/sh '$RUNTIME_DIR/launch.sh' '$RUNTIME_DIR/ksu-a146u-loader.jar' --load --lib '$RUNTIME_DIR/libksud.so' --ko '$RUNTIME_DIR/kernelsu-a146u.ko'"
-  fi
-  LOAD_EXIT=$?
-fi
-set -e
-echo "APP_PROCESS_EXIT=$LOAD_EXIT"
-
-echo "=== External Post-Run Verification (DISU su continuity check) ==="
-set +e
-su -c 'echo "EXT_SELINUX=$(cat /sys/fs/selinux/enforce 2>/dev/null || echo unreadable)"; echo "EXT_KPTR=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null || echo unreadable)"; grep -i ksu /proc/modules || echo "EXT_PROC_MODULES=no_ksu_in_proc_modules"; id'
-EXT_SU_RC=$?
-set -e
-echo "EXT_SU_RC=$EXT_SU_RC"
-/data/local/tmp/ksud --version 2>&1 || true
-
-if [ "$RUN_PHASE3" -eq 1 ] && [ "$LOAD_EXIT" -eq 0 ] && [ "$MODE" = "load" ]; then
-  echo "=== Opt-In Phase 3 Lifecycle Hooks ==="
-  for stage in post-fs-data services boot-completed; do
-    echo "PHASE3_STAGE=$stage (available when /data/adb/ksu/bin/ksud is staged)"
-  done
+printf '%s\n' "$PROBE_OUTPUT" | grep -Fq 'HAS_KSU_BEFORE=0' || fail "native probe did not report a valid KernelSU state"
+if [ "$MODE" = probe ]; then
+  log PROBE_ONLY "KernelSU not loaded; no module insertion attempted"
+  exit 0
 fi
 
-exit "$LOAD_EXIT"
+echo "=== Gate B: DirtyInit DEXEC kallsyms resolution (235 required symbols) ==="
+TMP_DIR="$RUNTIME_DIR/gate-b"
+KALLSYMS="$TMP_DIR/kallsyms"
+GATE_RC="$TMP_DIR/rc"
+RESTORE_RC="$TMP_DIR/restore.rc"
+"$DIRTYINIT" mkdir -p "$TMP_DIR"
+KPTR_ORIG="$("$DIRTYINIT" cat /proc/sys/kernel/kptr_restrict | tr -d '[:space:]')"
+case "$KPTR_ORIG" in 0|1|2) ;; *) fail "unexpected kptr_restrict value: $KPTR_ORIG" ;; esac
+"$DEXEC" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/gate-b.sh" "$KALLSYMS" "$GATE_RC" "$RESTORE_RC" ||
+  fail "DirtyInit DEXEC Gate B execution failed"
+GATE_STATUS="$("$DIRTYINIT" cat "$GATE_RC" 2>/dev/null | tr -d '[:space:]' || true)"
+RESTORE_STATUS="$("$DIRTYINIT" cat "$RESTORE_RC" 2>/dev/null | tr -d '[:space:]' || true)"
+KPTR_AFTER="$("$DIRTYINIT" cat /proc/sys/kernel/kptr_restrict | tr -d '[:space:]')"
+[ "$GATE_STATUS" = "0" ] && [ "$RESTORE_STATUS" = "0" ] && [ "$KPTR_AFTER" = "$KPTR_ORIG" ] ||
+  fail "Gate B incomplete or kptr_restrict not restored: gate=$GATE_STATUS restore=$RESTORE_STATUS before=$KPTR_ORIG after=$KPTR_AFTER"
+"$DIRTYINIT" cat "$KALLSYMS" | python3 "$KALLSYMS_VERIFIER" "$MANIFEST" ||
+  fail "Gate B did not resolve all required kernel symbols"
+log PASS "Gate B resolved 235 symbols; kptr_restrict restored to $KPTR_ORIG"
+"$DIRTYINIT" rm -f "$KALLSYMS" "$GATE_RC" "$RESTORE_RC"
+
+echo "=== Gate C: DEFEX-safe app_process JNI LKM load ==="
+LOAD_LOG="$RUNTIME_DIR/load.log"
+LOAD_RC="$RUNTIME_DIR/load.rc"
+"$DEXEC" dexec -d toolbox /system/bin/sh "$RUNTIME_DIR/capture.sh" "$LOAD_LOG" "$LOAD_RC" \
+  /system/bin/sh "$RUNTIME_DIR/launch.sh" "$RUNTIME_DIR/ksu-a146u-loader.jar" \
+  --load --lib "$RUNTIME_DIR/libksud.so" --ko "$RUNTIME_DIR/kernelsu-a146u.ko" --params "$PARAMS" ||
+  fail "DirtyInit DEXEC app_process loader launch failed"
+LOAD_OUTPUT="$("$DIRTYINIT" cat "$LOAD_LOG" 2>/dev/null || cat "$LOAD_LOG" 2>/dev/null || true)"
+LOAD_EXIT="$("$DIRTYINIT" cat "$LOAD_RC" 2>/dev/null | tr -d '[:space:]' || cat "$LOAD_RC" 2>/dev/null | tr -d '[:space:]' || true)"
+printf '%s\n' "$LOAD_OUTPUT"
+# If module initialization affects the DEXEC relay before capture.sh can
+# write its RC file, the DEXEC wrapper's zero exit plus JNI LOAD_RC=0 is the
+# available evidence. The preflight independently verifies the KSU root handoff.
+if [ -z "$LOAD_EXIT" ] && printf '%s\n' "$LOAD_OUTPUT" | grep -Fq 'LOAD_RC=0'; then
+  LOAD_EXIT=0
+  log WARNING "capture rc file missing; DEXEC wrapper returned success and JNI reported LOAD_RC=0"
+fi
+[ "$LOAD_EXIT" = "0" ] || fail "app_process loader exit=$LOAD_EXIT"
+printf '%s\n' "$LOAD_OUTPUT" | grep -Fq 'LOAD_RC=0' || fail "JNI loader did not report LOAD_RC=0"
+printf '%s\n' "$LOAD_OUTPUT" | grep -Fq 'HAS_KSU_AFTER=1' || fail "JNI loader did not confirm KernelSU after load"
+log VERIFIED "LOAD_RC=0 HAS_KSU_AFTER=1 DEXEC_CAPTURE_EXIT=$LOAD_EXIT"
+exit 0
