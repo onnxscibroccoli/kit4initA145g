@@ -5,6 +5,7 @@
 # providers initialize even when the LKM becomes available after normal boot.
 # KSU su, global kernel_umount, current-SystemServer injection and Sui/rish are separate gates.
 # A disabled kernel_umount value is mandatory before Sui injection is accepted.
+# Negative test coverage verifies enabled kernel_umount is rejected.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
