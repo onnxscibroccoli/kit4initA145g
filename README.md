@@ -468,3 +468,6 @@ Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, i
 ### Sui current-boot gate — 2026-12-24
 
 NeoZygisk reports its monitor and Zygote64 healthy and lists Sui as its active module, and KernelSU reports both modules enabled. However, the Sui supervisor is still waiting for injection into the current SystemServer. Its persisted handoff boot ID is stale relative to the current kernel boot ID. Sui Binder/permission acceptance remains NOT_PROVEN. No framework restart or reboot was attempted; see [current-boot Sui diagnosis](docs/ZYGISK-RUNTIME-ACCEPTANCE.md).
+
+
+KernelSU/Sui follow-up: KernelSU source for this device branch defaults non-root apps to Umount Modules ON. SystemServer/Settings UID 1000 and SystemUI UID 10061 are the narrow profiles to inspect; the proposed correction is to turn Umount Modules OFF for only those UIDs while keeping the global default ON. This remains unapplied pending manager-only profile configuration. No reboot has been performed.
