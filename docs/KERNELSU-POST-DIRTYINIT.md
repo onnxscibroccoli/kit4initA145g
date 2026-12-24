@@ -94,3 +94,22 @@ NOT_PROVEN / BLOCKED:
 - KernelSU late-load implementation: https://github.com/tiann/KernelSU/blob/main/userspace/ksud/src/late_load.rs
 - NeoZygisk: https://github.com/JingMatrix/NeoZygisk
 - Sui architecture and API: https://github.com/XiaoTong6666/zygisk-sui
+
+## On-device acceptance — 2026-12-24 15:12 EST
+
+The corrected entrypoint was exercised on the SM-A146U after the live DirtyInit relay was verified.
+
+Observed sequence:
+- The first current-boot `su -M` probe failed, while DirtyInit returned UID 0 / `u:r:init:s0`; `ksuinit` selected `~/dirtyinit` and `~/dirtyinit-stable-v2` as relay/DEXEC vectors and created `~/.ksu-env.sh`.
+- Canonical `~/init` confirmed existing OverlayFS, hosts, DISU, and DNS state and did not rebuild healthy mounts or replace the DNS configuration.
+- The firmware-matched loader reported `HAS_KSU_BEFORE=0`, then `LOAD_RC=0` and `HAS_KSU_AFTER=1`. Gate B returned `rc=0` and `restore.rc=0`; `kptr_restrict` remained at its original value `2`.
+- After LKM activation, KernelSU `su -M` became available. A direct full verification returned UID 0, `u:r:ksu:s0`, a live `kernelsu` module, matching PID 1 mount namespace, `ksud samsung-v2.2 (uapi: 5)`, and KMI `android15-6.6`.
+- A subsequent `~/ksuinit` run used the KSU fast path and reported `KSU:LATE_LOAD_VERIFIED`; the current-boot late-load marker was created.
+- Sui rish/SystemServer API verification remains separate and currently reports `SUI_PENDING`; this does not invalidate the verified KSU root/bootstrap path.
+
+Automated on-device tests after the state-aware changes:
+- `KERNELSU_PREFLIGHT_TESTS_PASS`
+- `KSUINIT_TESTS_PASS`
+- Shell syntax checks passed for `scripts/ksuinit`, `scripts/kernelsu-preflight.sh`, `init`, and both test scripts.
+
+Current-boot result: **KernelSU LKM + root shell + late-load lifecycle VERIFIED. Sui bridge NOT_PROVEN.**
