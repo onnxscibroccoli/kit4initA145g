@@ -510,7 +510,7 @@ Sui's current SystemServer injection remains the final critical blocker: the sup
 
 ### Recovery boot incident investigation — 2026-12-24
 
-- Recovery entry cause remains NOT_PROVEN: pstore and recovery logs were inaccessible to the unprivileged session; a root-only collection request is awaiting explicit approval. No reboot has been attempted during this investigation.
+- Initial unprivileged assessment was NOT_PROVEN; this statement is superseded by the privileged recovery evidence section appended below. RDC root has since recovered the Samsung RescueParty and SystemServer crash records.
 - Inspected all three Termux:Boot launchers. They start a Bash DirtyInit watcher, an overlay backup/runsvdir service tree, and a Python core automation loop. None directly invokes a JAR or app_process.
 - ART emitted repeated short-lived app_process messages reporting Samsung boot.oat OAT version mismatch (expected 0x32373900, got 0x32373500), imageless fallback, and System.exit status 0. These messages overlap repeated RDC/rish diagnostics and are not proof of a recovery trigger.
 - Fixed the DirtyInit watcher stale-lock bug: lock owner now records boot ID/PID and prior-boot or legacy empty locks are reclaimed safely. Device regression test passes, including stale-lock recovery.
@@ -527,3 +527,5 @@ A reversible accessibility mitigation moved notification feedback from camera fl
 Current boot ID remains ec50fed3-cff5-4ffd-b487-19e641ce13cb. RDC su verifies UID 0 in u:r:ksu:s0; SELinux is Permissive; KernelSU LKM/root and late-load pass; DirtyInit watcher dispatched ksuinit successfully (rc=0). NeoZygisk and Sui remain enabled. /data/adb/modules_update is empty. All six device regression suites pass: KSUINIT, DirtyInit watchdog, KernelSU preflight, auto-enable module policy, init ordering, and Zygisk verifier. GitHub Actions run #51679268162 completed 4/4 jobs successfully.
 
 See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. No vendor library, framework binary, boot image, recovery partition, or module state was modified.
+
+Follow-up observation at 17:58 EST: current camerahalserver PID 1179 has /vendor/lib64/libudf.so mapped and shares PID 1's mount namespace. The camera-flash-to-screen-flash workaround is active; both camera HAL services remain running. A separate dnsmasq busy-loop/resource anomaly (approximately 95% of one core) was observed and is not attributed to the recovery incident. DNS/firewall state was preserved pending isolated diagnosis.
