@@ -34,16 +34,38 @@ This directory contains the GitHub Actions build integration, ABI verifier, and 
 - Does **not** modify `broccoli-core`, the DISU production broker, or the mandatory `/system/etc/hosts` SHA-256 check in `init`.
 - `scripts/kernelsu-a146u-stage.sh` is read-only preflight verification and never invokes `insmod`.
 
-## NeoZygisk + Sui runtime activation checkpoint (2026-12-24)
+## NeoZygisk + Sui runtime checkpoint (2026-12-24, after soft reboot)
 
-The on-device KernelSU runtime is now verified independently of the earlier LKM load milestone:
+The latest device audit supersedes the earlier `STAGED_NOT_ACTIVE` note above.
 
-- kernelsu is Live in /proc/modules; su -c id returns UID 0 in u:r:ksu:s0; SELinux is Enforcing.
-- NeoZygisk v2.4 (289-08080ef-release) and Sui v13.5.4.3 (619-51e13db-release) are registered and enabled in ksud module list.
-- Both report update=true. Their module.prop and update markers are in /data/adb/modules, while complete payloads are staged under /data/adb/modules_update.
-- The active NeoZygisk tracer/injector payload and active Sui Zygisk payload/supervisor are absent. Neither monitor nor Sui supervisor was observed.
-- zygote, zygote64, system_server, and com.android.systemui are running; their existence is not injection evidence.
+VERIFIED_BY_EXECUTION:
+- DirtyInit relay returns UID 0 in `u:r:init:s0`.
+- DirtyInit DEXEC runs stock `/system/bin/id` as UID 0 in `u:r:toolbox:s0`.
+- Android userspace is boot-complete; zygote64, zygote, system_server, and SystemUI are running.
+- NeoZygisk v2.4 (versionCode 289) reports `monitor: tracing`, `zygote64: injected`, `daemon64: running`, `Root: KernelSU`, and Sui as its loaded module.
+- Full module payloads have been promoted to `/data/adb/modules`; `/data/adb/modules_update` is empty.
 
-Engineering disposition: both module updates are STAGED_NOT_ACTIVE. KernelSU's documented normal update path applies staged module updates during reboot. KernelSU still reports update=true and retains update markers, so these installs were not hot-applied; the extracted payload is not used to infer installer-time customize.sh behavior. Do not manually move the staged directories or execute staged boot scripts. Reboot recovery on this device requires manually starting SamsungRootKit/DirtyInit, then running the documented ~/init workflow. Consequently no unattended reboot was performed.
+NOT_PROVEN / BLOCKED:
+- The tracked DirtyInit DEXEC `ksuinit` recovery path has been implemented but not re-executed on-device after the soft reboot. NeoZygisk's root-provider label is not a substitute for the KSU JNI post-load audit.
+- Sui supervisor logged a SystemServer handoff change from the previous SystemServer to no current injected SystemServer, stopped its previous servers, and is waiting for Zygisk injection into the current SystemServer.
+- Sui SystemServer/SystemUI injection, permission prompt, Binder ping, permission callback, and shell operation remain unaccepted.
+- User reports the lockscreen PIN keypad is missing. Do not reboot, clear credentials, or bypass Keyguard while this regression is unresolved.
+- RDC's device heartbeat is online, but its latest command RPC timed out; no on-device changes after the last successful diagnostic are claimed.
 
-The read-only verifier is scripts/verify-zygisk-runtime.sh; the complete acceptance procedure and evidence boundary are in docs/ZYGISK-RUNTIME-ACCEPTANCE.md. After the required manual recovery and normal module activation, perform the Zygote bootstrap, SystemServer/SystemUI injection, and actual Sui API permission round-trip tests before marking those gates passed.
+### Canonical recovery entrypoint
+
+After SamsungRootKit and DirtyInit are initialized for the current boot:
+
+```bash
+bash "$HOME/kit4initA145g/scripts/ksuinit"
+```
+
+The wrapper checks an existing healthy KSU/rish handoff first. Otherwise it verifies UID 0 / `u:r:init:s0` from DirtyInit and runs the deployed `~/init`. The tracked `init` invokes `scripts/kernelsu-preflight.sh` only after OverlayFS, approved hosts, Broccoli DNS, and DISU reconciliation.
+
+The preflight uses the firmware-matched JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`, not Termux `su`, raw `insmod`, or a direct `ksud` execution from the init domain. Default module parameters include `allow_shell=1 preserve_permissive=1`.
+
+The LKM gate and KSU root handoff gate are separate. If Sui/rish is unavailable, the preflight reports `KSU:LKM_VERIFIED` plus `KSU:ROOT_HANDOFF_NOT_PROVEN`; it does not claim `KSU:VERIFIED`.
+
+Full procedures and evidence boundaries:
+- `docs/KERNELSU-POST-DIRTYINIT.md`
+- `docs/ZYGISK-RUNTIME-ACCEPTANCE.md`
