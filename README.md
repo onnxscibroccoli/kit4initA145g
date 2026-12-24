@@ -88,7 +88,7 @@ KernelSU is a loaded kernel module, not a filesystem mount. The supported namesp
 
 Before the normal bootstrap continues, both the live ~/init and tracked repository init run scripts/kernelsu-preflight.sh --ensure. It verifies the kernelsu entry in /proc/modules, UID 0, u:r:ksu:s0, the ksud version, and that su --mount-master sees PID 1's mount namespace. If the LKM is absent, it attempts the documented ksud late-load path only when an independent root provider already grants UID 0. It never uses raw insmod or executes ksud through the DirtyInit init-domain relay; see [ksud execution limits](notes/ksud-execution-limits.md). If no independent root executor exists, it fails closed because an unprivileged Termux process cannot load a kernel module.
 
-The Termux:Boot hook 10-kernelsu-persistence-check runs this preflight after Android boot completion and logs to ~/logs/kernelsu-boot-persistence.log. It does not launch DirtyInit or restore OverlayFS, hosts, DNS, or DISU. The existing manual DirtyInit relay prerequisite remains unchanged. Do not remove the known-good path until two cold boots pass the acceptance criteria in the linked runbook.
+The Termux:Boot hook 10-kernelsu-persistence-check is installed and now records the Android boot ID, uptime, boot-completed property, resolved su path, and preflight result in ~/logs/kernelsu-boot-persistence.log. Current post-reboot evidence (boot ID 5de89621-363a-4a6d-9ecd-feebc27b5a8a) is FAIL: kernelsu is absent from /proc/modules and /sys/module, Termux su has no root provider, and the preflight exits 1. The prior success entry at 02:03 predates this boot and cannot count. Termux:Boot is installed, but automatic hook execution for this boot is NOT_PROVEN. The hook does not launch DirtyInit or restore OverlayFS, hosts, DNS, or DISU. The existing manual DirtyInit relay prerequisite remains unchanged. Do not remove the known-good path until a supported boot-time loader exists and two distinct cold boots pass the acceptance criteria in the linked runbook.
 
 After reboot, Android does not preserve the DirtyInit relay, mount namespace, bind mounts, OverlayFS mounts, DNS processes/firewall rules, or detached DISU broker. Persistent files and verified artifacts remain on storage, but privileged runtime state must be re-established.
 
@@ -462,3 +462,5 @@ Device verification on the SM-A146U through the authorized Termux/RDC session:
 - Inside a login shell, su resolved to Kali's /bin/su and failed authentication. The explicit DISU shim path above succeeded. PATH/profile integration remains a follow-up item.
 
 Evidence scope: VERIFIED_BY_EXECUTION for rootfs presence, home symlink creation, PRoot preflight, Kali guest UID 0, and DISU host UID 0 bridge in this session. This does not establish direct chroot support or a persistent SELinux mode change.
+
+[executed on device: localhost (566d623e-df45-4b16-b2be-4cbd08567a49)]
