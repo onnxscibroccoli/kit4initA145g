@@ -1,0 +1,62 @@
+name: NeoZygisk late-load compatibility build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/kernelsu-lkm-a146u]
+    paths:
+      - ".github/workflows/neozygisk-late-load-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pinned upstream NeoZygisk
+        uses: actions/checkout@v4
+        with:
+          repository: JingMatrix/NeoZygisk
+          ref: cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688
+          submodules: recursive
+          fetch-depth: 0
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Rust nightly and Android targets
+        shell: bash
+        run: |
+          rustup override set nightly
+          rustup target add aarch64-linux-android x86_64-linux-android i686-linux-android armv7-linux-androideabi
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build upstream release and debug packages
+        run: ./gradlew zipRelease zipDebug -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
+      - name: Verify late-load implementation and package integrity
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_zip="$(find module/build/outputs/release -type f -name 'NeoZygisk-v*-release.zip' -print -quit)"
+          test -n "$release_zip"
+          unzip -t "$release_zip"
+          unzip -l "$release_zip" | grep -E 'late-load.sh|zygisk-ptrace64|module.prop'
+          unzip -p "$release_zip" '*/late-load.sh' | grep -F 'stage late-load'
+          unzip -p "$release_zip" '*/module.prop' | grep -E '^(id|version|versionCode|managedFeatures)='
+          mkdir -p dist
+          cp "$release_zip" dist/
+          sha256sum dist/*.zip | tee dist/SHA256SUMS
+          printf 'upstream_repository=JingMatrix/NeoZygisk\nupstream_commit=cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688\n' > dist/BUILD-PROVENANCE.txt
+          git rev-parse HEAD >> dist/BUILD-PROVENANCE.txt
+      - name: Upload verified install candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeoZygisk-late-load-sm-a146u-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
