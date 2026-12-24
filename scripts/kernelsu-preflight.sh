@@ -15,6 +15,9 @@ DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
 LOADER="${KSU_LOADER:-$SCRIPT_DIR/kernelsu-a146u-load.sh}"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish || true)}"
+RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
+case "$RISH_TIMEOUT" in ''|*[!0-9]*) die "invalid KSU_RISH_TIMEOUT_SECONDS" ;; esac
+[ "$RISH_TIMEOUT" -ge 1 ] && [ "$RISH_TIMEOUT" -le 30 ] || die "KSU_RISH_TIMEOUT_SECONDS must be 1..30"
 
 log() { printf 'KSU:%s %s\n' "$1" "$2"; }
 die() { log FAILED "$*"; exit 1; }
@@ -55,7 +58,7 @@ fi
 # Root handoff is intentionally a separate gate. Sui may be unavailable while
 # KernelSU's LKM is already loaded; do not misreport that as an LKM load failure.
 if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ]; then
-  if KSU_STATE="$("$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)"; then
+  if KSU_STATE="$(timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)"; then
     UID_NOW="$(printf '%s\n' "$KSU_STATE" | sed -n '1p')"
     CTX_NOW="$(printf '%s\n' "$KSU_STATE" | sed -n '2p')"
     SELF_NS="$(printf '%s\n' "$KSU_STATE" | sed -n '3p')"
