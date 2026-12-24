@@ -8,7 +8,7 @@ SamsungRootKit/DirtyInit become available after Termux starts.
 - Polls ~/dirtyinit id every 30 seconds by default.
 - Accepts the relay only when the command returns UID 0 and
   context=u:r:init:s0; file existence or executable mode is not enough.
-- Waits for executable ~/init and the ~/ksuinit entrypoint.
+- Waits for readable ~/init and the ~/ksuinit entrypoint; ~/init is invoked through Bash, so it need not have its executable bit set.
 - Writes a boot-ID-scoped attempt marker before dispatching ~/ksuinit.
   It invokes the entrypoint at most once per boot, even if that attempt fails.
 - Logs the result to ~/dirtyinit-watch.<boot-id>.log.
@@ -51,5 +51,4 @@ re-entering the full overlay/DISU/DNS/KSU initialization chain.
     bash -n scripts/dirtyinit-watchdog.sh
     bash tests/dirtyinit-watchdog.test.sh
 
-A passing host test is not proof that Termux:Boot is installed or that the
-watcher has been installed/launched on the phone.
+On-device shell syntax and test execution passed on 2026-12-24. The test verifies identity gating, readable init readiness, one-shot marker behavior (including a failed dispatch), and idempotency. Termux:Boot installation and watcher activation on the phone remain intentionally unperformed.
