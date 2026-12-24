@@ -13,7 +13,15 @@ on:
       - "scripts/verify-kernelsu-ko-a146u.py"
       - "scripts/kernelsu-a146u-stage.sh"
       - "scripts/launch-kernelsu-a146u-loader.sh"
+      - "init"
+      - "docs/KERNELSU-POST-DIRTYINIT.md"
       - "scripts/kernelsu-a146u-load.sh"
+      - "scripts/kernelsu-preflight.sh"
+      - "scripts/ksuinit"
+      - "scripts/kernelsu-a146u-gate-b.sh"
+      - "scripts/kernelsu-a146u-capture.sh"
+      - "scripts/verify-kernelsu-kallsyms.py"
+      - "tests/kernelsu-preflight.test.sh"
   workflow_dispatch:
     inputs:
       ksu_ref:
@@ -41,12 +49,19 @@ jobs:
       - name: Syntax check all KernelSU scripts
         run: |
           set -euo pipefail
+          bash -n init
           bash -n scripts/kernelsu-a146u-load.sh
+          bash -n scripts/kernelsu-preflight.sh
+          bash -n scripts/ksuinit
           bash -n scripts/kernelsu-a146u-stage.sh
+          bash -n tests/kernelsu-preflight.test.sh
+          sh -n scripts/kernelsu-a146u-gate-b.sh
+          sh -n scripts/kernelsu-a146u-capture.sh
           sh -n scripts/launch-kernelsu-a146u-loader.sh
           sh -n scripts/verify-zygisk-runtime.sh
           bash tests/test-zygisk-runtime-verifier.sh
-          python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py
+          bash tests/kernelsu-preflight.test.sh
+          python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py scripts/verify-kernelsu-kallsyms.py
 
       - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
         run: |
@@ -80,7 +95,7 @@ jobs:
           assert "GATE_B_UNIT_TEST_OK" in p.stdout
           print(p.stdout.strip())
           PY
-          grep -Fq 'KSU_LOAD_PARAMS=' scripts/kernelsu-a146u-load.sh
+          grep -Fq 'preserve_permissive=1' scripts/kernelsu-a146u-load.sh
 
   build-kernelsu-ko-a146u:
     name: Build & Verify SM-A146U kernelsu.ko
