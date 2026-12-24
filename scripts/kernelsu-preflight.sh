@@ -18,6 +18,7 @@ LOADER="${KSU_LOADER:-$SCRIPT_DIR/kernelsu-a146u-load.sh}"
 DEXEC="${KSU_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 [ -x "$DEXEC" ] || DEXEC="$DIRTYINIT"
 KSU_SU_BIN="${KSU_SU_BIN:-}"
+KSU_SU_OVERRIDE="$KSU_SU_BIN"
 RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
 KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
 RISH_TIMEOUT="${KSU_RISH_TIMEOUT_SECONDS:-5}"
@@ -33,7 +34,7 @@ die() { log FAILED "$*"; exit 1; }
 resolve_ksu_su() {
   local candidate probe
   local -a candidates=()
-  [ -n "${KSU_SU_BIN:-}" ] && candidates+=("$KSU_SU_BIN")
+  [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
   candidates+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
   [ -n "$(command -v su 2>/dev/null || true)" ] && candidates+=("$(command -v su)")
   for candidate in "${candidates[@]}"; do
@@ -78,7 +79,7 @@ verify_sui_rish() {
      timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1; then
     log SUI_RISH_RESPONDING "Sui shell/Binder bridge responds to a command"
   else
-    log SUI_HANDOFF_NOT_PROVEN "KSU root is verified; Sui rish/SystemServer bridge is still unavailable"
+    log SUI_HANDOFF_NOT_PROVEN "KernelSU runtime is verified; Sui rish/SystemServer bridge is still unavailable"
   fi
 }
 
