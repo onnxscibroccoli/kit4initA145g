@@ -471,3 +471,27 @@ NeoZygisk reports its monitor and Zygote64 healthy and lists Sui as its active m
 
 
 KernelSU/Sui follow-up: KernelSU source for this device branch defaults non-root apps to Umount Modules ON. SystemServer/Settings UID 1000 and SystemUI UID 10061 are the narrow profiles to inspect; the proposed correction is to turn Umount Modules OFF for only those UIDs while keeping the global default ON. This remains unapplied pending manager-only profile configuration. No reboot has been performed.
+
+
+## Current engineering update — 2026-12-24 16:38 EST
+
+### Sui / KernelSU App Profiles
+
+- KernelSU Manager now has Custom App Profiles saved for UID 10061 (android.uid.systemui, 3 packages) and UID 1000 (android.uid.system, 43 packages). Umount modules is OFF for those two shared UIDs; Superuser/root remains OFF for both.
+- Global "Umount modules by default" remains ON. The UID 1000 exception necessarily covers all 43 packages sharing that UID, not only Settings; this is the narrowest available UID-level boundary that also covers SystemServer.
+- These settings are saved, but the current SystemServer has not been reinjected. Sui supervisor still waits for current-SystemServer Zygisk injection, the saved handoff boot ID is stale, and Termux rish reports "Server is not running". Sui Binder/permission acceptance remains NOT_PROVEN. See docs/ZYGISK-RUNTIME-ACCEPTANCE.md.
+- No framework restart or reboot was performed. Soft reboot remains gated on separate explicit user approval.
+
+### DirtyInit watcher
+
+- The optional watcher daemon is running in the current boot, logging WAITING_FOR_DIRTYINIT every approximately 32 seconds while ~/dirtyinit returns Permission denied.
+- The Termux:Boot package and launcher are installed. Termux:Boot's documented one-time first launch from its app icon is still pending, so automatic execution on a future boot is not yet proven.
+- No KSUINIT dispatch has occurred in this boot because DirtyInit has not passed its identity check.
+
+### Automatic KernelSU module activation
+
+- New post-fs-data policy script and regression tests are committed. On KernelSU's samsung-v2.2 source order, common post-fs-data.d hooks run before modules_update rotation; the policy clears staged disable markers for new modules/active updates while preserving a user's existing disabled state and pending removals.
+- All new tests and the existing ksuinit, preflight, and watcher suites pass on the device.
+- The live hook has not yet been installed into /data/adb/post-fs-data.d because the Broccoli rish server is currently unavailable and the KernelSU root-shell invocation is awaiting device approval. No privileged write was attempted after the root bridge failed.
+- See docs/KERNELSU-AUTO-ENABLE-MODULES.md. Live post-fs-data activation remains NOT_PROVEN until installation and a future boot.
+
