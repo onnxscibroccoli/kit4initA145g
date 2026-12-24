@@ -462,4 +462,9 @@ See [KernelSU post-DirtyInit runbook](docs/KERNELSU-POST-DIRTYINIT.md) and [Zygi
 
 An opt-in Termux:Boot watcher is available at [scripts/dirtyinit-watchdog.sh](scripts/dirtyinit-watchdog.sh). It checks the live `~/dirtyinit id` response every 30 seconds, requires UID 0 plus `u:r:init:s0`, waits for `~/init` and `~/ksuinit`, then dispatches `ksuinit` once per boot with a persistent attempt marker. It does not initialize DirtyInit itself, modify module state, or request a reboot. It is **not installed or enabled by default**. See [the watcher runbook](docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md).
 
-Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, init-entrypoint gate, one-shot marker, idempotency, and invalid-mode rejection. Host/CI results are pending.
+Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, init-entrypoint gate, one-shot marker, idempotency, and invalid-mode rejection. On-device syntax and test suite passed on 2026-12-24; Termux:Boot installation and watcher activation remain intentionally unperformed.
+
+
+### Sui current-boot gate — 2026-12-24
+
+NeoZygisk reports its monitor and Zygote64 healthy and lists Sui as its active module, and KernelSU reports both modules enabled. However, the Sui supervisor is still waiting for injection into the current SystemServer. Its persisted handoff boot ID is stale relative to the current kernel boot ID. Sui Binder/permission acceptance remains NOT_PROVEN. No framework restart or reboot was attempted; see [current-boot Sui diagnosis](docs/ZYGISK-RUNTIME-ACCEPTANCE.md).
