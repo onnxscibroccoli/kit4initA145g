@@ -529,3 +529,10 @@ Current boot ID remains ec50fed3-cff5-4ffd-b487-19e641ce13cb. RDC su verifies UI
 See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. No vendor library, framework binary, boot image, recovery partition, or module state was modified.
 
 Follow-up observation at 17:58 EST: current camerahalserver PID 1179 has /vendor/lib64/libudf.so mapped and shares PID 1's mount namespace. The camera-flash-to-screen-flash workaround is active; both camera HAL services remain running. A separate dnsmasq busy-loop/resource anomaly (approximately 95% of one core) was observed and is not attributed to the recovery incident. DNS/firewall state was preserved pending isolated diagnosis.
+
+ 
+## Sui integration — 2026-12-24
+
+Sui v13.5.4.3 build 619 is installed and its supervisor is running, but the current SystemServer injection marker is stale. Diagnostics show the KernelSU per-app Umount-modules policy is already disabled for UID 1000 and UID 10061; that suspected blocker is ruled out. KernelSU manager identity is valid (manager UID 10407, flags 0x7).
+
+The actual lifecycle gap is that the late-loaded bootstrap ran `ksud late-load` without explicitly triggering KernelSU's `post-fs-data` event, which starts NeoZygisk's monitor. The branch now runs post-fs-data once per boot before late-load, reconciles a missing post-fs-data marker independently of the late-load marker, and reports separate monitor, current-SystemServer injection-marker and rish acceptance gates. Device verification remains pending: the NeoZygisk monitor was started manually, but the final Zygote tracer state and Sui Binder/rish service are not yet confirmed. See [Sui/NeoZygisk investigation](docs/KERNELSU-POST-DIRTYINIT.md).
