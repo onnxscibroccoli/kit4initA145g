@@ -67,6 +67,7 @@ export KSU_TEST_SU_OUTPUT="$TMP/ksu-state"
 export KSU_TEST_LKM_LOADED="$TMP/lkm-loaded"
 export KSU_PREFLIGHT="$TMP/preflight"
 export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
+export KSU_LKM_MARKER="$TMP/lkm-only.marker"
 export KSU_INIT_ENTRYPOINT="$TMP/init-good"
 export KSUINIT_SU_TIMEOUT_SECONDS=2
 export KSUINIT_RISH_TIMEOUT_SECONDS=1
@@ -102,7 +103,7 @@ export KSU_TEST_SU_FAIL=1
 export KSU_RISH_BIN="$TMP/rish-unavailable"
 bash "$ROOT/scripts/ksuinit" > "$TMP/fallback.out" 2>&1 || rc=$?
 [ "$rc" -eq 2 ]
-grep -Fq 'KSUINIT:PREREQUISITES_VERIFIED' "$TMP/fallback.out"
+grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/fallback.out"
 grep -Fq 'KSUINIT:SUI_PENDING' "$TMP/fallback.out"
 
 # A successful init without a verified KSU root shell must fail closed.
