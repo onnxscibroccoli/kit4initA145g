@@ -1,0 +1,37 @@
+# NeoZygisk late-load candidate — SM-A146U
+
+**State:** candidate build workflow added; device installation intentionally gated.
+
+## Evidence
+
+- Installed provider: NeoZygisk v2.4 build 289, source commit `08080ef`.
+- Installed tracer does not expose `stage`; installed module has no `late-load.sh`.
+- The installed monitor process exists, but Sui supervisor waits for injection into current SystemServer PID 1532. The persisted Sui handoff marker predates the current boot.
+- Upstream NeoZygisk commit `cc0bbba7c2e0215b0f3fe1fb27e2ee88ade9e688` includes `module/src/late-load.sh`, which dispatches `zygisk-ptrace64 stage late-load`. Upstream CI completed late-load workflow runs 393–396 successfully.
+- Upstream CI build contract is `./gradlew zipRelease zipDebug`, Java 21, Android SDK, Rust nightly and cargo-ndk.
+
+## Build
+
+GitHub Actions workflow `.github/workflows/neozygisk-late-load-build.yml` builds the exact pinned upstream commit and uploads a 30-day artifact named `NeoZygisk-late-load-sm-a146u-candidate`. It verifies ZIP integrity, the late-load entrypoint, tracer and module metadata, and emits SHA-256 plus provenance.
+
+This is an upstream-compatible candidate, not a custom Sui patch. Do not modify Sui unless the updated provider passes the injection gate but Sui still fails.
+
+## Installation acceptance gates
+
+1. Preserve the installed v2.4 module ZIP and record its SHA-256 before any replacement.
+2. Download the Actions artifact; verify `SHA256SUMS` and provenance.
+3. Inspect the candidate's `module.prop`, `late-load.sh`, tracer architecture and `managedFeatures`. Confirm it owns KernelSU `kernel_umount`; global KernelSU `kernel_umount` must remain disabled while NeoZygisk is active.
+4. Stage through KernelSU Manager's supported module update mechanism. Do not manually copy over a live module directory and do not reboot as part of this build workflow.
+5. After a separately planned activation/reboot window, verify current-boot monitor status, current Zygote/SystemServer injection, Sui Binder service and `rish -c id`. A successful build alone proves none of these runtime gates.
+
+## Safety constraints
+
+- No `zygisk-ptrace64 trace <pid>` experiment against Zygote. In the installed v2.4 source, failed injection can SIGKILL the target.
+- No direct invocation of unsupported `stage` or `status` commands on v2.4.
+- No Sui binary modification before testing the newer provider.
+- No boot image, recovery, vendor, framework, or kernel modification.
+- Preserve the existing module and rollback path. Do not reboot automatically.
+
+## Current live checkpoint
+
+Boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID `1532`; SELinux Enforcing; KernelSU root available. Sui v13.5.4.3 build 619 and NeoZygisk v2.4 build 289 are installed. Current Sui Binder/rish service is **NOT_PROVEN**; the tested module-local rish path is not present at the guessed location, so acceptance must use the installed Sui documentation/actual binary path rather than assuming that path.
