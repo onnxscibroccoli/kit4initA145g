@@ -20,6 +20,11 @@ cat > "$TMP/rish-good" <<'SH'
 #!/bin/sh
 cat "$KSU_TEST_RISH_OUTPUT"
 SH
+cat > "$TMP/rish-hang" <<'SH'
+#!/bin/sh
+sleep 10
+cat "$KSU_TEST_RISH_OUTPUT"
+SH
 cat > "$TMP/init-good" <<'SH'
 #!/bin/sh
 echo 'KSU:LKM_VERIFIED native loader reports HAS_KSU_AFTER=1'
@@ -31,7 +36,7 @@ cat > "$TMP/init-no-ksu" <<'SH'
 echo 'BOOTSTRAP COMPLETE'
 exit 0
 SH
-chmod 0755 "$TMP/dirtyinit" "$TMP/rish-unavailable" "$TMP/rish-good" "$TMP/init-good" "$TMP/init-no-ksu"
+chmod 0755 "$TMP/dirtyinit" "$TMP/rish-unavailable" "$TMP/rish-good" "$TMP/rish-hang" "$TMP/init-good" "$TMP/init-no-ksu"
 
 cat > "$TMP/ksu-state" <<'EOF'
 0
@@ -72,6 +77,18 @@ set -e
 grep -Fq 'KSUINIT:PREREQUISITES_VERIFIED' "$TMP/partial.out"
 grep -Fq 'KSUINIT:PARTIAL' "$TMP/partial.out"
 ! grep -Fq 'KSUINIT:COMPLETE' "$TMP/partial.out"
+
+# An unresponsive Sui server must time out on both fast and post-init checks.
+export KSU_RISH_BIN="$TMP/rish-hang"
+export KSUINIT_RISH_TIMEOUT_SECONDS=1
+export KSU_INIT_ENTRYPOINT="$TMP/init-good"
+set +e
+bash "$ROOT/scripts/ksuinit" > "$TMP/hang.out" 2>&1
+rc=$?
+set -e
+[ "$rc" -eq 2 ]
+grep -Fq 'KSUINIT:PARTIAL' "$TMP/hang.out"
+unset KSUINIT_RISH_TIMEOUT_SECONDS
 
 # A successful init without explicit LKM evidence must fail closed.
 export KSU_INIT_ENTRYPOINT="$TMP/init-no-ksu"
