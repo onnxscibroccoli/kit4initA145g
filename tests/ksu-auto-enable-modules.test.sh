@@ -31,9 +31,9 @@ printf 'id=pendingremove\n' > "$ADB/modules_update/pendingremove/module.prop"
 touch "$ADB/modules/pendingremove/remove" "$ADB/modules_update/pendingremove/disable"
 
 # Invalid / incomplete payloads are ignored.
-mkdir -p "$ADB/modules_update/no-prop" "$ADB/modules_update/.badid"
-touch "$ADB/modules_update/no-prop/disable" "$ADB/modules_update/.badid/disable"
-printf 'id=.badid\n' > "$ADB/modules_update/.badid/module.prop"
+mkdir -p "$ADB/modules_update/no-prop" "$ADB/modules_update/bad!id"
+touch "$ADB/modules_update/no-prop/disable" "$ADB/modules_update/bad!id/disable"
+printf 'id=bad!id\n' > "$ADB/modules_update/bad!id/module.prop"
 
 BROCCOLI_KSU_AUTO_ENABLE_TEST_MODE=1 \
 BROCCOLI_KSU_ADB_DIR="$ADB" \
@@ -46,7 +46,7 @@ BROCCOLI_KSU_ADB_DIR="$ADB" \
 [ -e "$ADB/modules/pendingremove/remove" ]
 [ -e "$ADB/modules_update/pendingremove/disable" ]
 [ -e "$ADB/modules_update/no-prop/disable" ]
-[ -e "$ADB/modules_update/.badid/disable" ]
+[ -e "$ADB/modules_update/bad!id/disable" ]
 
 # Idempotent second run.
 BROCCOLI_KSU_AUTO_ENABLE_TEST_MODE=1 \
@@ -58,6 +58,6 @@ BROCCOLI_KSU_ADB_DIR="$ADB" \
 grep -Fq 'AUTO_ENABLED_NEW_OR_ACTIVE_UPDATE id=newmodule' "$ADB/broccoli-auto-enable-modules.log"
 grep -Fq 'PRESERVE_USER_DISABLED id=userdisabled' "$ADB/broccoli-auto-enable-modules.log"
 grep -Fq 'SKIP_PENDING_REMOVE id=pendingremove' "$ADB/broccoli-auto-enable-modules.log"
-grep -Fq 'SKIP_INVALID_ID id=.badid' "$ADB/broccoli-auto-enable-modules.log"
+grep -Fq 'SKIP_INVALID_ID id=bad!id' "$ADB/broccoli-auto-enable-modules.log"
 
 echo 'KSU_AUTO_ENABLE_MODULES_TESTS_PASS: new installs, active updates, preserved user disables, pending removals, invalid payloads, idempotency'
