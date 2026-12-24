@@ -39,6 +39,7 @@ case "$*" in
     exit 0
     ;;
   *system_server*) cat "$KSU_TEST_SUI_STATE"; exit 0 ;;
+  *pidof*zygisk-ptrace64*) exit 1 ;;
   *late-load*) echo 'KSUD_LATE_LOAD_TEST_OK'; exit 0 ;;
 esac
 if [ "${KSU_TEST_SU_FAIL:-0}" = 1 ] && [ ! -f "${KSU_TEST_LKM_LOADED:-/nonexistent}" ]; then exit 1; fi
