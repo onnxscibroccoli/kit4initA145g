@@ -580,3 +580,8 @@ Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemS
 - Running the new v2.4-301 `hotinstall.sh` then succeeded: it started the new monitor and reported `the new monitor is armed; zygote keeps the running injector until it restarts`. This avoids a full device reboot.
 - Running the new `service.sh` stage under the KernelSU caller environment then returned `a zygote carries our library without hooks, which only a restart clears` and `restarting zygote`. The upstream release logic performs a userspace zygote stop/start asynchronously; it does not issue `reboot`. A follow-up runtime collection command was interrupted by that userspace restart and remains pending as of this note.
 - **Still pending:** post-restart Zygote/SystemServer PIDs, Sui supervisor/Binder service, `rish` round-trip and UI allow/deny acceptance. No claim of successful Sui injection is made yet. The device kernel boot ID had not changed at the last completed checkpoint; check it again after the userspace restart settles.
+
+
+### Latest NeoZygisk activation record (2026-12-24)
+
+See [late-load activation and persistence record](notes/neozygisk-activation-20261224.md). KernelSU promoted NeoZygisk v2.4-301, the replacement monitor was armed, and the service stage requested an Android userspace Zygote restart. RDC is now offline, so post-restart injection, Sui Binder/rish, and final feature-state readback remain `NOT_PROVEN`. The `kernel_umount=0` value was explicitly saved and reloaded before the restart request; recheck it on reconnect.
