@@ -51,3 +51,13 @@ The first pinned build completed successfully and produced `NeoZygisk-v2.4-301-c
 - Existing v2.4-289 active module backup SHA-256: `9ea73fd2fb9f3b4352b93658f062b4fda9932fc0c847dff2b6c91bedc2c1c3c3`.
 - Candidate, Actions artifact, backup, checksum manifest, provenance and device-state record are preserved on external SD at `/storage/3639-6563/Broccoli/Kit4initA145g/NeoZygisk-candidates/2026-12-24`.
 - Current boot ID remains `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID remains `1532`; SELinux remains Enforcing. No reboot or framework restart was performed. Sui Binder/rish remains NOT_PROVEN; the supervisor still waits for current-SystemServer injection.
+
+
+## Activation follow-through — 2026-12-24 19:08 EST
+
+- KernelSU `ksud late-load` promoted the previously staged NeoZygisk v2.4-301 package from `modules_update/zygisksu` into the active `modules/zygisksu` directory. Registry changed to `update=false`; active tracer version verified as `NeoZygisk Tracer v2.4-301-cc0bbba-release`.
+- KernelSU late-load reloaded its saved feature configuration and changed `kernel_umount` from the runtime value 0 back to persisted value 1. Corrected by setting `kernel_umount=0`, running `ksud feature save`, then `ksud feature load`; read-back verified disabled. Persisted `/data/adb/ksu/.feature_config` SHA-256: `9039e65533bdf00f2bd2f7ea831023be993bc2d78c49fd9529ece7745e792df5`. This prevents a later late-load from silently reapplying the previous saved value of 1.
+- The prior v2.4-289 monitor survived module promotion with its executable and working directory deleted, still holding ptrace on init. Its own mapped executable was used for the supported `ctl exit`; this returned `command sent`, and `/proc/1/status` then showed `TracerPid: 0`.
+- Running the new v2.4-301 `hotinstall.sh` then succeeded: it started the new monitor and reported `the new monitor is armed; zygote keeps the running injector until it restarts`. This avoids a full device reboot.
+- Running the new `service.sh` stage under the KernelSU caller environment then returned `a zygote carries our library without hooks, which only a restart clears` and `restarting zygote`. The upstream release logic performs a userspace zygote stop/start asynchronously; it does not issue `reboot`. A follow-up runtime collection command was interrupted by that userspace restart and remains pending as of this note.
+- **Still pending:** post-restart Zygote/SystemServer PIDs, Sui supervisor/Binder service, `rish` round-trip and UI allow/deny acceptance. No claim of successful Sui injection is made yet. The device kernel boot ID had not changed at the last completed checkpoint; check it again after the userspace restart settles.
