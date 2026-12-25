@@ -126,19 +126,15 @@ The supported operator workflow is Termux CLI first. DISU is not limited to the 
 
 After reboot, Android does not preserve the DirtyInit relay, mount namespace, bind mounts, OverlayFS mounts, DNS processes/firewall rules, or detached DISU broker. Persistent files and verified artifacts remain on storage, but privileged runtime state must be re-established.
 
-**Default recovery is KSU-only.** After reboot (DirtyInit is needed only if KSU su is not yet available), run:
+**Baseline-alpha recovery is one manual command.** After reboot, complete the external prerequisites in order: run SamsungRootKit, launch DirtyInit from Termux, and verify its relay is live. Then run:
 
-    bash "$HOME/init"
+    ~/init
 
-The KSU-only profile first accepts an existing KernelSU su -M provider (UID 0 / u:r:ksu:s0). When that provider is already active it uses check-only verification and does not invoke ksud late-load or a module lifecycle. If KSU root is absent, it falls back to a verified DirtyInit UID 0 / u:r:init:s0 relay and the firmware-matched bootstrap. It does not start OverlayFS, hosts binding, DISU, DNS, or Sui, and does not alter module enable/disable markers or existing overlay/filtering state.
+The default integrated profile first accepts an existing KernelSU `su -M` provider (UID 0 / `u:r:ksu:s0`) using a read-only check. If KSU root is not yet available, it verifies the DirtyInit UID 0 / `u:r:init:s0` relay, invokes the firmware-matched KSU ensure path, and requires a working KSU `su` handoff. Once KSU is verified, the entrypoint calls `scripts/ksu-services-init.sh` to restore OverlayFS, approved hosts, DISU, Broccoli DNS, and the Kali PRoot launcher. This is the tested baseline-alpha path; no Termux:Boot hook or automatic reattachment is used.
 
-The supported post-rollback service attach is:
+On this SM-A146U, approved ad-blocking hosts and DNS are default-on in the integrated profile. Sui and NeoZygisk stay disabled in the rollback baseline. SELinux Enforcing fails closed; an operator must explicitly opt in to Permissive mode with `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`. Use `BROCCOLI_INIT_PROFILE=ksu-only ~/init` only for KSU diagnostics without starting/reconciling the optional services. See [the baseline-alpha runbook](docs/BASELINE-ALPHA-MANUAL-INIT.md).
 
-    bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
-
-This KSU-aware wrapper restores OverlayFS, approved hosts, DISU, and Broccoli DNS while keeping resolver daemons under UID 10347 and KSU verification in check-only mode. Do not invoke the legacy full profile directly from an unprivileged Termux context; use the wrapper so DirtyInit/DEXEC run in the KSU context and netd operations run in u:r:netd:s0.
-
-If neither KSU su nor DirtyInit passes its identity gate, stop. Do not substitute an unprivileged Termux or Shizuku shell for UID 0.
+If neither KSU `su` nor DirtyInit passes its identity gate, stop. Do not substitute an unprivileged Termux or Shizuku shell for UID 0.
 
 **Current RC1 integration state:** branch feat/disu-kali-production-rc1 reconciles the staged broker JAR/JNI/control client after hosts and Broccoli DNS checks. It verifies the commit-bound SHA256SUMS manifest, stages through the manually initialized DirtyInit relay, and delegates duplicate-process/socket checks to scripts/disu-broker-start. A healthy broker is a strict no-op. A reboot-stale socket is reclaimed only when /proc/net/unix has no matching entry, no broker process exists, and a numeric PID file proves the recorded process is dead; ambiguous or kernel-visible sockets remain untouched. The updated helper passes 10 regression checks. The 2026-12-21 post-reboot device run restored the broker and repeated ~/init idempotently. See [the canonical DISU/NetHunter specification](docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md).
 
