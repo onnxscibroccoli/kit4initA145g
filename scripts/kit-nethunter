@@ -92,16 +92,21 @@ prepare_proot_home() {
   if [ -r "$guest_home" ] && [ -x "$guest_home" ] \
       && { [ ! -f "$guest_home/.bash_profile" ] || [ -r "$guest_home/.bash_profile" ]; } \
       && { [ ! -f "$guest_home/.bashrc" ] || [ -r "$guest_home/.bashrc" ]; } \
-      && { [ ! -f "$guest_home/.profile" ] || [ -r "$guest_home/.profile" ]; }; then
+      && { [ ! -f "$guest_home/.profile" ] || [ -r "$guest_home/.profile" ]; } \
+      && { [ ! -f "$guest_home/.profile" ] || ! grep -q '^PATH=' "$guest_home/.profile" || grep -Fq "$DISU_BIN_GUEST" "$guest_home/.profile"; }; then
     return 0
   fi
   printf -v qhome '%q' "$guest_home"
-  command="home=$qhome; chmod 0755 \"\$home\"; for name in .bash_profile .bashrc .profile; do [ ! -f \"\$home/\$name\" ] || chmod 0644 \"\$home/\$name\"; done"
-  log "repairing Kali /root traversal and shell-profile read permissions through DISU"
+  command="home=$qhome; chmod 0755 \"\$home\"; for name in .bash_profile .bashrc .profile; do [ ! -f \"\$home/\$name\" ] || chmod 0644 \"\$home/\$name\"; done; if [ -f \"\$home/.profile\" ] && grep -q '^PATH=' \"\$home/.profile\" && ! grep -Fq '$DISU_BIN_GUEST' \"\$home/.profile\"; then cp -p \"\$home/.profile\" \"\$home/.profile.bak.nh-disu-path.\$(date +%Y%m%d-%H%M%S)\"; sed -i 's|^PATH=|PATH=$DISU_BIN_GUEST:|' \"\$home/.profile\"; fi"
+  log "repairing Kali /root access and preserving the DISU shim in login PATH through DISU"
   "$DISU_SU" -u 0 -g 0 -c "$command" >/dev/null \
     || die "cannot make Kali /root readable to the unprivileged PRoot host process" 77
   [ -r "$guest_home" ] && [ -x "$guest_home" ] \
     || die "Kali /root remains inaccessible after DISU permission repair" 77
+  if [ -f "$guest_home/.profile" ] && grep -q '^PATH=' "$guest_home/.profile"; then
+    grep -Fq "$DISU_BIN_GUEST" "$guest_home/.profile" \
+      || die "Kali login profile still overrides the DISU shim PATH" 77
+  fi
 }
 
 
