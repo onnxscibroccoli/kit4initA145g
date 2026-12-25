@@ -9,12 +9,9 @@ cat > "$TMP/fake-su" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$1" = "-M" ] && [ "$2" = "-c" ]; then
-  printf '0\nu:r:ksu:s0\n'
-  exit 0
-fi
-if [ "$1" = "-c" ]; then
-  case "$2" in
+  case "$3" in
     getenforce) echo "${FAKE_SELINUX_MODE:-Permissive}"; exit 0 ;;
+    'id -u; id -Z') printf '0\nu:r:ksu:s0\n'; exit 0 ;;
     *) exit 0 ;;
   esac
 fi
