@@ -13,7 +13,7 @@ DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run *
 > SELinux-Enforcing KSU boot.
 
 
-All commands below are run inside the DirtyInit init shell (`root@init:/ #`).
+Historical full-profile commands below assume the DirtyInit init shell (`root@init:/ #`). For the current KSU-only recovery, run the Termux entrypoint at ~/init.
 
 ## Prerequisites
 
