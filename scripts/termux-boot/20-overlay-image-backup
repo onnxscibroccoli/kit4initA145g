@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -e
+mkdir -p "$HOME/logs"
+
+# Termux:Boot may run without an interactive shell having started
+# termux-services. Start runsvdir only if it is not already supervising
+# the Termux service tree.
+if ! pgrep -f "[r]unsvdir $PREFIX/var/service" >/dev/null 2>&1; then
+  nohup runsvdir "$PREFIX/var/service" >/dev/null 2>&1 &
+  sleep 2
+fi
+
+sv up overlay-image-backup >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true
+# Take one boot-time checkpoint; the runsv service handles recurring copies.
+"$HOME/bin/overlay-image-backup" >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true

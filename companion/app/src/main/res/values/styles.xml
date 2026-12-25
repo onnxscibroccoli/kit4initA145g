@@ -1,0 +1,8 @@
+<resources>
+    <style name="DisuPromptTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:windowIsFloating">true</item>
+    </style>
+</resources>

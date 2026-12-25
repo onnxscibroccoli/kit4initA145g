@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# system-bind-plan — print (never apply) a file-level bind staging plan for /system.
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+#
+# Verified SM-A146U history: full "overlay setup /system" fails because of shared
+# root mount propagation (MS_PRIVATE Invalid argument on the erofs root); the
+# approved /system/etc/hosts change uses a file-level bind from
+# /dev/.overlay/system_bind/etc/hosts. Directory bind of /system/etc also worked
+# in an earlier proof of concept. This planner encodes those constraints:
+#  - It refuses directory targets and any target outside /system.
+#  - It refuses to replace /system/etc/hosts unless --maintenance-hosts is given,
+#    because the approved hosts filter is mandatory default-on.
+#  - It never mounts, copies, or writes anything; output is a plan for manual,
+#    privileged review through the DirtyInit relay.
+set -euo pipefail
+
+maintenance_hosts=0
+targets=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --maintenance-hosts) maintenance_hosts=1; shift;;
+    --*) echo "unknown option: $1" >&2; exit 64;;
+    *) targets+=("$1"); shift;;
+  esac
+done
+[ "${#targets[@]}" -gt 0 ] || { echo "usage: system-bind-plan [--maintenance-hosts] /system/path/file..." >&2; exit 64; }
+
+echo "status=THEORIZED_NOT_DEVICE_VERIFIED"
+echo "full_system_overlay=unsupported (MS_PRIVATE Invalid argument on erofs root; verified history)"
+rc=0
+for t in "${targets[@]}"; do
+  case "$t" in
+    /system/?*) ;;
+    *) echo "reject=$t reason=target must be a file under /system"; rc=1; continue;;
+  esac
+  case "$t" in *..*) echo "reject=$t reason=path traversal"; rc=1; continue;; esac
+  [[ "$t" != */ ]] || { echo "reject=$t reason=directory target"; rc=1; continue; }
+  if [ "$t" = "/system/etc/hosts" ] && [ "$maintenance_hosts" -ne 1 ]; then
+    echo "reject=$t reason=approved hosts filter is mandatory default-on; explicit maintenance flag required"
+    rc=1; continue
+  fi
+  rel="${t#/system/}"
+  echo "plan_target=$t"
+  echo "plan_stage=/dev/.overlay/system_bind/planned/$rel"
+  echo "plan_action=copy target to stage, modify stage, then: mount --bind <stage> $t (file bind requires existing target)"
+done
+echo "apply=never (planner only)"
+exit "$rc"

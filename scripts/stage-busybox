@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# stage-busybox — stage a pinned BusyBox binary into a private Termux tools dir.
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+# Addresses "BusyBox: PROPOSED / NOT YET INTEGRATED" in
+# feature/kali-nethunter docs/TERMUX-CLI-REBOOT-BUSYBOX-NETHUNTER.md section 5.
+#
+#  - Requires an explicit source file and its expected SHA-256 (provenance pin).
+#  - Stages only under $KIT_TOOLS_DIR (default ~/kit-tools/bin); never writes to
+#    /system, never replaces /system/bin/toybox, never changes global PATH.
+#  - Refuses to overwrite an existing staged binary unless --replace is given,
+#    and keeps the previous copy as busybox.prev for rollback.
+#  - Does not execute the candidate during verification beyond --list after the
+#    hash matches, and only with --probe.
+set -euo pipefail
+
+TOOLS_DIR="${KIT_TOOLS_DIR:-$HOME/kit-tools/bin}"
+src="" expect="" replace=0 probe=0 rollback=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --source) src="${2:-}"; shift 2;;
+    --sha256) expect="${2:-}"; shift 2;;
+    --replace) replace=1; shift;;
+    --probe) probe=1; shift;;
+    --rollback) rollback=1; shift;;
+    *) echo "unknown option: $1" >&2; exit 64;;
+  esac
+done
+
+dest="$TOOLS_DIR/busybox"
+case "$dest" in /system/*|/vendor/*|/product/*) echo "refusing system destination" >&2; exit 77;; esac
+
+if [ "$rollback" -eq 1 ]; then
+  [ -f "$dest.prev" ] || { echo "no previous BusyBox to restore" >&2; exit 1; }
+  mv -f "$dest.prev" "$dest"
+  echo "rolled back to previous staged BusyBox"
+  exit 0
+fi
+
+[ -n "$src" ] && [ -f "$src" ] || { echo "--source FILE is required" >&2; exit 64; }
+[[ "$expect" =~ ^[0-9a-f]{64}$ ]] || { echo "--sha256 HEX (64 lowercase hex) is required" >&2; exit 64; }
+actual="$(sha256sum "$src" | awk '{print $1}')"
+[ "$actual" = "$expect" ] || { echo "sha256 mismatch: got $actual" >&2; exit 1; }
+
+if [ -e "$dest" ] && [ "$replace" -ne 1 ]; then
+  echo "staged BusyBox exists; pass --replace to overwrite (previous kept as busybox.prev)" >&2
+  exit 1
+fi
+mkdir -p "$TOOLS_DIR"
+chmod 700 "$TOOLS_DIR"
+[ -e "$dest" ] && cp -p "$dest" "$dest.prev"
+tmp="$dest.tmp.$$"
+cp "$src" "$tmp"
+chmod 700 "$tmp"
+mv -f "$tmp" "$dest"
+echo "staged=$dest sha256=$actual"
+echo "use with a private PATH prefix: PATH=\"$TOOLS_DIR:\$PATH\" busybox --list"
+
+if [ "$probe" -eq 1 ]; then
+  "$dest" --list | head -n 200
+fi

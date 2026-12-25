@@ -1,48 +1,479 @@
 #!/data/data/com.termux/files/usr/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 
-DIRTYINIT="${HOME}/dirtyinit"
-if [ ! -x "$DIRTYINIT" ]; then
-  echo "ERROR: DirtyInit CLI not found or not executable: $DIRTYINIT" >&2
-  exit 1
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -d "$SCRIPT_DIR/scripts" ] && [ -d "$HOME/kit4initA145g/scripts" ]; then
+  SCRIPT_DIR="$HOME/kit4initA145g"
 fi
 
-echo "A14 Overlay bootstrap — SM-A146U / A146USQUKEZJ3"
-echo "Prerequisite: run SamsungRootKit, then trigger DirtyInit so the init relay is live."
+# Baseline alpha: manually run ~/init only after SamsungRootKit and DirtyInit
+# prerequisites have been completed. No Termux:Boot hook is installed or used.
+# The integrated profile verifies/loads KernelSU, then delegates the approved
+# hosts + OverlayFS + DISU + DNS attach to the guarded KSU services wrapper.
+# Explicit ksu-only remains available for diagnostics; full is wrapper-internal.
+INIT_PROFILE="${BROCCOLI_INIT_PROFILE:-integrated}"
+case "$INIT_PROFILE" in
+  integrated)
+    ksu_status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+    ksu_fail() { ksu_status failed-safely "$*"; exit 1; }
+    KSU_ENSURE="${BROCCOLI_KSU_ENSURE:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+    KSU_CHECK="${BROCCOLI_KSU_CHECK:-$SCRIPT_DIR/scripts/kernelsu-preflight-check-only.sh}"
+    SERVICES_INIT="${BROCCOLI_KSU_SERVICES_INIT:-$SCRIPT_DIR/scripts/ksu-services-init.sh}"
+    [ -f "$KSU_ENSURE" ] || ksu_fail "KernelSU initializer missing: $KSU_ENSURE"
+    [ -f "$KSU_CHECK" ] || ksu_fail "KernelSU check-only adapter missing: $KSU_CHECK"
+    [ -x "$SERVICES_INIT" ] || ksu_fail "KSU services initializer missing/not executable: $SERVICES_INIT"
+    export KSU_SKIP_SUI_CHECK=1
+    KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
+    case "$KSU_SU_TIMEOUT" in ''|*[!0-9]*) ksu_fail "invalid KSU_SU_TIMEOUT_SECONDS: $KSU_SU_TIMEOUT" ;; esac
+    [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || ksu_fail "KSU_SU_TIMEOUT_SECONDS must be 1..30"
+    KSU_CANDIDATE_LIST=()
+    if [ -n "${KSU_SU_BIN:-}" ]; then
+      KSU_CANDIDATE_LIST+=("$KSU_SU_BIN")
+    elif [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+      IFS=: read -r -a KSU_CANDIDATE_LIST <<< "$KSU_SU_CANDIDATES"
+    else
+      KSU_CANDIDATE_LIST+=("$(command -v su 2>/dev/null || true)" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+    fi
+    KSU_SU_CANDIDATE=""
+    for candidate in "${KSU_CANDIDATE_LIST[@]}"; do
+      [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+      probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create KSU probe file"
+      if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+        probe="$(cat "$probe_file" 2>/dev/null || true)"
+      else
+        probe=""
+      fi
+      rm -f "$probe_file"
+      if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' && printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+        KSU_SU_CANDIDATE="$candidate"
+        break
+      fi
+    done
+    if [ -n "$KSU_SU_CANDIDATE" ]; then
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE" KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+      bash "$KSU_CHECK" --check-only || ksu_fail "KernelSU LKM/root verification failed"
+    else
+      RELAY="${KSU_DIRTYINIT:-${BROCCOLI_DIRTYINIT_BIN:-$HOME/dirtyinit-stable-v2}}"
+      DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+      [ -x "$RELAY" ] || ksu_fail "KSU su unavailable and DirtyInit relay missing/not executable: $RELAY; run SamsungRootKit and DirtyInit first"
+      [ -x "$DEXEC_BIN" ] || ksu_fail "stable DirtyInit DEXEC missing/not executable: $DEXEC_BIN"
+      IDENTITY="$("$RELAY" id 2>&1)" || ksu_fail "DirtyInit identity check failed: $IDENTITY"
+      printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || ksu_fail "DirtyInit relay is not UID 0"
+      printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || ksu_fail "DirtyInit relay is not u:r:init:s0"
+      export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+      ksu_status relay-verified "DirtyInit UID=0; u:r:init:s0; ensuring KernelSU LKM and root handoff"
+      bash "$KSU_ENSURE" --ensure || ksu_fail "KernelSU initialization failed"
+      KSU_SU_CANDIDATE=""
+      for candidate in "$(command -v su 2>/dev/null || true)" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create post-load KSU probe file"
+        if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then probe="$(cat "$probe_file" 2>/dev/null || true)"; else probe=""; fi
+        rm -f "$probe_file"
+        if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' && printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then KSU_SU_CANDIDATE="$candidate"; break; fi
+      done
+      [ -n "$KSU_SU_CANDIDATE" ] || ksu_fail "KernelSU LKM initialization returned but a working KSU su root shell is not available"
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE" KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "post-load provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+    fi
+    [ -r "$SERVICES_INIT" ] || ksu_fail "KSU services initializer is not readable: $SERVICES_INIT"
+    ksu_status services-starting "initializing approved hosts, ad-block DNS, OverlayFS, DISU and Kali support"
+    exec "$BASH" "$SERVICES_INIT"
+    ;;
+  ksu-only)
+    ksu_status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+    ksu_fail() { ksu_status failed-safely "$*"; exit 1; }
+    KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+    [ -f "$KSU_PREFLIGHT" ] || ksu_fail "KernelSU preflight missing: $KSU_PREFLIGHT"
+    KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
+    case "$KSU_SU_TIMEOUT" in ''|*[!0-9]*) ksu_fail "invalid KSU_SU_TIMEOUT_SECONDS: $KSU_SU_TIMEOUT" ;; esac
+    [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || ksu_fail "KSU_SU_TIMEOUT_SECONDS must be 1..30"
 
-# The first missing overlay setup automatically mounts the existing scratch
-# ext4 image at /dev/.overlay. It does not create, format, resize, or replace it.
-status="$("$DIRTYINIT" overlay status 2>&1 || true)"
-for target in /vendor /system_ext /product; do
-  if printf '%s\n' "$status" | grep -Fq "mount:  $target"; then
-    echo "==> $target already active; skip"
+    # Once the LKM is active, SELinux may be Enforcing and the temporary
+    # init-context DirtyInit socket can be denied. Prefer a verified KSU su
+    # provider before requiring the fallback relay.
+    KSU_SU_CANDIDATE=""
+    KSU_CANDIDATES=()
+    if [ -n "${KSU_SU_BIN:-}" ]; then
+      KSU_CANDIDATES+=("$KSU_SU_BIN")
+    elif [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+      IFS=: read -r -a KSU_CANDIDATES <<< "$KSU_SU_CANDIDATES"
+    else
+      KSU_CANDIDATES+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+    fi
+    for candidate in "${KSU_CANDIDATES[@]}"; do
+      [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+      probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create KSU probe file"
+      if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+        probe="$(cat "$probe_file" 2>/dev/null || true)"
+      else
+        probe=""
+      fi
+      rm -f "$probe_file"
+      if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+         printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+        KSU_SU_CANDIDATE="$candidate"
+        break
+      fi
+    done
+
+    export KSU_SKIP_SUI_CHECK=1
+    ksu_status initialized "KSU-only profile; optional OverlayFS, hosts, DISU, DNS and Sui startup/probes bypassed"
+    ksu_status preserved "existing KernelSU module payloads and disable markers are not modified"
+    if [ -n "$KSU_SU_CANDIDATE" ]; then
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE"
+      export KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+      bash "$KSU_PREFLIGHT" --check-only || ksu_fail "KernelSU root/LKM verification failed"
+      ksu_status already-healthy "KernelSU root and LKM verified; no module lifecycle invoked; module installation/enablement remain available"
+      exit 0
+    fi
+
+    RELAY="${KSU_DIRTYINIT:-${BROCCOLI_DIRTYINIT_BIN:-${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}}}"
+    DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+    [ -x "$RELAY" ] || ksu_fail "no verified KSU su provider and DirtyInit relay missing/not executable: $RELAY"
+    [ -x "$DEXEC_BIN" ] || ksu_fail "stable DirtyInit DEXEC missing/not executable: $DEXEC_BIN"
+    IDENTITY="$("$RELAY" id 2>&1)" || ksu_fail "DirtyInit identity check failed: $IDENTITY"
+    printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || ksu_fail "DirtyInit relay is not UID 0"
+    printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || ksu_fail "DirtyInit relay is not u:r:init:s0"
+    export KSU_DIRTYINIT="$RELAY"
+    export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+    ksu_status relay-verified "DirtyInit UID=0; u:r:init:s0; fallback provider selected"
+    bash "$KSU_PREFLIGHT" --ensure || ksu_fail "KernelSU preflight/load failed"
+    ksu_status initialized "KernelSU preflight completed; module installation and enablement remain available through KernelSU"
+    exit 0
+    ;;
+  full)
+    printf 'STATUS:profile full legacy OverlayFS/hosts/DISU/DNS profile explicitly selected\n'
+    ;;
+  *)
+    printf 'ERROR: invalid BROCCOLI_INIT_PROFILE=%s (expected integrated, ksu-only or full)\n' "$INIT_PROFILE" >&2
+    exit 64
+    ;;
+esac
+
+# FULL_PROFILE_BEGIN: legacy OverlayFS/hosts/DISU/DNS reconciliation.
+DIRTYINIT="${BROCCOLI_DIRTYINIT_BIN:-${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}}"
+resolve_dns_start() {
+  if [ -n "${BROCCOLI_DNS_START:-}" ]; then
+    printf '%s\n' "$BROCCOLI_DNS_START"
+  elif [ -x "$SCRIPT_DIR/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$SCRIPT_DIR/scripts/start-broccoli-dns.sh"
+  elif [ -x "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh" ]; then
+    printf '%s\n' "$HOME/kit4initA145g/scripts/start-broccoli-dns.sh"
   else
-    echo "==> overlay setup $target"
-    "$DIRTYINIT" overlay setup "$target"
-    status="$("$DIRTYINIT" overlay status 2>&1 || true)"
+    printf '%s\n' "$HOME/broccoli-dns/start.sh"
+  fi
+}
+DNS_START="$(resolve_dns_start)"
+DISU_SOCKET="${DISU_SOCKET:-/data/local/tmp/disu/su.sock}"
+DISU_STAGE_DIR="${DISU_STAGE_DIR:-$HOME/.local/share/disu/staged}"
+DISU_CTL_BIN="${DISU_CTL_BIN:-/data/local/tmp/disu/bin/disu-ctl}"
+HOSTS_FILE="${BROCCOLI_HOSTS_FILE:-/dev/.overlay/system_bind/etc/hosts}"
+HOSTS_SHA="${BROCCOLI_HOSTS_SHA:-127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954}"
+OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
+BACKUP_DIR="${BROCCOLI_BACKUP_DIR:-/storage/3639-6563/overlay-backups}"
+LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
+MANIFEST="$LKG.sha256"
+export BROCCOLI_DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+export PATH="$HOME/bin:$PATH"
+
+if [ "$#" -gt 0 ]; then
+  echo "ERROR: this bootstrap has no filtering-disable option; unsupported argument: $1" >&2
+  echo "Usage: $0" >&2
+  exit 64
+fi
+
+status_class() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+fail() { status_class failed-safely "$*"; exit 1; }
+
+[ -x "$DIRTYINIT" ] || fail "DirtyInit CLI missing/not executable: $DIRTYINIT"
+[ -x "$HOME/dirtyinit-stable-v2" ] || fail "stable DEXEC binary missing"
+[ -x "$DNS_START" ] || fail "DNS orchestrator missing/not executable: $DNS_START"
+
+echo "A14 manual init — SM-A146U / Android 15"
+echo "Privilege is supplied only by the already-running manual DirtyInit relay."
+IDENTITY="$("$DIRTYINIT" id 2>&1)" || fail "manual DirtyInit relay unavailable: $IDENTITY"
+printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || fail "relay is not uid=0"
+printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || fail "relay context mismatch"
+status_class initialized "manual relay verified"
+
+# DISU runtime staging and broker startup occur after the default-on DNS checks below.
+# Recovery helper checks mount state first and never fscks a mounted image.
+RECOVER_HELPER="$SCRIPT_DIR/scripts/overlay-image-recover"
+[ -x "$RECOVER_HELPER" ] || fail "overlay recovery helper missing/not executable"
+"$RECOVER_HELPER" --image "$OVERLAY_IMAGE" --backup-dir "$BACKUP_DIR" --dirtyinit "$DIRTYINIT" || fail "scratch image recovery/preflight failed"
+
+# Reconcile OverlayFS without detaching, stacking, or reformatting anything.
+OVERLAY_CHANGED=0
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || OV_STATUS=""
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /vendor'; then
+  "$DIRTYINIT" overlay setup /vendor || fail "overlay setup /vendor failed"
+  OVERLAY_CHANGED=1
+fi
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "overlay status failed after /vendor"
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /system_ext'; then
+  "$DIRTYINIT" overlay setup /system_ext || fail "overlay setup /system_ext failed"
+  OVERLAY_CHANGED=1
+fi
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "overlay status failed after /system_ext"
+if ! printf '%s\n' "$OV_STATUS" | grep -Fq 'mount:  /product'; then
+  "$DIRTYINIT" overlay setup /product || fail "overlay setup /product failed"
+  OVERLAY_CHANGED=1
+fi
+OV_STATUS="$("$DIRTYINIT" overlay status 2>&1)" || fail "final overlay status failed"
+for target in /vendor /system_ext /product; do
+  printf '%s\n' "$OV_STATUS" | grep -Fq "mount:  $target" || fail "OverlayFS target not active: $target"
+done
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect init mount table"
+printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}' || fail "/dev/.overlay ext4 mount missing"
+for target in /vendor /system_ext /product; do
+  printf '%s\n' "$MOUNTS" | awk -v target="$target" '$5 == target {found=1} END {exit !found}' || fail "mount-table entry missing: $target"
+done
+if [ "$OVERLAY_CHANGED" -eq 1 ]; then
+  status_class initialized "OverlayFS targets reconciled"
+else
+  status_class already-healthy "OverlayFS /vendor /system_ext /product"
+fi
+
+# Ad-blocking hosts are mandatory default-on. Never unmount or fall back to stock.
+CANDIDATE_HASH="$("$DIRTYINIT" sha256sum "$HOSTS_FILE" 2>&1 | awk '{print $1}')"
+[ "$CANDIDATE_HASH" = "$HOSTS_SHA" ] || fail "approved hosts candidate missing or SHA-256 mismatch (got $CANDIDATE_HASH)"
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before hosts activation"
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/system/etc/hosts" {found=1} END {exit !found}'; then
+  status_class already-healthy "approved hosts bind already active"
+else
+  "$DIRTYINIT" mount --bind "$HOSTS_FILE" /system/etc/hosts || fail "hosts file bind failed"
+  status_class initialized "approved hosts file bind mounted"
+fi
+LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
+[ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
+
+reconcile_disu_broker() {
+  local base="/data/local/tmp/disu"
+  local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
+  local lib_src="$DISU_STAGE_DIR/bin/libdisu_pty.so"
+  local ctl_src="$DISU_STAGE_DIR/bin/disu-ctl"
+  local su_src="$DISU_STAGE_DIR/bin/su"
+  local jar_sha lib_sha ctl_sha su_sha
+  local jar_dst="$base/disu-broker-pty.jar"
+  local lib_dst="$base/lib/libdisu_pty.so"
+  local ctl_dst="$base/bin/disu-ctl"
+
+  if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] &&
+     env DISU_EXPECTED_ADMIN_UID="$(id -u)" DISU_CTL="$DISU_CTL_BIN" DISU_BASE="$base" bash "$SCRIPT_DIR/scripts/disu-broker-health" >/dev/null 2>&1; then
+    status_class already-healthy "DISU broker healthy; no process, socket, policy or runtime artifact touched"
+    return 0
+  fi
+
+  if [ ! -f "$DISU_STAGE_DIR/SHA256SUMS" ] || [ ! -f "$jar_src" ] ||
+     [ ! -f "$lib_src" ] || [ ! -f "$ctl_src" ] || [ ! -f "$su_src" ]; then
+    # A previously validated runtime may already be staged under /data/local/tmp.
+    # Reuse only the exact hash-pinned JAR/JNI pair accepted by disu-broker-start;
+    # never copy or replace the existing su shim during normal init.
+    if [ -f "$jar_dst" ] && [ -f "$lib_dst" ] && [ -x "$ctl_dst" ]; then
+      status_class initialized "DISU CI staging absent; reusing existing runtime JAR/JNI/control artifacts"
+      (
+        export DISU_DIRTYINIT="$DIRTYINIT"
+        export DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN"
+        export DISU_ADMIN_UID="$(id -u)"
+        export DISU_CTL="$ctl_dst"
+        export DISU_BASE="$base"
+        export DISU_SOCKET="$DISU_SOCKET"
+        export DISU_BROKER_JAR="$jar_dst"
+        export DISU_PTY_LIBRARY="$lib_dst"
+        bash "$SCRIPT_DIR/scripts/disu-broker-start"
+      ) || fail "DISU existing-runtime broker reconcile/start helper failed"
+      return 0
+    fi
+    status_class skipped "DISU broker start skipped: no staged CI artifact set or complete existing runtime"
+    return 0
+  fi
+
+  (cd "$DISU_STAGE_DIR" && sha256sum -c SHA256SUMS >/dev/null) ||
+    fail "DISU staged artifact SHA-256 verification failed"
+  jar_sha="$(awk '$2=="disu-broker-pty.jar" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  lib_sha="$(awk '$2=="bin/libdisu_pty.so" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  ctl_sha="$(awk '$2=="bin/disu-ctl" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  su_sha="$(awk '$2=="bin/su" {print $1; exit}' "$DISU_STAGE_DIR/SHA256SUMS")"
+  [ -n "$jar_sha" ] && [ -n "$lib_sha" ] && [ -n "$ctl_sha" ] && [ -n "$su_sha" ] ||
+    fail "DISU manifest is missing one or more required artifact entries"
+
+  "$DIRTYINIT" mkdir -p "$base/bin" "$base/lib" || fail "cannot prepare DISU runtime directories"
+  "$DIRTYINIT" cp "$jar_src" "$jar_dst" || fail "cannot stage broker DEX/JAR"
+  "$DIRTYINIT" cp "$lib_src" "$lib_dst" || fail "cannot stage broker JNI library"
+  "$DIRTYINIT" cp "$ctl_src" "$ctl_dst" || fail "cannot stage disu-ctl"
+  "$DIRTYINIT" chmod 0644 "$jar_dst" "$lib_dst" || fail "cannot set broker JAR/JNI modes"
+  "$DIRTYINIT" chmod 0755 "$ctl_dst" || fail "cannot set disu-ctl mode"
+
+  [ "$("$DIRTYINIT" sha256sum "$jar_dst" | awk '{print $1}')" = "$jar_sha" ] ||
+    fail "staged broker JAR hash mismatch"
+  [ "$("$DIRTYINIT" sha256sum "$lib_dst" | awk '{print $1}')" = "$lib_sha" ] ||
+    fail "staged broker JNI hash mismatch"
+  [ "$("$DIRTYINIT" sha256sum "$ctl_dst" | awk '{print $1}')" = "$ctl_sha" ] ||
+    fail "staged disu-ctl hash mismatch"
+
+  (
+    export DISU_DIRTYINIT="$DIRTYINIT"
+    export DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN"
+    export DISU_ADMIN_UID="$(id -u)"
+    export DISU_CTL="$ctl_dst"
+    export DISU_BASE="$base"
+    export DISU_SOCKET="$DISU_SOCKET"
+    export DISU_BROKER_JAR="$jar_dst"
+    export DISU_PTY_LIBRARY="$lib_dst"
+    export DISU_BROKER_JAR_SHA256="$jar_sha"
+    export DISU_PTY_LIB_SHA256="$lib_sha"
+    bash "$SCRIPT_DIR/scripts/disu-broker-start"
+  ) || fail "DISU broker reconcile/start helper failed"
+
+  # Keep the staged su binary available for explicit operator deployment; never
+  # replace an existing production shim as a side effect of routine init.
+  status_class initialized "DISU DEX/JNI/control client staged and broker health checked; su artifact SHA-256=$su_sha (existing runtime shim preserved)"
+}
+reconcile_disu_broker
+
+# Register the installed Manager UID using the broker's admin-only operation.
+# SO_PEERCRED remains authoritative: this is only the UID authorized to inspect
+# pending requests and submit Allow Once / Allow Always / Deny decisions.
+MANAGER_UID_HELPER="$SCRIPT_DIR/scripts/disu-register-manager-uid"
+[ -f "$MANAGER_UID_HELPER" ] || fail "DISU Manager UID registration helper missing"
+if [ -S "$DISU_SOCKET" ] && [ -x "$DISU_CTL_BIN" ] &&
+   env DISU_EXPECTED_ADMIN_UID="$(id -u)" DISU_CTL="$DISU_CTL_BIN" DISU_BASE="/data/local/tmp/disu" bash "$SCRIPT_DIR/scripts/disu-broker-health" >/dev/null 2>&1; then
+  DISU_DIRTYINIT="$DIRTYINIT" \
+  DISU_DEXEC_BIN="$BROCCOLI_DEXEC_BIN" \
+  DISU_CTL_BIN="$DISU_CTL_BIN" \
+  DISU_SOCKET="$DISU_SOCKET" \
+  bash "$MANAGER_UID_HELPER" || fail "DISU Manager UID registration failed"
+  status_class initialized "DISU Manager PackageManager UID registered and broker status verified"
+else
+  status_class skipped "DISU Manager UID registration deferred because broker health is not established"
+fi
+
+# DISU must be reconciled before DNS: the Kali DNS listener uses the
+# DISU shell broker. Start the broker and register the Manager UID before
+# starting the resolver stack.
+# Start the complete existing resolver stack; its own startup script verifies
+# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
+DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
+  printf '%s\n' "$DNS_OUTPUT" >&2
+  fail "Broccoli DNS startup failed"
+}
+printf '%s\n' "$DNS_OUTPUT"
+printf '%s\n' "$DNS_OUTPUT" | grep -Fq 'BROCCOLI_DNS_START_VERIFIED' || fail "DNS startup verification marker missing"
+
+# Verify the expected local sockets at kernel procfs level.
+grep -Fq '0100007F:14E9' /proc/net/udp || fail "dnsmasq IPv4 UDP 127.0.0.1:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/udp || fail "dnsproxy UDP 127.0.0.1:5354 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/udp6 || fail "dnsmasq IPv6 UDP [::1]:5353 missing"
+grep -Fq '0100007F:14E9' /proc/net/tcp || fail "dnsmasq IPv4 TCP 127.0.0.1:5353 missing"
+grep -iFq '00000000000000000000000001000000:14E9' /proc/net/tcp6 || fail "dnsmasq IPv6 TCP [::1]:5353 missing"
+grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 missing"
+status_class initialized "whole DNS stack and IPv4 interception verified"
+
+# DNS functional test: hosts block must return 0.0.0.0; ordinary name must
+# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
+python - <<'PY'
+import socket, struct, random
+
+def query(name, family=socket.AF_INET):
+    labels = name.rstrip(".").split(".")
+    qname = b"".join(bytes([len(x)]) + x.encode("ascii") for x in labels) + b"\0"
+    ident = random.randrange(1, 65535)
+    packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", 1, 1)
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    s.settimeout(4)
+    addr = ("127.0.0.1", 5353) if family == socket.AF_INET else ("::1", 5353)
+    s.sendto(packet, addr)
+    data, _ = s.recvfrom(4096)
+    s.close()
+    if len(data) < 12 or struct.unpack("!H", data[:2])[0] != ident:
+        raise RuntimeError("invalid DNS response")
+    flags, answers = struct.unpack("!HH", data[2:6])
+    if flags & 15:
+        raise RuntimeError(f"{name}: DNS RCODE={flags & 15}")
+    off = 12
+    while data[off] != 0:
+        off += data[off] + 1
+    off += 5
+    found = []
+    for _ in range(answers):
+        if data[off] & 0xC0 == 0xC0:
+            off += 2
+        else:
+            while data[off] != 0:
+                off += data[off] + 1
+            off += 1
+        typ, cls, ttl, rdlen = struct.unpack("!HHIH", data[off:off+10])
+        off += 10
+        rdata = data[off:off+rdlen]
+        off += rdlen
+        if typ == 1 and rdlen == 4:
+            found.append(socket.inet_ntoa(rdata))
+    return found
+
+blocked = query("adservice.google.com")
+if "0.0.0.0" not in blocked:
+    raise SystemExit(f"hosts block test failed: {blocked}")
+normal = query("example.com")
+if not normal:
+    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
+blocked6 = query("adservice.google.com", socket.AF_INET6)
+if "0.0.0.0" not in blocked6:
+    raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
+print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
+PY
+status_class already-healthy "DNS functional queries passed"
+
+# Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
+# For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
+# JNI library and control client through the already-initialized DirtyInit relay,
+# then delegate duplicate-process/socket protection and app_process startup to the
+# tested broker-start helper. Existing su shim files are not overwritten here.
+
+# Never copy or fsck a scratch image while /dev/.overlay is mounted or its
+# backing loop device is attached. Normal boot keeps it live; retain the previous
+# LKG and defer the snapshot to an offline maintenance window.
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offline LKG backup"
+
+# Run KernelSU as a read-only verification after all DirtyInit-dependent work.
+# The services profile deliberately avoids ksud late-load/module lifecycle.
+KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+[ -f "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit verifier missing: $KSU_PREFLIGHT"
+bash "$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit verification failed"
+if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
+  status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
+  echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"
+  exit 0
+fi
+for bf in /sys/block/loop*/loop/backing_file; do
+  [ -r "$bf" ] || continue
+  if grep -Fq "$(basename "$OVERLAY_IMAGE")" "$bf"; then
+    status_class skipped "SD LKG backup deferred: scratch image remains loop-attached; previous LKG preserved"
+    echo "BOOTSTRAP COMPLETE (SD backup deferred: loop attached)"
+    exit 0
   fi
 done
-
-echo "==> overlay status"
-"$DIRTYINIT" overlay status
-
-# Re-establish the recovered file-level hosts bind only when absent.
-# The backing file is inside the existing scratch image; never overwrite it.
-mounts="$("$DIRTYINIT" mount 2>&1 || true)"
-if printf '%s\n' "$mounts" | grep -Fq ' /system/etc/hosts '; then
-  echo "Hosts bind already active; leaving it unchanged."
-else
-  echo "==> ensuring persistent hosts backing file"
-  "$DIRTYINIT" mkdir -p /dev/.overlay/system_bind/etc
-  if ! "$DIRTYINIT" cat /dev/.overlay/system_bind/etc/hosts >/dev/null 2>&1; then
-    "$DIRTYINIT" cp -a /system/etc/hosts /dev/.overlay/system_bind/etc/hosts
-  fi
-  echo "==> bind-mounting hosts file"
-  "$DIRTYINIT" mount --bind /dev/.overlay/system_bind/etc/hosts /system/etc/hosts
-fi
-
-echo "==> final mount verification"
-"$DIRTYINIT" mount | grep -E '(/dev/.overlay| /vendor | /system_ext | /product | /system/etc/hosts )' || true
-echo "==> hosts content"
-"$DIRTYINIT" cat /system/etc/hosts
+# Only an offline image reaches the snapshot path below.
+[ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
+[ -d /storage/3639-6563 ] || fail "external SD unavailable"
+command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
+mkdir -p "$BACKUP_DIR"
+# At this point the image is offline and detached; only now is e2fsck/copy safe.
+e2fsck -fn "$OVERLAY_IMAGE" || fail "offline source image failed e2fsck; previous LKG preserved"
+TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"
+MTMP="$BACKUP_DIR/.overlay_scratch.img.LKG.sha256.tmp.$$"
+trap 'rm -f "$TMP" "$MTMP"' EXIT HUP INT TERM
+cp -p "$OVERLAY_IMAGE" "$TMP" || fail "offline SD snapshot copy failed"
+SRC_HASH="$(sha256sum "$OVERLAY_IMAGE" | awk '{print $1}')"
+TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
+[ "$SRC_HASH" = "$TMP_HASH" ] || fail "offline snapshot SHA-256 mismatch source=$SRC_HASH copy=$TMP_HASH"
+e2fsck -fn "$TMP" || fail "offline e2fsck rejected snapshot; previous LKG preserved"
+printf '%s  %s\n' "$SRC_HASH" "$(basename "$LKG")" > "$MTMP"
+mv -f "$TMP" "$LKG" || fail "atomic LKG image replacement failed"
+mv -f "$MTMP" "$MANIFEST" || fail "LKG manifest replacement failed"
+(cd "$BACKUP_DIR" && sha256sum -c "$(basename "$MANIFEST")") || fail "installed LKG manifest verification failed"
+e2fsck -fn "$LKG" || fail "installed LKG offline filesystem verification failed"
+trap - EXIT HUP INT TERM
+status_class initialized "single offline LKG SD snapshot verified sha256=$SRC_HASH"
 echo "BOOTSTRAP COMPLETE"

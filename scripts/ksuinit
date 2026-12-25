@@ -1,0 +1,259 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# State-aware current-boot KernelSU bootstrap for Samsung A14 (locked bootloader).
+# Prefer an already-working KSU root shell; otherwise reuse the live DirtyInit
+# init-context relay and run the canonical ~/init without guessing privilege.
+set -Eeuo pipefail
+
+TAG="KSUINIT"
+BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+CACHE_DIR="${KSUINIT_CACHE_DIR:-$HOME/.cache}"
+LOCK_DIR="${KSUINIT_LOCK_DIR:-$CACHE_DIR/ksuinit.lock}"
+INIT_ENTRYPOINT="${KSU_INIT_ENTRYPOINT:-$HOME/init}"
+PREFLIGHT="${KSU_PREFLIGHT:-$HOME/kit4initA145g/scripts/kernelsu-preflight.sh}"
+RISH_BIN="${KSU_RISH_BIN:-$(command -v rish 2>/dev/null || true)}"
+KSU_SU_TIMEOUT="${KSUINIT_SU_TIMEOUT_SECONDS:-8}"
+RISH_TIMEOUT="${KSUINIT_RISH_TIMEOUT_SECONDS:-5}"
+KSU_SU_OVERRIDE="${KSU_SU_BIN:-}"
+LKM_MARKER="${KSU_LKM_MARKER:-$CACHE_DIR/kernelsu-lkm.$BOOT_ID}"
+LATE_LOAD_MARKER="${KSU_LATE_LOAD_MARKER:-$CACHE_DIR/kernelsu-late-load.$BOOT_ID}"
+POST_FS_DATA_MARKER="${KSU_POST_FS_DATA_MARKER:-$CACHE_DIR/kernelsu-post-fs-data.$BOOT_ID}"
+
+log() { printf '%s:%s %s\n' "$TAG" "$1" "$2"; }
+die() { log FAILED "$*"; exit 1; }
+
+# Keep the interactive ~/ksuinit entrypoint synchronized with the tracked
+# implementation. The tracked script remains the sole source of truth.
+TRACKED_SELF="$HOME/kit4initA145g/scripts/ksuinit"
+if [ -f "$TRACKED_SELF" ] && [ -f "${BASH_SOURCE[0]}" ] &&
+   [ "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")" != "$(readlink -f "$TRACKED_SELF" 2>/dev/null || echo "$TRACKED_SELF")" ]; then
+  if ! cmp -s "$TRACKED_SELF" "${BASH_SOURCE[0]}"; then
+    cp "$TRACKED_SELF" "$HOME/ksuinit.sync.$$" || die "cannot stage tracked ksuinit"
+    chmod 0700 "$HOME/ksuinit.sync.$$"
+    mv -f "$HOME/ksuinit.sync.$$" "$HOME/ksuinit" || die "cannot atomically sync ~/ksuinit"
+    log ENTRYPOINT_SYNCED "deployed ~/ksuinit from tracked repository implementation"
+  fi
+  exec bash "$TRACKED_SELF" "$@"
+fi
+
+# DirtyInit may be installed under either name. Select by live identity, not
+# filename or executable bit alone. The stable-v2 client is also the DEXEC tool.
+probe_dirtyinit() {
+  local candidate identity
+  local -a candidates=()
+  [ -n "${KSU_DIRTYINIT:-}" ] && candidates+=("$KSU_DIRTYINIT")
+  [ -n "${BROCCOLI_DEXEC_BIN:-}" ] && candidates+=("$BROCCOLI_DEXEC_BIN")
+  candidates+=("$HOME/dirtyinit" "$HOME/dirtyinit-stable-v2" "${PREFIX:-/nonexistent}/bin/dirtyinit")
+  for candidate in "${candidates[@]}"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    identity="$(timeout 5 "$candidate" id 2>&1)" || continue
+    if printf '%s\n' "$identity" | grep -Fq 'uid=0(root)' &&
+       printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0'; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# KernelSU's userspace su is not necessarily on Termux PATH. In particular,
+# Termux's own "su" placeholder must never be mistaken for KernelSU.
+resolve_ksu_su() {
+  local candidate probe
+  local -a candidates=()
+  if [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+    IFS=: read -r -a candidates <<< "$KSU_SU_CANDIDATES"
+  else
+    [ -n "$KSU_SU_OVERRIDE" ] && candidates+=("$KSU_SU_OVERRIDE")
+    candidates+=("$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+  fi
+  for candidate in "${candidates[@]}"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    probe_file="$(mktemp "${TMPDIR:-$HOME}/.ksuinit-su-probe.XXXXXX")" || return 1
+    if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+      probe="$(cat "$probe_file" 2>/dev/null || true)"
+    else
+      rm -f "$probe_file"
+      continue
+    fi
+    rm -f "$probe_file"
+    if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+       printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+verify_ksu_root() {
+  KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
+  [ -n "$KSU_SU_BIN" ] || return 1
+  local state state_file uid context self_ns pid1_ns
+  state_file="$(mktemp "${TMPDIR:-$HOME}/.ksuinit-root-state.XXXXXX")" || return 1
+  if ! timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' >"$state_file" 2>&1; then
+    rm -f "$state_file"
+    return 1
+  fi
+  state="$(cat "$state_file" 2>/dev/null || true)"
+  rm -f "$state_file"
+  uid="$(printf '%s\n' "$state" | sed -n '1p')"
+  context="$(printf '%s\n' "$state" | sed -n '2p')"
+  self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
+  pid1_ns="$(printf '%s\n' "$state" | sed -n '4p')"
+  [ "$uid" = 0 ] && [ "$context" = 'u:r:ksu:s0' ] || return 1
+  [ -n "$self_ns" ] && [ "$self_ns" = "$pid1_ns" ] || return 1
+  printf '%s\n' "$state" | grep -Eq '^kernelsu[[:space:]]' || return 1
+  printf '%s\n' "$state" | grep -Fq 'ksud samsung-v2.2 (uapi: 5)' || return 1
+  printf '%s\n' "$state" | grep -Fxq 'android15-6.6' || return 1
+  log KSU_ROOT_VERIFIED "su=$KSU_SU_BIN; UID=0; u:r:ksu:s0; LKM live; KMI=android15-6.6; mount namespace matches PID 1"
+}
+
+verify_sui_rish() {
+  if [ "${KSU_SKIP_SUI_CHECK:-0}" = "1" ] || [ "${BROCCOLI_INIT_PROFILE:-ksu-only}" = "ksu-only" ]; then
+    log SUI_CHECK_SKIPPED "KSU-only profile; Sui bridge is intentionally not probed"
+    return 1
+  fi
+  [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
+  timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1
+}
+
+# Build a reusable Termux environment profile. This does not grant root by
+# itself; it records the verified provider vector and puts KSU's binary dir on
+# PATH when a later session sources the file.
+write_ksu_env() {
+  local vector="$1" dirty="${2:-}" dexec="${3:-}" su_path="${4:-}"
+  local tmp="$HOME/.ksu-env.sh.tmp.$"
+  export KSU_HOME="/data/adb/ksu"
+  export KSUD="/data/adb/ksud"
+  export KSU_ROOT_VECTOR="$vector"
+  export KSU_ROOT_VECTOR_STATUS="VERIFIED"
+  export PATH="/data/adb/ksu/bin:$HOME/bin:$PATH"
+  [ -n "$dirty" ] && export KSU_DIRTYINIT="$dirty"
+  [ -n "$dexec" ] && export BROCCOLI_DEXEC_BIN="$dexec"
+  [ -n "$su_path" ] && export KSU_SU_BIN="$su_path"
+  {
+    printf 'export KSU_HOME=%q\n' "$KSU_HOME"
+    printf 'export KSUD=%q\n' "$KSUD"
+    printf 'export KSU_ROOT_VECTOR=%q\n' "$KSU_ROOT_VECTOR"
+    printf 'export KSU_ROOT_VECTOR_STATUS=%q\n' "$KSU_ROOT_VECTOR_STATUS"
+    printf 'export PATH=%q:"$PATH"\n' "/data/adb/ksu/bin"
+    if [ -n "$dirty" ]; then printf 'export KSU_DIRTYINIT=%q\n' "$dirty"; fi
+    if [ -n "$dexec" ]; then printf 'export BROCCOLI_DEXEC_BIN=%q\n' "$dexec"; fi
+    if [ -n "$su_path" ]; then printf 'export KSU_SU_BIN=%q\n' "$su_path"; fi
+  } > "$tmp" || die "cannot write KSU environment profile"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$HOME/.ksu-env.sh" || die "cannot install KSU environment profile"
+  log ROOT_ENV_READY "provider=$vector; profile=$HOME/.ksu-env.sh; source it in future Termux shells"
+}
+
+mkdir -p "$CACHE_DIR"
+lock_process_active() {
+  local proc pid cmd
+  for proc in /proc/[0-9]*; do
+    pid="${proc##*/}"
+    [ "$pid" = "$$" ] && continue
+    [ "$pid" = "$PPID" ] && continue
+    [ -r "$proc/cmdline" ] || continue
+    cmd="$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+    case "$cmd" in
+      *"/scripts/ksuinit"*|*"/home/ksuinit"*) return 0 ;;
+    esac
+  done
+  return 1
+}
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  LOCK_PID="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  LOCK_BOOT="$(cat "$LOCK_DIR/boot_id" 2>/dev/null || true)"
+  if [ -n "$LOCK_PID" ] && [ "$LOCK_PID" != "$$" ] && [ "$LOCK_PID" != "$PPID" ] &&
+     [ "$LOCK_BOOT" = "$BOOT_ID" ] && kill -0 "$LOCK_PID" 2>/dev/null; then
+    LOCK_CMD="$(tr '\0' ' ' < "/proc/$LOCK_PID/cmdline" 2>/dev/null || true)"
+    case "$LOCK_CMD" in
+      *"/scripts/ksuinit"*|*"/home/ksuinit"*) die "another ksuinit run is active (pid=$LOCK_PID; lock: $LOCK_DIR)" ;;
+    esac
+  fi
+  lock_process_active && die "another ksuinit process is active; refusing stale-lock reclamation"
+  for entry in "$LOCK_DIR"/*; do
+    [ -e "$entry" ] || continue
+    case "${entry##*/}" in
+      pid|boot_id) ;;
+      *) die "unknown content in ksuinit lock; refusing reclamation: $entry" ;;
+    esac
+  done
+  rm -f "$LOCK_DIR/pid" "$LOCK_DIR/boot_id"
+  rmdir "$LOCK_DIR" 2>/dev/null || die "stale ksuinit lock could not be reclaimed"
+  mkdir "$LOCK_DIR" 2>/dev/null || die "ksuinit lock raced with another process"
+fi
+printf '%s\n' "$$" > "$LOCK_DIR/pid"
+printf '%s\n' "$BOOT_ID" > "$LOCK_DIR/boot_id"
+trap 'if [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" = "$$" ] && [ "$(cat "$LOCK_DIR/boot_id" 2>/dev/null || true)" = "$BOOT_ID" ]; then rm -f "$LOCK_DIR/pid" "$LOCK_DIR/boot_id"; rmdir "$LOCK_DIR" 2>/dev/null || true; fi' EXIT HUP INT TERM
+log START "boot_id=$BOOT_ID"
+
+# Fast path: use the actual KSU su implementation only if it proves the
+# expected KSU domain and global mount namespace. Ignore Termux's su stub.
+if verify_ksu_root; then
+  FALLBACK_DIRTYINIT="${KSU_DIRTYINIT:-}"
+  FALLBACK_DEXEC="${BROCCOLI_DEXEC_BIN:-}"
+  [ -x "$FALLBACK_DIRTYINIT" ] || FALLBACK_DIRTYINIT=""
+  [ -x "$FALLBACK_DEXEC" ] || FALLBACK_DEXEC=""
+  [ -n "$FALLBACK_DIRTYINIT" ] || { [ -x "$HOME/dirtyinit" ] && FALLBACK_DIRTYINIT="$HOME/dirtyinit"; }
+  [ -n "$FALLBACK_DEXEC" ] || { [ -x "$HOME/dirtyinit-stable-v2" ] && FALLBACK_DEXEC="$HOME/dirtyinit-stable-v2"; }
+  write_ksu_env "kernelsu" "$FALLBACK_DIRTYINIT" "$FALLBACK_DEXEC" "$KSU_SU_BIN"
+  if [ ! -f "$LATE_LOAD_MARKER" ] || [ ! -f "$POST_FS_DATA_MARKER" ]; then
+    [ -f "$PREFLIGHT" ] || die "KernelSU preflight missing: $PREFLIGHT"
+    log LATE_LOAD_START "KSU root shell available; reconciling current-boot module lifecycle"
+    KSU_SU_BIN="$KSU_SU_BIN" bash "$PREFLIGHT" --ensure || die "KernelSU late-load reconciliation failed"
+  else
+    log LATE_LOAD_ALREADY_RUN "current-boot marker exists"
+  fi
+  verify_ksu_root || die "KernelSU root verification failed after lifecycle reconciliation"
+  if verify_sui_rish; then
+    log COMPLETE "KSU root and module lifecycle verified; Sui rish responds (SystemServer injection remains a separate test)"
+    exit 0
+  fi
+  log SUI_PENDING "KSU root is healthy; Sui rish/API bridge remains unverified"
+  exit 0
+fi
+
+# Fallback vector: select whichever DirtyInit binary is actually connected.
+DIRTYINIT="$(probe_dirtyinit 2>/dev/null || true)"
+[ -n "$DIRTYINIT" ] || die "no live DirtyInit relay found; run SamsungRootKit and initialize DirtyInit for this boot first"
+[ -f "$INIT_ENTRYPOINT" ] || die "canonical init entrypoint missing: $INIT_ENTRYPOINT"
+DEXEC_BIN="$HOME/dirtyinit-stable-v2"
+[ -x "$DEXEC_BIN" ] || DEXEC_BIN="$DIRTYINIT"
+export KSU_DIRTYINIT="$DIRTYINIT"
+export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+export KSU_PREFLIGHT="$PREFLIGHT"
+export KSU_LKM_MARKER="$LKM_MARKER"
+export KSU_LATE_LOAD_MARKER="$LATE_LOAD_MARKER"
+export KSU_SU_BIN=""
+write_ksu_env "dirtyinit-init-context" "$DIRTYINIT" "$DEXEC_BIN" ""
+log DIRTYINIT_SELECTED "relay=$DIRTYINIT; dexec=$DEXEC_BIN; UID=0; context=u:r:init:s0"
+
+# Reuse the canonical setup chain. It is idempotent and orders OverlayFS,
+# approved hosts, DISU, DNS, then the device-matched KernelSU DEXEC loader.
+INIT_LOG="${KSUINIT_LOG:-$HOME/ksuinit.$BOOT_ID.log}"
+set +e
+bash "$INIT_ENTRYPOINT" >"$INIT_LOG" 2>&1
+INIT_RC=$?
+set -e
+cat "$INIT_LOG"
+[ "$INIT_RC" -eq 0 ] || die "canonical ~/init failed (rc=$INIT_RC); inspect $INIT_LOG"
+
+if verify_ksu_root; then
+  write_ksu_env "kernelsu" "$DIRTYINIT" "$DEXEC_BIN" "$KSU_SU_BIN"
+  if verify_sui_rish; then
+    log COMPLETE "canonical init completed; KSU root and Sui rish shell verified"
+    exit 0
+  fi
+  log SUI_PENDING "canonical init completed; KSU root verified, Sui API bridge not verified"
+  exit 0
+fi
+
+if [ -f "$LKM_MARKER" ]; then
+  write_ksu_env "dirtyinit-init-context" "$DIRTYINIT" "$DEXEC_BIN" ""
+  log ROOT_SHELL_PENDING "firmware-matched KSU LKM is active, but no working KernelSU su -M executable is exposed; DirtyInit remains the verified root vector"
+  log NEXT_ACTION "open KernelSU Manager and complete its root-shell/userspace setup; rerun ~/ksuinit after su -M responds"
+  exit 2
+fi
+
+die "canonical init returned without a verified KSU LKM or KSU su shell; inspect $INIT_LOG"

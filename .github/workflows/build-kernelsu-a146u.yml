@@ -1,0 +1,444 @@
+name: Build and Verify SM-A146U KernelSU LKM & libksud.so
+
+on:
+  push:
+    branches:
+      - main
+      - feat/kernelsu-lkm-a146u
+    paths:
+      - ".github/workflows/build-kernelsu-a146u.yml"
+      - "kernelsu/**"
+      - "docs/ZYGISK-RUNTIME-ACCEPTANCE.md"
+      - "scripts/verify-zygisk-runtime.sh"
+      - "tests/test-zygisk-runtime-verifier.sh"
+      - "scripts/verify-kernelsu-ko-a146u.py"
+      - "scripts/kernelsu-a146u-stage.sh"
+      - "scripts/launch-kernelsu-a146u-loader.sh"
+      - "init"
+      - "docs/KERNELSU-POST-DIRTYINIT.md"
+      - "init"
+      - "docs/KERNELSU-POST-DIRTYINIT.md"
+      - "scripts/kernelsu-a146u-load.sh"
+      - "scripts/kernelsu-preflight.sh"
+      - "scripts/ksuinit"
+      - "scripts/disu-broker-health"
+      - "scripts/kernelsu-a146u-gate-b.sh"
+      - "scripts/kernelsu-a146u-capture.sh"
+      - "scripts/verify-kernelsu-kallsyms.py"
+      - "tests/kernelsu-preflight.test.sh"
+      - "tests/ksuinit.test.sh"
+      - "scripts/dirtyinit-watchdog.sh"
+      - "tests/dirtyinit-watchdog.test.sh"
+      - "scripts/ksu-auto-enable-modules.sh"
+      - "tests/ksu-auto-enable-modules.test.sh"
+      - "docs/KERNELSU-AUTO-ENABLE-MODULES.md"
+      - "docs/OPTIONAL-DIRTYINIT-BOOT-WATCHER.md"
+      - "tests/init-order.test.sh"
+      - "scripts/dirtyinit-ksu-wrapper"
+      - "scripts/dexec-ksu-wrapper"
+      - "scripts/kernelsu-preflight-check-only.sh"
+      - "scripts/start-broccoli-dns-ksu-aware.sh"
+      - "scripts/ksu-services-init.sh"
+      - "scripts/nh-disu"
+      - "tests/init-ksu-only.test.sh"
+      - "tests/init-integrated.test.sh"
+      - "docs/BASELINE-ALPHA-MANUAL-INIT.md"
+      - "tests/dirtyinit-ksu-wrapper.test.sh"
+      - "tests/nh-disu-wrapper.test.sh"
+      - "tests/ksu-services-init.test.sh"
+      - "docs/KERNELSU-ROLLBACK-HOSTS-DNS-KALI.md"
+      - "scripts/kernelsu-preflight.sh"
+      - "scripts/ksuinit"
+      - "scripts/kernelsu-a146u-gate-b.sh"
+      - "scripts/kernelsu-a146u-capture.sh"
+      - "scripts/verify-kernelsu-kallsyms.py"
+      - "tests/kernelsu-preflight.test.sh"
+  pull_request:
+    branches:
+      - main
+      - feat/kernelsu-lkm-a146u
+    paths:
+      - ".github/workflows/build-kernelsu-a146u.yml"
+      - "init"
+      - "scripts/**"
+      - "tests/**"
+      - "docs/**"
+      - "README.md"
+      - "instructions.md"
+  workflow_dispatch:
+    inputs:
+      ksu_ref:
+        description: "diabl0w/KernelSU git ref (tag or commit)"
+        required: false
+        default: "samsung-v2.2"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  KSU_REPO: "https://github.com/diabl0w/KernelSU.git"
+  KSU_REF: ${{ github.event.inputs.ksu_ref || 'samsung-v2.2' }}
+  TARGET_UTS_RELEASE: "6.6.127-android15-8-abA146USQUKEZJ3-4k"
+
+jobs:
+  verify-scripts-a146u:
+    name: Verify Shell/Python Scripts & Gate B Pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Syntax check all KernelSU scripts
+        run: |
+          set -euo pipefail
+          bash -n init
+          bash -n scripts/kernelsu-a146u-load.sh
+          bash -n scripts/kernelsu-preflight.sh
+          bash -n scripts/ksuinit
+          bash -n scripts/disu-broker-health
+          bash -n scripts/kernelsu-a146u-stage.sh
+          bash -n tests/kernelsu-preflight.test.sh
+          bash -n tests/ksuinit.test.sh
+          bash -n scripts/dirtyinit-watchdog.sh
+          bash -n tests/dirtyinit-watchdog.test.sh
+          bash -n scripts/ksu-auto-enable-modules.sh
+          bash -n tests/ksu-auto-enable-modules.test.sh
+          bash -n tests/init-order.test.sh
+          bash -n scripts/dirtyinit-ksu-wrapper
+          bash -n scripts/dexec-ksu-wrapper
+          bash -n scripts/kernelsu-preflight-check-only.sh
+          bash -n scripts/start-broccoli-dns-ksu-aware.sh
+          bash -n scripts/ksu-services-init.sh
+          bash -n scripts/nh-disu
+          bash -n tests/init-ksu-only.test.sh
+          bash -n tests/init-integrated.test.sh
+          bash -n tests/dirtyinit-ksu-wrapper.test.sh
+          bash -n tests/nh-disu-wrapper.test.sh
+          bash -n tests/ksu-services-init.test.sh
+          sh -n scripts/kernelsu-a146u-gate-b.sh
+          sh -n scripts/kernelsu-a146u-capture.sh
+          sh -n scripts/launch-kernelsu-a146u-loader.sh
+          sh -n scripts/verify-zygisk-runtime.sh
+          bash tests/test-zygisk-runtime-verifier.sh
+          bash tests/kernelsu-preflight.test.sh
+          bash tests/ksuinit.test.sh
+          bash tests/dirtyinit-watchdog.test.sh
+          bash tests/ksu-auto-enable-modules.test.sh
+          bash tests/init-order.test.sh
+          bash tests/init-ksu-only.test.sh
+          bash tests/init-integrated.test.sh
+          bash tests/dirtyinit-ksu-wrapper.test.sh
+          bash tests/nh-disu-wrapper.test.sh
+          bash tests/ksu-services-init.test.sh
+          python3 -m py_compile scripts/verify-kernelsu-ko-a146u.py scripts/verify-kernelsu-kallsyms.py
+
+      - name: Unit test Gate B piped stdin parser & multi-token PARAMS handling
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess, tempfile
+          manifest = {"undef_symbols": ["___ratelimit", "__alloc_pages"]}
+          with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+              json.dump(manifest, f)
+              mpath = f.name
+          fake_kallsyms = "ffffffc081096048 T ___ratelimit\nffffffc0803c2364 T __alloc_pages.llvm.123\n"
+          p = subprocess.run(
+              ["python3", "-c",
+               'import json, sys; needed = set(json.load(open(sys.argv[1]))["undef_symbols"]); found = {}; nonzero = 0\n'
+               'for line in sys.stdin:\n'
+               '    parts = line.split()\n'
+               '    if len(parts) != 3: continue\n'
+               '    addr, sym = parts[0], parts[2]\n'
+               '    base = sym.split("$", 1)[0].split(".llvm.", 1)[0]\n'
+               '    if base in needed and base not in found:\n'
+               '        found[base] = addr\n'
+               '        if addr != "0000000000000000": nonzero += 1\n'
+               'assert nonzero == len(needed) and len(found) == len(needed), (found, nonzero)\n'
+               'print("GATE_B_UNIT_TEST_OK")',
+               mpath],
+              input=fake_kallsyms,
+              text=True,
+              capture_output=True,
+              check=True,
+          )
+          assert "GATE_B_UNIT_TEST_OK" in p.stdout
+          print(p.stdout.strip())
+          PY
+          grep -Fq 'preserve_permissive=1' scripts/kernelsu-a146u-load.sh
+
+  build-kernelsu-ko-a146u:
+    name: Build & Verify SM-A146U kernelsu.ko
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:android15-6.6-20260828
+      options: --privileged
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Clone diabl0w/KernelSU (${{ env.KSU_REF }})
+        run: |
+          git clone --depth 1 --branch "${KSU_REF}" "${KSU_REPO}" /tmp/KernelSU
+          git -C /tmp/KernelSU rev-parse HEAD
+
+      - name: Patch kernel/core/init.c with opt-in preserve_permissive module_param (prevents DISU su lockout)
+        run: |
+          set -euo pipefail
+          python3 - /tmp/KernelSU/kernel/core/init.c <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          txt = p.read_text()
+
+          param_anchor = "module_param(allow_shell, bool, 0);"
+          param_add = (
+              "module_param(allow_shell, bool, 0);\n\n"
+              "bool ksu_preserve_permissive = false;\n"
+              "module_param_named(preserve_permissive, ksu_preserve_permissive, bool, 0);"
+          )
+          assert param_anchor in txt, "allow_shell module_param anchor not found"
+          txt = txt.replace(param_anchor, param_add, 1)
+
+          enf_anchor = (
+              "        if (!getenforce()) {\n"
+              "            pr_info(\"Permissive SELinux, enforcing\\n\");\n"
+              "            setenforce(true);\n"
+              "        }"
+          )
+          enf_repl = (
+              "        if (!getenforce()) {\n"
+              "            if (ksu_preserve_permissive) {\n"
+              "                pr_info(\"Permissive SELinux preserved by preserve_permissive=1\\n\");\n"
+              "            } else {\n"
+              "                pr_info(\"Permissive SELinux, enforcing\\n\");\n"
+              "                setenforce(true);\n"
+              "            }\n"
+              "        }"
+          )
+          assert enf_anchor in txt, "setenforce anchor not found in kernel/core/init.c"
+          txt = txt.replace(enf_anchor, enf_repl, 1)
+          p.write_text(txt)
+          print("Patched kernel/core/init.c with opt-in preserve_permissive=1 support")
+          PY
+          git -C /tmp/KernelSU diff kernel/core/init.c
+
+      - name: Inspect and adapt DDK KDIR for SM-A146U ABI (LTO_NONE, CFI=n, SCS=n, exact vermagic)
+        run: |
+          set -euo pipefail
+          cp -a "${KDIR}" /tmp/kdir-a146u
+
+          python3 - /tmp/kdir-a146u "${TARGET_UTS_RELEASE}" <<'PY'
+          import pathlib, re, sys
+          kdir = pathlib.Path(sys.argv[1])
+          uts = sys.argv[2]
+
+          disable_syms = [
+              "CONFIG_CFI_CLANG",
+              "CONFIG_CFI_PERMISSIVE",
+              "CONFIG_CFI_ICALL_NORMALIZE_INTEGERS",
+              "CONFIG_LTO_CLANG",
+              "CONFIG_LTO_CLANG_THIN",
+              "CONFIG_LTO_CLANG_FULL",
+              "CONFIG_SHADOW_CALL_STACK",
+              "CONFIG_ARM64_BTI_KERNEL",
+              "CONFIG_TRIM_UNUSED_KSYMS",
+          ]
+          enable_syms = {
+              "CONFIG_LTO_NONE": "y",
+              "CONFIG_MODVERSIONS": "y",
+              "CONFIG_ARM64_PTR_AUTH": "y",
+              "CONFIG_ARM64_PTR_AUTH_KERNEL": "y",
+          }
+
+          for rel in [".config", "include/config/auto.conf"]:
+              p = kdir / rel
+              if not p.exists():
+                  continue
+              lines = p.read_text().splitlines()
+              out = []
+              seen = set()
+              for line in lines:
+                  m = re.match(r"^(CONFIG_[A-Z0-9_]+)=", line)
+                  if m:
+                      sym = m.group(1)
+                      if sym in disable_syms:
+                          if rel == ".config":
+                              out.append(f"# {sym} is not set")
+                          continue
+                      if sym in enable_syms:
+                          out.append(f"{sym}={enable_syms[sym]}")
+                          seen.add(sym)
+                          continue
+                  out.append(line)
+              for sym, val in enable_syms.items():
+                  if sym not in seen:
+                      out.append(f"{sym}={val}")
+              p.write_text("\n".join(out) + "\n")
+
+          ac = kdir / "include/generated/autoconf.h"
+          if ac.exists():
+              lines = ac.read_text().splitlines()
+              out = []
+              for line in lines:
+                  if any(re.match(rf"^#define\s+{sym}\b", line) for sym in disable_syms):
+                      continue
+                  out.append(line)
+              for sym in enable_syms:
+                  out.append(f"#ifndef {sym}\n#define {sym} 1\n#endif")
+              ac.write_text("\n".join(out) + "\n")
+
+          uts_h = kdir / "include/generated/utsrelease.h"
+          uts_h.write_text(f'#define UTS_RELEASE "{uts}"\n')
+          PY
+
+      - name: Compile kernelsu.ko for SM-A146U
+        run: |
+          set -euo pipefail
+          cd /tmp/KernelSU/kernel
+          KDIR=/tmp/kdir-a146u CONFIG_KSU=m CC=clang make -j"$(nproc)"
+          llvm-strip -d kernelsu.ko
+
+      - name: Patch __versions module_layout CRC and run full SM-A146U ELF/ABI/kCFI/SCS/CRC verification
+        run: |
+          set -euo pipefail
+          mkdir -p out/a146u
+          cp /tmp/KernelSU/kernel/kernelsu.ko out/a146u/kernelsu-a146u.ko
+          python3 scripts/verify-kernelsu-ko-a146u.py \
+            out/a146u/kernelsu-a146u.ko \
+            --patch-module-layout \
+            --require-preserve-permissive \
+            --objdump llvm-objdump \
+            --manifest-out out/a146u/kernelsu-a146u-manifest.json
+          sha256sum out/a146u/kernelsu-a146u.ko > out/a146u/kernelsu-a146u.ko.sha256
+          cat out/a146u/kernelsu-a146u.ko.sha256
+
+      - name: Upload kernelsu-a146u.ko artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelsu-a146u-ko
+          path: |
+            out/a146u/kernelsu-a146u.ko
+            out/a146u/kernelsu-a146u.ko.sha256
+            out/a146u/kernelsu-a146u-manifest.json
+
+  build-libksud-a146u:
+    name: Build & Verify SM-A146U libksud.so (C ABI + JNI cdylib)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - name: Clone diabl0w/KernelSU (${{ env.KSU_REF }})
+        run: |
+          git clone --depth 1 --branch "${KSU_REF}" "${KSU_REPO}" /tmp/KernelSU
+          git -C /tmp/KernelSU rev-parse HEAD
+
+      - name: Inject libksud cdylib crate into KernelSU workspace
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/KernelSU/userspace/libksud/src
+          cp kernelsu/libksud/Cargo.toml /tmp/KernelSU/userspace/libksud/Cargo.toml
+          cp kernelsu/libksud/src/lib.rs /tmp/KernelSU/userspace/libksud/src/lib.rs
+          python3 - /tmp/KernelSU/Cargo.toml <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          txt = p.read_text()
+          if '"userspace/libksud"' not in txt:
+              txt = txt.replace('"userspace/ksuinit",', '"userspace/ksuinit",\n    "userspace/libksud",', 1)
+              p.write_text(txt)
+          PY
+
+      - name: Setup Rust stable + aarch64-linux-android
+        run: |
+          rustup update stable
+          rustup target add aarch64-linux-android
+
+      - name: Setup Android NDK r29
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r29
+
+      - name: Build libksud.so for aarch64-linux-android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          cd /tmp/KernelSU
+          source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+          cargo build --target aarch64-linux-android --release --manifest-path ./userspace/libksud/Cargo.toml
+
+      - name: Verify libksud.so ELF64 AArch64, C ABI & JNI exports
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/a146u
+          cp /tmp/KernelSU/target/aarch64-linux-android/release/libksud.so out/a146u/libksud.so
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "${READELF}" -h out/a146u/libksud.so
+          for sym in \
+            ksud_init \
+            ksud_has_kernelsu \
+            ksud_load_module_file \
+            ksud_load_module_mem \
+            ksud_a146u_version \
+            ksud_last_error \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeVersion \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLastError \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativePostLoadAudit \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeInit \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeHasKernelSU \
+            Java_org_onnxscibroccoli_kernelsu_KsuA146uLoader_nativeLoadModuleFile; do
+            "${READELF}" --dyn-syms -W out/a146u/libksud.so | grep -q "\b${sym}\b" || { echo "Missing export: ${sym}" >&2; exit 1; }
+          done
+          sha256sum out/a146u/libksud.so > out/a146u/libksud.so.sha256
+          cat out/a146u/libksud.so.sha256
+
+      - name: Upload libksud.so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libksud-a146u-so
+          path: |
+            out/a146u/libksud.so
+            out/a146u/libksud.so.sha256
+            kernelsu/include/libksud.h
+
+  build-loader-jar-a146u:
+    name: Build & Verify SM-A146U app_process DEX Loader JAR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kit4initA145g
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Compile KsuA146uLoader.java to Android DEX JAR
+        run: |
+          set -euo pipefail
+          mkdir -p build/classes out/a146u
+          javac --release 11 -d build/classes kernelsu/loader/src/org/onnxscibroccoli/kernelsu/KsuA146uLoader.java
+          "${ANDROID_HOME}/build-tools/35.0.0/d8" --min-api 26 --output out/a146u/ksu-a146u-loader.jar build/classes/org/onnxscibroccoli/kernelsu/KsuA146uLoader.class
+          unzip -l out/a146u/ksu-a146u-loader.jar | grep -q 'classes.dex'
+          sha256sum out/a146u/ksu-a146u-loader.jar > out/a146u/ksu-a146u-loader.jar.sha256
+          cat out/a146u/ksu-a146u-loader.jar.sha256
+
+      - name: Upload ksu-a146u-loader.jar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksu-a146u-loader-jar
+          path: |
+            out/a146u/ksu-a146u-loader.jar
+            out/a146u/ksu-a146u-loader.jar.sha256

@@ -1,0 +1,56 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+RECOVER="$ROOT/overlay-image-recover"
+WORK="$(mktemp -d "$HOME/.overlay-recovery-test.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+mkdir -p "$WORK/backup"
+LKG="$WORK/backup/overlay_scratch.img.LKG"
+truncate -s 16M "$LKG"
+mke2fs -q -t ext4 -F "$LKG"
+HASH="$(sha256sum "$LKG" | awk '{print $1}')"
+printf '%s  %s\n' "$HASH" "$(basename "$LKG")" > "$LKG.sha256"
+cat > "$WORK/dirtyinit" <<SH
+#!/data/data/com.termux/files/usr/bin/bash
+if [ "\$1" = mount ]; then
+  if [ -f "$WORK/mounted.marker" ]; then echo " /dev/.overlay rw"; else echo "no overlay mount"; fi
+  exit 0
+fi
+exit 64
+SH
+chmod 700 "$WORK/dirtyinit"
+
+echo "[test] missing-image recovery"
+"$RECOVER" --image "$WORK/missing/overlay-test-missing.img" --backup-dir "$WORK/backup" --dirtyinit "$WORK/dirtyinit"
+cmp "$LKG" "$WORK/missing/overlay-test-missing.img"
+
+echo "[test] corrupt-image preservation and recovery"
+mkdir -p "$WORK/corrupt"
+printf 'corrupt-image-fixture\n' > "$WORK/corrupt/overlay-test-corrupt.img"
+cp "$WORK/corrupt/overlay-test-corrupt.img" "$WORK/corrupt.expected"
+"$RECOVER" --image "$WORK/corrupt/overlay-test-corrupt.img" --backup-dir "$WORK/backup" --dirtyinit "$WORK/dirtyinit"
+cmp "$LKG" "$WORK/corrupt/overlay-test-corrupt.img"
+PRESERVED="$(find "$WORK/corrupt" -name 'overlay-test-corrupt.img.pre-recovery-*' -type f | head -1)"
+[ -n "$PRESERVED" ] && cmp "$WORK/corrupt.expected" "$PRESERVED"
+
+echo "[test] mounted-image guard (no fsck/replacement)"
+mkdir -p "$WORK/mounted"
+printf 'mounted-fixture-must-not-change\n' > "$WORK/mounted/overlay-test-mounted.img"
+cp "$WORK/mounted/overlay-test-mounted.img" "$WORK/mounted.expected"
+touch "$WORK/mounted.marker"
+"$RECOVER" --image "$WORK/mounted/overlay-test-mounted.img" --backup-dir "$WORK/backup" --dirtyinit "$WORK/dirtyinit"
+cmp "$WORK/mounted.expected" "$WORK/mounted/overlay-test-mounted.img"
+
+echo "[test] bad manifest fail-closed"
+rm -f "$WORK/mounted.marker"
+printf 'bad-hash  overlay_scratch.img.LKG\n' > "$LKG.sha256"
+mkdir -p "$WORK/badmanifest"
+printf 'corrupt\n' > "$WORK/badmanifest/overlay-test-badmanifest.img"
+set +e
+"$RECOVER" --image "$WORK/badmanifest/overlay-test-badmanifest.img" --backup-dir "$WORK/backup" --dirtyinit "$WORK/dirtyinit"
+RC=$?
+set -e
+[ "$RC" -ne 0 ]
+[ "$(cat "$WORK/badmanifest/overlay-test-badmanifest.img")" = "corrupt" ]
+
+echo "RECOVERY_TESTS_PASS missing=0 corrupt=0 mounted_guard=0 bad_manifest_fail_closed=$RC"

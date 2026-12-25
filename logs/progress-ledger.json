@@ -1,0 +1,561 @@
+{
+  "schema_version": 1,
+  "repository": "onnxscibroccoli/kit4initA145g",
+  "branch": "feat/disu-kali-production-rc1",
+  "baseline_head": "1957dfd8f5d148630a16d5be2fab706c49dca0e9",
+  "updated_at": "2026-12-21T06:21:55Z",
+  "active_gate": "6",
+  "gates": {
+    "3": {
+      "status": "PASSED",
+      "evidence": [
+        "CLI -v, --help and fail-loud unsupported-option behavior passed.",
+        "PTY terminal size defaults to 24x80 when TIOCGWINSZ reports zero.",
+        "PTY client enters raw termios mode and restores saved termios on exit.",
+        "SIGWINCH is captured via sigaction and encoded as WIN_RESIZE 0x06; broker validates dimensions 1..500.",
+        "Child environment uses a bounded PATH/HOME/TERM/LANG/TMPDIR allowlist for PTY execution.",
+        "2026-12-19T05:03Z \u2014 Rebuilt the current local disu_shim.c as an isolated Termux binary with clang -O2 -Wall -Wextra -Werror -std=c11; build exit 0. A temporary UID 10347 grant (TTL 60 seconds) was created for the authorized caller and revoked after the tests.",
+        "2026-12-19T05:03Z \u2014 Executed -l, -p, -m, -mm, -M, and -u 65534 against the live broker. Every request reached broker policy/dispatch and returned EXEC_ACK errno=95 (EOPNOTSUPP), shim exit 125, exact stderr `su: authorization/spawn denied: Operation not supported on transport endpoint (errno=95)`; stdout was empty. This confirms these are broker implementation gaps, not merely CLI parser/build failures.",
+        "2026-12-19T05:03Z \u2014 Read-only source inspection of DisuBroker.java confirms explicit fail-closed branches: login argv[0] semantics EOPNOTSUPP; preserve-env is authorized only for admin/root but then EOPNOTSUPP because environment is not transported; mount namespace EOPNOTSUPP; non-root target UID EOPNOTSUPP in both pipe and PTY paths. parseExec rejects trailing bytes, so caller environment cannot be appended without a compatible protocol-v1 payload extension.",
+        "2026-12-19T05:03Z \u2014 Temporary UID 10347 grant was revoked successfully. Post-revoke `disu-ctl status` exit 0 reports `allow_all_cli=false;grants=0`; `disu-ctl list` exit 0 reports `no grants`; ungranted `su -c id` returned exit 126 with exact stderr `su: authorization/spawn denied: Permission denied (errno=13)`. Privileged relay readback confirms broker PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`.",
+        "2026-12-19T05:03Z \u2014 No broker restart, policy relaxation, protocol-header edit, or frozen-infrastructure change was performed. Device checkout remains at 33c28078628080c9114e9d0a9570ee2bb6289b83 with pre-existing user modifications preserved; remote branch HEAD at start was ebe7cbafc5413ff39e57fdc401dea6055536b4b5.",
+        "2026-12-19T05:07Z \u2014 Strict target UID parser hardening committed in beb bbb2b6: rejects empty, signed, whitespace-prefixed, non-decimal, overflowing, and UINT32_MAX sentinel values. AArch64 Termux clang -Wall -Wextra -Werror build passed; six malformed inputs each returned exit 64, empty stdout, exact `su: invalid UID` stderr. Valid -u 0 reached the broker and was denied with EACCES 13 / exit 126. No grant/revoke or policy mutation occurred.",
+        "2026-12-19T05:12Z \u2014 Reconciled remote branch HEAD: e6721589b415fb22f8b463827508c678d4b2b008 was current at sprint start, superseding 7e747649. The user-supplied artifact at /mnt/data/disu-aarch64-manager.zip is stale: BUILD_COMMIT=ebe7cbafc5413ff39e57fdc401dea6055536b4b5; all 11 checksums validate internally, but it is not valid evidence for e6721589 or newer HEAD.",
+        "2026-12-19T05:12Z \u2014 Checked run 50446989639 for e6721589: failed at the newly added shim UID parser regression step after native AArch64 compilation passed. Exact compiler failure: disu_shim.c lines 187\u2013188 ignored write() results under -Werror=unused-result; DEX/JNI, Manager build, checksum, and artifact steps were skipped.",
+        "2026-12-19T05:12Z \u2014 Fixed shim output handling in disu/disu_shim.c: added write_fd_full() with EINTR retry, partial-write handling, and EIO on zero progress; stdout/stderr stream writes now check failure and terminate the client loop. Commit 439554ce8cc805067f9fce90ad27bf3b928208e0. This is a compile/regression repair only; it does not implement the four broker execution capabilities.",
+        "2026-12-19T05:12Z \u2014 Remote Desktop Commander device inventory reports the previously used localhost device offline (last seen 19 minutes ago). No device shell, broker, or mount namespace is currently reachable; therefore no live PID 10531 readback, isolated broker test, grant/revoke, or Gate 4 mount/PATH test was attempted. Production broker was not touched.",
+        "2026-12-19T05:41Z \u2014 CI run 50449952828 on 439554ce8cc805067f9fce90ad27bf3b928208e0 passed native AArch64 compile but failed UID parser regression because test-shim-uid.sh wrote a literal backslash-n into expected.stderr. Corrected the fixture to use a real newline in commit 35837f5c0608128dbb044106709012ed8ef57d08.",
+        "2026-12-19T05:41Z \u2014 Latest run set for commit 35837f5c0608128dbb044106709012ed8ef57d08: native/Manager run 50450037682, Android companion run 50450037683, and Manager checksum run 50450037704. At last poll all three were in progress; native run had passed protocol constants, AArch64 compile, UID parser regression, and DEX/JNI build, and was building/linting Manager APK. Final checksums/artifact upload had not yet completed.",
+        "2026-12-19T05:43Z \u2014 CI green for code commit 35837f5c0608128dbb044106709012ed8ef57d08: native AArch64/DEX/JNI/Manager workflow 50450037682 SUCCESS; Android companion workflow 50450037683 SUCCESS; Manager checksum workflow 50450037704 SUCCESS. Native workflow passed protocol opcode/endian assertions, Android AArch64 compile, strict UID parser regression, DEX/JNI build, Manager APK build/lint, checksum generation, and artifact upload.",
+        "2026-12-19T05:43Z \u2014 Downloaded native artifact ID 17293749933, digest sha256:afeb35f30affd341021c53186e694bd08f29f83867dc289e83f9c6661028f4d5. BUILD_COMMIT exactly equals 35837f5c0608128dbb044106709012ed8ef57d08; all 11 SHA256SUMS entries verified locally. Downloaded Manager artifact ID 17294840021, digest sha256:70df965ad84dd089ad54f8ff9eb756aba25400ea49a51a8a62473a55bc85fcb5; BUILD_COMMIT matches and both SHA256SUMS entries verified.",
+        "2026-12-19T05:43Z \u2014 Native artifact verified checksums: 8a4e672d7fb9bc1885cfc9d08616925c9e0b69927c0947c73ac53d140fcbc328 bin/dirtyinit-sud; 146edb97291c847d4cb81523a53e7cdb9ad6c752f94756e7f923203100812542 bin/disu-ctl; 352459b561f0c2ec51b8016a99379860b899f78c2d748a734f9be8c77c17a5ed bin/disu_shim; a55ce9f98a78b266aa114afad5cdcba5ab7f27b2650959f0a94bce18e6f98f62 bin/libdisu_pty.so; ad529985e68223dd7deb5588753b68f360447da41c29a54eb2accb99ec8bf355 elf/dirtyinit-sud.readelf.txt; 69d59628e36c6f09878d7da19c3b7a20b54ce9fb4b6426748c62b624ce74d9bb elf/disu-ctl.readelf.txt; 9637161e7bcd224ffe2cab0ed4480af4d7f4a5dcd4d9a08deae0c0af375ad053 elf/disu_shim.readelf.txt; 1c143dda4e0b5058785172b9149c32cfd9d3e9ec7dc46c4b620dd54aa1adb39c elf/libdisu_pty.readelf.txt; 7c8f0894e1a7470fbbcc5787a0f0ef2d2207bdf827cf01e42034851cf8229d6c disu-broker-pty.jar; bcb7bdc07ff058b6d68aeb375649861e8ce130405e432e3606954451cba1949a disu-manager-debug.apk; 415df58219f52d4a60ee3cb20ed12a37a4d42372379a5de0c6d828a465f7541d BUILD_COMMIT.",
+        "2026-12-19T05:43Z \u2014 CI success is build/regression evidence only; it does not pass Gate 3 execution semantics or Gate 4. DEX broker source still has explicit EOPNOTSUPP branches for login argv[0], preserve-env transport, mount namespace, and target UID; target device remains offline.",
+        "2026-12-19T05:49Z \u2014 Device Commander reconnected. Read-only preflight on Galaxy A14/Termux repo `$HOME/kit4initA145g`: local HEAD 33c28078628080c9114e9d0a9570ee2bb6289b83, branch feat/dirtyinit-sud-shim. Preserved all pre-existing modified and untracked files; no checkout, reset, clean, merge, rebase, or source overwrite performed.",
+        "2026-12-19T05:49Z \u2014 Live production broker read-only status exit 0: `socket=/data/local/tmp/disu/su.sock;admin_uid=10347;manager_uid=0;allow_all_cli=false;grants=0;transport=app_process`; `disu-ctl list` exit 0: `no grants`. Read-only privileged `/proc` confirms PID 10531, PPID 1, UID/GID 0:0, 11 threads, SELinux `u:r:toolbox:s0`. No grant, signal, restart, or exec test was sent to production broker.",
+        "2026-12-19T05:49Z \u2014 Re-inspected local working broker source. `DisuBroker.java` still explicitly returns EOPNOTSUPP (95) for login-shell argv[0], preserve-environment transport, mount namespace, and non-root target UID (including PTY-specific UID rejection). Pipe path remains Java ProcessBuilder; PTY JNI child path lacks unshare/setgroups/setgid/setuid. `parseExec` still rejects trailing payload bytes. No Gate 3 execution capability has been implemented.",
+        "2026-12-19T05:49Z \u2014 Downloaded fresh native artifact ID 17294193527 for commit 7db90bd0b2997eca15108667ad7b12e7eda7e9af (artifact digest sha256:dfe0d0ab0b0825c84303a5e0033247c6017d58d41efe57b8ccecd7c07f833686). BUILD_COMMIT exactly matches 7db90bd0b2997eca15108667ad7b12e7eda7e9af. Independently verified all 11 SHA256SUMS entries against archive contents; every entry passed. This artifact is from the successful native workflow run 50450161885. Current remote HEAD 554c7257f793906cea079c0989da81daf68362a4 is a later documentation-only commit and has no commit-specific workflow run; the artifact must not be described as built from current HEAD.",
+        "2026-12-19T17:57Z \u2014 Current C shim, protocol, Java broker, DEX, JNI and Manager frame cap compile/CI pass. The broker still fails closed for login-shell argv0, preserve-env, mount namespace and non-root target UID; Gate 3 remains IN_PROGRESS.",
+        "2026-12-20T01:35Z \u2014 Production Beta handoff: read-only GitHub source review completed for protocol, native daemon, shim, Makefile, Java broker, Manager Activity, CI workflow, and progress ledger. No implementation changes or device mutations made. Start-of-run RDC health command call ebc89cbf-1125-475a-b212-d6173720774f and session-list call 63818fdd-0f02-4641-b1ad-167e34f602ce remained pending on repeated result polls while device was listed Online. Host/mount/DNS state therefore not freshly verified; no health claims made. Run metadata appended to logs/agent-prompt-log.md (commit d3f8ad9ad6444623f61dd906515c119f240c0269). Hard blocker: RDC command-result channel unresponsive. Resume after command execution is responsive; do not bypass or infer state.",
+        "2026-12-20T02:12:50Z \u2014 Implemented XTE3 EXEC extension (magic 0x33455458) for bounded envp transport and explicit target GID. `-u UID` defaults primary GID to UID; `-g GID` selects GID. Environment cap is 128 entries / 32 KiB; broker-owned allowlist rejects loader, shell-startup, Python, Android runtime, PATH, HOME, SHELL, and TMPDIR overrides.",
+        "2026-12-20T02:12:50Z \u2014 Added generic JNI spawnExec for both pipe and PTY transport. Child setup performs setsid, optional unshare(CLONE_NEWNS)+MS_REC|MS_PRIVATE, checked setgroups(0,NULL), setresgid, setresuid, chdir, descriptor closure, and execve. CLOEXEC error pipe reports child setup stage/errno. Login-shell argv0 is prefixed with `-` without changing the executable path.",
+        "2026-12-20T02:12:50Z \u2014 Device DisuPtySmoke passed on isolated /data/local/tmp/disu-gate3: generic pipe stdout/stderr, login argv0, UID 65534/GID 65534, explicit UID 65534/GID 3003, child mount namespace isolation, generic PTY login+UID+mount namespace+42x123 resize, and the pre-existing PTY duplex/error-pipe checks.",
+        "2026-12-20T02:12:50Z \u2014 Device DisuPtyStress passed with four concurrent ART workers: 40 PTY children plus 40 generic native pipe children while a separate thread exercised ART allocation/GC churn.",
+        "2026-12-20T02:12:50Z \u2014 Integrated C shim/test-broker acceptance passed: default-deny; -l argv0; -p/-m allowlisted TERM/LANG and stripped PYTHONPATH/ANDROID_ROOT/ENV; -mm/-M mount namespace isolation; -u/-g credential transitions; combined PTY flags; default pipe regression; SIGINT exit 130; EPIPE/SIGPIPE broker survival; and process-group descendant cleanup after client death.",
+        "2026-12-20T02:12:50Z \u2014 Final isolated test broker PID 5009 was stopped after validation; its test policy returned to allow_all_cli=false with zero grants. Test audit and smoke/stress evidence remain under /data/local/tmp/disu-gate3. Production broker PID 10531 was not restarted, signaled, or modified.",
+        "2026-12-20T02:12:50Z \u2014 Read-only production policy showed allow_all_cli=false and one active UID-0 grant. This grant was not created or changed by the Gate 3 work. Unprivileged Termux UID 10347 execution remained denied with EACCES (13). No production policy operation was performed.",
+        "2026-12-20T02:25:18Z \u2014 Final build hashes: DEX/JAR d64d280c89f8c1a4bbae13588ec8b1d62d86558311f4ac179866ef63c92beed3; JNI 67c92220c3cbebb0ecccbc453ea43c97543b41d0a27599dc5d819bc04c43964f; AArch64 shim f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b.",
+        "2026-12-20T02:25:18Z \u2014 Clang static analysis completed with no warnings for both disu_shim.c and disu_pty_jni.c. The analyzer found an ACK-buffer lifetime issue in the shim; the freed pointer is now nulled and recv_frame initializes the output pointer before any early return.",
+        "2026-12-20T02:25:18Z \u2014 Final device validation reran DisuPtySmoke and DisuPtyStress against the final artifacts. Smoke passed all legacy/generic PTY, pipe, login, UID/GID, namespace, resize, and child-error-channel checks. Stress passed four ART workers with 40 PTY and 40 generic pipe children.",
+        "2026-12-20T02:25:18Z \u2014 Final integrated broker run passed default-deny and grant/revoke, XTE3 login+env+UID/GID, broker filtering of exported BASH_FUNC_* entries, default pipe regression, and combined PTY resize. Final isolated test broker PID 5009 was stopped; policy file is allow_all_cli=false with an empty grants array.",
+        "2026-12-20T02:32:41Z \u2014 GitHub Actions for Gate 3 commit fda3e0fc85e953c0988395f9d931ad58c2a63c7e completed successfully across all three returned workflow runs: 50570434640, 50570434666, and 50570434630. This includes the XTE3 protocol smoke, shim UID/GID regression, JNI build, and static-analysis step."
+      ],
+      "remaining": "Gate 3 semantics passed against an isolated non-production broker. Production cutover remains deliberately deferred; Gate 4 staging and namespace-scoped PATH exposure are next.",
+      "blockers": []
+    },
+    "4": {
+      "status": "PASSED",
+      "remaining": "Gate 4 passed on an isolated broker. Production cutover remains deferred; Gate 5 policy durability, audit rotation, and safe module lifecycle are next.",
+      "evidence": [
+        "2026-12-20T02:32:11Z \u2014 Implemented broker-controlled namespace-scoped PATH exposure. DISU_BIN_DIR defaults to /data/local/tmp/disu/bin; it is prepended only when the request has -mm/-M and a private mount namespace. A validated broker-process override supports isolated test bases. DISU_SOCKET is injected from the broker's own socket path; caller-provided socket values are not preserved.",
+        "2026-12-20T02:32:11Z \u2014 Added scripts/stage-disu-su.sh. It stages a compiled shim only to an explicit /data/local/tmp directory, applies mode 0755, verifies SHA-256, and refuses to overwrite a different existing binary with exit 73.",
+        "2026-12-20T02:32:11Z \u2014 Existing /data/local/tmp/disu/bin/su was root-owned mode 0755 with SHA-256 bcf58a5481a921cc47a5a8bf65b17af064c0b31af3db1fd341fa54c9ee8cc866. It was preserved. The staging script's overwrite guard returned 73 and the hash remained unchanged. A separate test copy at /data/local/tmp/disu-gate4/bin/su was root-owned mode 0755 with SHA-256 f6495dadf3ee97c71a9bcd18663a1d2c8b81618d27e183514c939b478af5160b.",
+        "2026-12-20T02:32:11Z \u2014 Final Gate 4 test broker PID 14848 used DISU_BIN_DIR=/data/local/tmp/disu/bin. Without -mm, command -v su did not resolve the staged binary; with -mm, it resolved /data/local/tmp/disu/bin/su. Broker injected DISU_SOCKET=/data/local/tmp/disu-gate4/su.sock into the child environment.",
+        "2026-12-20T02:32:11Z \u2014 Nested SO_PEERCRED acceptance: outer peer UID 10347 was granted and launched child UID 65534. Nested su -c id -u was denied with EACCES 13/exit126 while UID 65534 had no grant. After granting UID 65534, nested su succeeded and returned UID 0. Audit independently recorded peer UID 65534 on denial and success.",
+        "2026-12-20T02:32:11Z \u2014 Gate 4 test broker PID 14848 was stopped; test policy returned to allow_all_cli=false with zero grants. Termux PATH remained unchanged. Production broker PID 10531 and existing production su binary were not modified."
+      ],
+      "blockers": []
+    },
+    "5": {
+      "status": "PASSED (isolated)",
+      "remaining": "Production inert package backend is deployed and empty. No active Magisk/KernelSU loader is intended; manual package staging from the Manager UI remains to be refreshed/verified after reopening the app.",
+      "evidence": [
+        "2026-12-19 \u2014 DisuModuleManager inert package store passed isolated archive, manifest, SHA-256, path/link/decompression-bomb, compatibility, conflict, owner-authentication, and metadata lifecycle tests. Module scripts and service/boot hooks were never executed.",
+        "2026-12-20 \u2014 Production `425f866` broker deployed with the module control handlers; authenticated `module_list` returned `no modules`. No package was installed or activated during production cutover.",
+        "Module opcodes 0x0B/0x0C remain reserved; module operations use authenticated CTL_REQ/CTL_RESP 0x09/0x0A. The store is inert and is not a Magisk/KernelSU loader."
+      ]
+    },
+    "6": {
+      "status": "PARTIAL",
+      "remaining": "Reopen DISU Manager and verify its own post-reinstall UID 10411 RPC refresh (module_list and pending requests). Verify repository add/sync and local ZIP inspection/staging from the installed UI. Keep module packages inert; no system hooks or boot activation. Boot/reboot persistence remains unverified.",
+      "evidence": [
+        "2026-12-19T17:57Z \u2014 Companion workflow run 50519679353 built and linted the Manager APK for commit c6914741501cb29c3c03347d4cb1258b211b8424; artifact 17322681151. APK installed on Galaxy A14 as com.onnxscibroccoli.disumanager version 0.1.0-phase1, package UID 10410.",
+        "2026-12-19T17:57Z \u2014 Registered manager_uid=10410 via production admin CLI. Manager app status RPC returned live socket/admin/manager/default-deny status; list-grants RPC returned no grants. Final policy allow_all_cli=false, grants=0.",
+        "Module import/enable/disable/remove backend is not implemented. Manager module lifecycle buttons remain disabled; bundled repos.json is an integrity-verified empty safe-default list.",
+        "2026-12-19T18:30Z \u2014 Added normative docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md specifying mandatory ad-blocking hosts + Broccoli DNS defaults, regression-prevention requirements, external Magisk/KernelSU catalogs, safe acquisition, module lifecycle gates, and GUI-mediated SO_PEERCRED superuser approvals.",
+        "2026-12-19T18:30Z \u2014 Removed the normal --disable-hosts path from repository init: startup now always verifies the approved candidate SHA-256, ensures the file-level bind is active, verifies the live hash, and always starts/verifies Broccoli DNS. This is a repository script change; it has not yet been applied to the live Termux ~/init.",
+        "2026-12-19T18:30Z \u2014 Seeded companion/app/src/main/assets/repos.json with KernelSU Modules and Magisk Modules Alt Repo JSON v2, updated the pinned SHA-256, and added Manager UI rows/open-catalog actions. This is catalog discovery/navigation only; network synchronization, arbitrary custom-source adapters, and module installation are not yet implemented.",
+        "2026-12-19T18:30Z \u2014 Added scripts/test-filtering-defaults.sh and wired it into disu-native CI after checkout; workflow path filters now include init, scripts, docs, and policy documents. CI result is pending for the resulting commit.",
+        "2026-12-19T18:34Z \u2014 Filtering regression CI first exposed a test-spec mismatch (the normative document did not contain the literal phrase asserted by the test); the document now states the mandatory default-on invariant explicitly and the test reports exact missing assertions. A prior run also exposed workflow ordering; checkout was moved before the test step.",
+        "2026-12-19T18:34Z \u2014 Static source assertions now pass against the branch contents: no disable/unmount/stock fallback in init; mandatory file bind; DNS orchestrator + verification marker; blocked and ordinary DNS test names; normative docs for KernelSU, Magisk Alt Repo, and GUI superuser request flow. GitHub Actions run 50524095288 is queued for the corrected instructions commit; run 50524069938 is queued for the corrected regression test.",
+        "2026-12-19T18:55Z \u2014 Device Git worktree safely fast-forwarded from ec1b5088e28220582d1945a575c8e9b9e8d9953d to a2f4dac6715f3baee5cccba13cd25d807e7b0a62 after clean-status and ancestor checks; later init-only fix 458f4cb8634ca42e633082ebb2a7ac9ff9895af6 was then fetched and deployed. No pre-existing local edits were discarded.",
+        "2026-12-19T18:55Z \u2014 Deployed mandatory-default bootstrap to Termux $HOME/init; final deployed file SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Previous init copies were retained under $HOME/init-backups. Removed disable-hosts/stock fallback. Startup is idempotent with current mounts.",
+        "2026-12-19T18:55Z \u2014 Activated approved candidate SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954 as a file-level bind at /system/etc/hosts. Verified from DirtyInit and Termux mount namespaces; live file hash exactly matches candidate. No stock fallback remains.",
+        "2026-12-19T18:55Z \u2014 Broccoli DNS verified active on device: dnsmasq PID 8301 loopback port 5353 (IPv4+IPv6), dnsproxy PID 5848 port 5354 (DoT upstream), IPv4 interception re-applied successfully in netd domain with BRCL_DNS4_ACTIVE. Procfs socket checks passed for UDP/TCP IPv4 and UDP/TCP IPv6 loopback.",
+        "2026-12-19T18:55Z \u2014 Functional resolver tests passed from device: adservice.google.com -> 0.0.0.0 via the approved hosts file; example.com resolved through the DoT upstream; IPv6 loopback query to dnsmasq returned the blocking answer. dnsmasq log confirms it loaded 217,914 hosts entries.",
+        "2026-12-19T18:55Z \u2014 First startup run surfaced stale dnsmasq instance that had loaded stock hosts before the bind. Diagnosed namespace and logs, stopped only dnsmasq via its controlled TERM script (dnsproxy/firewall/broker untouched), relaunched it after binding approved hosts, and re-ran functional tests successfully.",
+        "2026-12-19T18:55Z \u2014 LKG backup attempt failed safely: fsfreeze --freeze /dev/.overlay returned EBUSY while OverlayFS upper/work mounts are active; no copy, format, e2fsck, or source-image mutation was attempted. Updated init to defer LKG backup on freeze failure, preserve previous LKG, and return successful filtering-startup status. Rerun completed exit 0 with BOOTSTRAP COMPLETE (SD backup deferred).",
+        "2026-12-19T18:55Z \u2014 Updated README/instructions to remove obsolete --disable-hosts guidance and document safe LKG deferral; the mandatory filtering regression test is in CI. Final local Git sync to README/instructions/progress ledger changes remains to be done.",
+        "2026-12-20T01:35Z \u2014 Historical handoff note (later superseded by recovered RDC command execution): 2026-12-20 handoff: pending request queue, Manager approval UI, full catalog sync, module lifecycle, and Gate 4 deployment remain incomplete; implementation paused by RDC command-result control-plane blocker, not by a code-level blocker.",
+        "2026-12-20 \u2014 On-device downloaded native bundle SHA-256 e745bf335c26be6fe04954c5a138748201d95999768793023afc4ac09ea725ce; BUILD_COMMIT and every SHA256SUMS entry verified. Installed Manager APK SHA-256 8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe.",
+        "2026-12-20 \u2014 Uninstall/reinstall changed Manager package UID from 10410 to 10411. Authenticated admin UID 10347 updated manager_uid=10411. Policy remains allow_all_cli=false; pre-existing UID-0 grant was preserved.",
+        "2026-12-20 \u2014 Production DEX/JNI/shim/control binaries updated to commit 425f866; old DEX/JNI/su/disu-ctl preserved under /data/local/tmp/disu-update-425f866. New production broker PID 19320, PPID 1, UID/GID 0:0, socket /data/local/tmp/disu/su.sock.",
+        "2026-12-20 \u2014 Production status/module_list/request_list RPC passed: admin_uid=10347, manager_uid=10411, allow_all_cli=false; module_list=no modules; request_list=no pending requests.",
+        "2026-12-20 \u2014 Live production EXEC_REQ acceptance passed. UID 10347 su request queued; authenticated allow_once resumed /system/bin/id as UID 0 (u:r:toolbox:s0), exit 0. A second request was denied with EACCES 13 / exit 126. Queue drained; no UID-10347 grant was created.",
+        "2026-12-20 \u2014 Gate 6 remains PARTIAL: installed Manager package UID is registered and broker control plane is deployed, but the app process direct RPC/UI refresh after re-registration was not independently captured. Reopen DISU Manager to refresh module_list probe. No module was installed or activated.",
+        "2026-12-20 \u2014 Manager manifest requests INTERNET only; it does not request SYSTEM_ALERT_WINDOW. Current UI is a standard Activity/dialog flow; overlay permission was not granted because no overlay feature exists.",
+        "2026-12-20 \u2014 Remote Desktop Commander process remains Termux UID 10347; privileged deployment/test operations used stable DirtyInit relay and verified uid=0, context u:r:init:s0. RDC blockedCommands list was empty.",
+        "2026-12-20 \u2014 Source commit 425f866 CI verified: native/AArch64 run 50576944584, Manager artifact run 50576944670, and Android companion run 50576944532 all completed successfully. Documentation cutover record pushed at 0410eee7f2453b94dccbb149c703d772c006fb60."
+      ]
+    },
+    "2A": {
+      "status": "PASSED",
+      "evidence": [
+        "Broker PID 4977 is a detached /system/bin/app_process process with PPID 1, UID/GID 0, SELinux context u:r:toolbox:s0.",
+        "Root relay verified /data/local/tmp/disu/su.sock as root:root mode 0666.",
+        "Two consecutive disu-ctl status request/reply health probes returned ok=true (exit 0), demonstrating live request/response and reconnect survival.",
+        "Audit log records kernel-derived peer UID 10347, GID 10347, and client PIDs for control/exec requests; allow_all_cli=false and grants=0.",
+        "Hosts SHA-256 matched; root relay mount readback confirmed OverlayFS on /vendor, /system_ext, /product."
+      ],
+      "regression": "NONE"
+    },
+    "2B": {
+      "status": "PASSED",
+      "evidence": [
+        "Temporary explicit UID 10347 grant via authenticated CTL_REQ succeeded; grant was revoked after tests and policy returned grants=0, allow_all_cli=false.",
+        "disu_shim -c 'echo ok' -> stdout ok, exit 0.",
+        "disu_shim -c 'exit 23' -> exit 23.",
+        "stdin round-trip through disu_shim -c cat returned broccoli-input, exit 0.",
+        "Separate redirection test returned STDOUT=OUT and STDERR=ERR, exit 0.",
+        "After revocation, ungranted disu_shim -c id returned exit 126 with EACCES/errno 13.",
+        "Broker PID 4977 and u:r:toolbox:s0 context remained live after test connections.",
+        "Preflight repeated: hosts SHA-256 exactly 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954; authoritative relay /proc/mounts confirms OverlayFS on /vendor, /system_ext, /product; broker status ok, PID 4977, toolbox context.",
+        "SIGINT forwarding test: temporary grant UID 10347 TTL 120; disu_shim -c 'sleep 20' received SIGINT at client; client returned 130; audit event exec_exit records child shell exit=130 inferred_signal=2. Grant subsequently revoked.",
+        "Abrupt disconnect test: disu_shim -c 'sleep 45' was force-killed at client PID 20304; broker audit recorded exec_disconnect_cleanup with SIGTERM grace=3000ms then SIGKILL and exec_exit exit=143; follow-up process scan found no remaining sleep 45 child.",
+        "Post-test policy readback: allow_all_cli=false, grants=0; broker PID 4977 remained alive in u:r:toolbox:s0.",
+        "Local toolchain inventory: Termux clang 21.1.8 targets aarch64 Android API 24; ndk-sysroot and OpenJDK JNI headers are installed. No DISU JNI PTY source/class exists in local runtime tree yet. Existing local DisuBroker.java package is org.onnxscibroccoli.disu, so JNI symbol/package must match actual source rather than proposed com.onnxscibroccoli namespace.",
+        "Authoritative AOSP Bionic source confirms posix_openpt, grantpt, ptsname_r, unlockpt, openpty/forkpty implementation; posix_openpt API 21, PTY slave path derived by TIOCGPTN, unlockpt uses TIOCSPTLCK. No PTY implementation has yet been built or loaded into app_process.",
+        "Implemented initial isolated JNI PTY prototype in preserved local untracked runtime files: disu/runtime/DisuPty.java, DisuPtySmoke.java, and disu_pty_jni.c. Native library compiled cleanly with clang 21.1.8 for aarch64 Android API 35 using -Wall -Wextra -Werror; D8 produced classes.dex.",
+        "ELF validation: libdisu_pty.so is ELF64 AArch64 ET_DYN; all seven JNI exports are present. SHA-256 46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080. Staged under /data/local/tmp/disu/lib/; staged SHA matches build output.",
+        "Smoke DEX SHA-256 1f464d826455c952dfd5b6f98293779966e031531932ad8fdefa7544186f81b0 staged under /data/local/tmp/disu/pty-smoke/. The separate app_process launch attempts returned exit 0 but produced no Java main output or evidence of JNI method execution; PTY runtime smoke is therefore NOT PASSED.",
+        "Direct invocation through the legacy dirtyinit relay failed before app_process launch with 'dexec: setexeccon write failed: Invalid argument' (exit 1); no relay binary or frozen infrastructure was modified.",
+        "Isolated smoke entrypoint instrumented with durable fsync-backed marker and System.err markers around main entry and DisuPty class initialization; instrumented DEX rebuilt successfully. DEX SHA-256 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9; staged smoke JAR SHA-256 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4.",
+        "Read-only /proc inspection reconciled PID 4977 exact app_process command line and CLASSPATH=/data/data/com.termux/files/home/.disu-broker-build/disu-broker.jar; PID remained PPID 1, UID/GID 0, u:r:toolbox:s0. No restart or signal was sent.",
+        "Instrumented DEX strings contain MAIN_ENTER, JNI_LOAD_OK, and PTY_SMOKE_PASS. Launch using app_process /system/bin plus explicit smoke JAR CLASSPATH returned RC 0 but created no marker and emitted no stderr; JNI loading and PTY runtime remain unverified.",
+        "Final disu-ctl status invocation through relay terminated as Killed and was not retried; no policy change was made. This attempt is not counted as a successful status smoke.",
+        "2026-12-19T04:20Z \u2014 Root cause of the silent RC 0 exit was isolated: dirtyinit-stable-v2 DEXEC starts the requested child with execve(..., envp=NULL), so the caller's Termux environment is not inherited. An environment matrix showed app_process returned RC 0 without main-entry markers when ANDROID_ART_ROOT, ANDROID_I18N_ROOT, and ANDROID_TZDATA_ROOT were absent; supplying all three together, along with the broker-derived Android boot classpaths and explicit smoke CLASSPATH, allowed app_process main() to execute. This was an environment/entrypoint contract failure, not a JNI ELF or symbol failure.",
+        "2026-12-19T04:20Z \u2014 Working DEXEC v2+ launch used scripts/dexec-safe.sh with explicit --domain toolbox and /system/bin/sh executing a staged launcher script. The script exported ANDROID_DATA=/data, ANDROID_ROOT=/system, ANDROID_STORAGE=/storage, ANDROID_ART_ROOT=/apex/com.android.art, ANDROID_I18N_ROOT=/apex/com.android.i18n, ANDROID_TZDATA_ROOT=/apex/com.android.tzdata, and the full BOOTCLASSPATH, DEX2OATBOOTCLASSPATH, PATH values read from /proc/4977/environ. It then exec'd /system/bin/app_process -cp <smoke-jar> /system/bin org.onnxscibroccoli.disu.DisuPtySmoke. This avoided both the legacy relay's setexeccon failure and DEXEC's 2048-byte argv limit.",
+        "2026-12-19T04:20Z \u2014 Isolated DEXEC v2+ app_process validation PASSED twice. Durable fsync-backed /data/local/tmp/disu/pty-smoke/result.txt contains MAIN_ENTER followed by JNI_LOAD_OK, proving main entry occurred before DisuPty class initialization and System.load completed. The stable-v2 wrapper recorded the toolbox child exit code 0; wrapper stdout/stderr and exit logs were saved under $HOME/.disu-pty-build/gate2b-live-20261218T230439/.",
+        "2026-12-19T04:20Z \u2014 Full isolated PTY validation PASSED: allocate PTY; initial slave `stty size` observed 24 80; parent wrote 18 bytes `HELLO_FROM_PARENT\\n`; the PTY echoed the input and child returned ECHO=HELLO_FROM_PARENT; parent applied TIOCSWINSZ 42x123 and child observed RESIZED=42 123; waitChild returned raw wait status 0; the child PID was absent after wait/reap. Durable markers: PTY_ALLOC_PASS, PTY_READ_WRITE_PASS, PTY_TIOCSWINSZ_PASS, PTY_WAIT_CHILD_PASS, PTY_SMOKE_PASS.",
+        "2026-12-19T04:20Z \u2014 Added deterministic post-fork child setup reporting in the local untracked disu/runtime/disu_pty_jni.c: a pipe2(O_CLOEXEC) channel carries a fixed {stage, errno} record on child setup or exec failure; EOF indicates successful exec. The child error helper uses write/_exit only and avoids JNI, ART, allocation, stdio, logging, and strerror. A missing executable produced `PTY child setup failed at execve (errno=2)` in the parent; PTY_CHILD_ERROR_PIPE_PASS was recorded.",
+        "2026-12-19T04:20Z \u2014 Multithreaded-ART fork review: JNI string conversion, argv/envp construction, allocation, PTY setup, and sysconf(_SC_OPEN_MAX) all occur before fork. The child path contains only setsid/open/ioctl(TIOCSCTTY)/dup2/close/chdir/execve/write/_exit operations and an FD sweep preserving the CLOEXEC error-pipe writer; it makes no JNI/ART or heap/stdio calls. This is a static Android/Bionic child-path audit, not proof against every ART-at-fork/runtime-lock interaction; stress under a concurrently active ART workload remains a residual qualification before broker integration.",
+        "2026-12-19T04:20Z \u2014 New JNI library compiled for aarch64 Android API 35 with clang and -Wall -Wextra -Werror; readelf confirmed ELF64 AArch64 ET_DYN and all seven JNI exports. New library SHA-256 1761aa4e08ca2264ce6cc131580f7c6d2cd103d5df7fdc2b82d0be3271eae2eb; new validation smoke JAR SHA-256 418d5d58231f1c7606bcd0f7b10d623c98ad2e77bb10927f2989d1d4a9796665. The originally requested pre-error-pipe library SHA 46c4f3f1d492f7786e678c691f68c8797cf43e8cd8a58fdee1cef26e26ffe080 was preserved as libdisu_pty.pre-errorpipe.so. The original staged pty-smoke.jar SHA 1821cce673b5d818389adf555693a300e0cbe4fdcd27e7b4eb2c79b18085cef4 and classes.dex SHA 225937eea2d90991c4947b0243caf127dc45ccd27bdb0d2a34bffdbae79e21f9 also remained intact.",
+        "2026-12-19T04:20Z \u2014 Captured a 19,541-line live logcat window and a 16,000-line post-run logcat snapshot. No `avc: denied` entries were found in either captured window. The target DEXEC wrapper PID did not have a matching retained logcat line in the live capture; the durable result.txt markers and DEXEC child-exit log are the authoritative application execution evidence. DEXEC wrapper stderr was empty.",
+        "2026-12-19T04:20Z \u2014 Final policy readback after the prior Killed attempt: `disu-ctl status` exit 0 returned ok=true, allow_all_cli=false, grants=0, transport=app_process; `disu-ctl list` exit 0 returned `no grants` (empty grant set). No grant/revoke or policy mutation was issued during this run.",
+        "2026-12-19T04:20Z \u2014 Final broker audit: PID/Tgid 4977 remained present, PPID 1, UID/GID 0, 11 threads, SELinux context u:r:toolbox:s0, original DisuBroker command line. No signal, restart, or termination was sent to PID 4977. Frozen infrastructure was not modified; existing dirty tracked files and untracked local runtime files were preserved.",
+        "2026-12-19T04:46Z \u2014 Gate 2B integrated PTY broker implementation completed on device. DisuBroker.java was backed up before editing; backup SHA-256 5e6378f977f56f609522a4281d033c3c0fce36a3959ccff6602fb63c3a1d9920. Broker dispatches EXEC_REQ PTY to DisuPty, sends EXEC_ACK before stream frames, handles WIN_RESIZE 0x06 with rows/columns constrained to 1..500, forwards SIGNAL_FWD 0x07 only for signals 1,2,3,9,15,18,19, maps PTY-master EIO to EOF, and uses SIGTERM with a 3000ms grace followed by SIGKILL and waitChild reaping on disconnect.",
+        "2026-12-19T04:46Z \u2014 Original production broker PID 4977 was verified immediately before cutover (PPID 1, UID/GID 0:0, u:r:toolbox:s0, DisuBroker command line), then stopped with SIGTERM once. First replacement PID 8086 exposed a missing EXEC_ACK in the new PTY path; this was corrected and replacement PID 8086 was restarted once. Final broker PID 10531 is PPID 1, UID/GID 0:0, u:r:toolbox:s0, 10 threads. The second restart was a focused protocol-ACK hotfix, not a retry of PID 4977.",
+        "2026-12-19T04:46Z \u2014 Updated JNI library passed the DEXEC v2+ isolated smoke again after EIO-to-EOF and exact signal-allowlist changes. Durable result contains MAIN_ENTER, JNI_LOAD_OK, PTY_ALLOC_PASS, PTY_READ_WRITE_PASS, PTY_TIOCSWINSZ_PASS (24x80 to 42x123), PTY_WAIT_CHILD_PASS, PTY_CHILD_ERROR_PIPE_PASS, and PTY_SMOKE_PASS.",
+        "2026-12-19T04:46Z \u2014 Integrated broker PTY test passed using a real pseudo-terminal (pty.fork, not an ART stress test): updated disu_shim ran id; exit 23; output contained uid=0(root) and exact client exit status was 23. A separate pipe check returned ok, exit 0. A PTY client-disconnect test recorded pty_disconnect_cleanup (SIGTERM grace=3000ms then SIGKILL) and pty_exit exit=143 signal=15; child was reaped by waitChild.",
+        "2026-12-19T04:46Z \u2014 Final policy readback after revoking the temporary UID 10347 grant: allow_all_cli=false, grants=0; disu-ctl list returned no grants. No persistent grant was left. Final broker PID 10531 remained live.",
+        "2026-12-19T04:46Z \u2014 Gate 3 shim increment: default terminal size falls back to 24x80 when caller TTY reports zero dimensions; raw termios is enabled only for an actual PTY and restored before exit; existing SIGWINCH handler forwards opcode 0x06. CLI -v, --help, and fail-loud unsupported-option handling passed. Complete -l, -p/-m environment preservation, -mm mount namespace, and non-root -u broker semantics remain unsupported and keep Gate 3 IN_PROGRESS.",
+        "2026-12-19T04:46Z \u2014 Build results: Java broker/PTY classes compiled with javac --release 8 -Xlint:all,-options -Werror; all 13 generated class files were included in the DEX JAR (including nested/anonymous classes). D8 min-api 35 passed. Android API 35 AArch64 JNI shared library compiled with clang -Wall -Wextra -Werror; ELF64 AArch64 ET_DYN. Updated shim compiled as AArch64 PIE and CLI smoke passed.",
+        "2026-12-19T04:46Z \u2014 Artifact SHA-256: DisuBroker.java cec94d761ddc251b1dc8dbd588dc9cc319ec2c22203fac66958d9b3f4dee235d; DisuPty.java c0a7795c83f8f912aeb6de423f2e2c1aabbe48b3b32bb3ddee38fad028265f15; DisuPtySmoke.java 8b4ef6c6d5bdb3fa1192ca23f74d83893b6bde8b42d60775affd83149df161e2; disu_pty_jni.c de3146e59e149cb9b4b86cd49a00438c018ab22f31843357ec439e2a98534277; libdisu_pty.so 75fbfd5738b76a36d1536137c789b2e31936ec0d446ac2d0ad735dfdc772f244; disu-broker-pty.jar 12006c28bc1544d7b235db74b1c8a1ffe4181cac7538f6b5be1b510ab1142716; disu_shim and disu_shim.c d359c96fbb6bb04b02d37369ae5fbe9168cecf64ee7e3737224a93791476f3bf and 939ed94e3d49d1fa6af052043a0298e51cd7f88283ed7d7d4e2d96d2894912bb respectively.",
+        "2026-12-19T04:46Z \u2014 CI workflow disu-native.yml was extended to compile all DEX broker/PTY classes and the JNI shared library, then include them in commit-bound artifact checksums. build-disu-manager.yml already builds/lints the Manager APK and emits BUILD_COMMIT plus SHA256SUMS; it was not changed. GitHub Actions for this new commit remain pending.",
+        "2026-12-19T04:46Z \u2014 Frozen infrastructure was untouched: ~/init, OverlayFS, /system/etc/hosts, ~/broccoli-dns, scripts/overlay-image-*, ~/dirtyinit, ~/dirtyinit-stable-v2, ~/dexec-safe.sh, and protocol header were not changed. MainActivity.kt was not edited in this run. Existing dirty local README/protocol/UI/runtime-matrix changes were preserved. No synthetic ART fork-stress test was run.",
+        "2026-12-19T17:57Z \u2014 Isolated concurrent ART/PTY stress passed: 4 ART workers x 10 PTY children (40 total) with concurrent allocation churn; all children completed and were reaped.",
+        "2026-12-19T17:57Z \u2014 Separate non-production broker at /data/local/tmp/disu-test passed pipe, integrated PTY, resize 24x80 to 42x123, SIGINT exit 130, and abrupt-disconnect SIGTERM/3000ms cleanup; test broker stopped and isolated directory removed.",
+        "2026-12-19T17:57Z \u2014 Fresh DEX/JNI build and smoke passed on-device. JNI SHA-256 ef7cce7aae904492c02db0a455655a25d6f8add8c56a1f01836e7bae8f899d02; DEX test JAR SHA-256 43c0a90fd7ce46e7bc9f752f149445b78556f80b266074440b6ad0e077af2733. Native CI run 50519679396 passed all build, lint, checksum, and upload steps.",
+        "2026-12-20T02:12:50Z \u2014 Extended concurrent ART stress now also covers 40 generic native pipe children alongside 40 PTY children; all passed under concurrent ART allocation churn."
+      ],
+      "remaining": "CLOSED. Gate 3 compatibility semantics passed on an isolated broker; Gate 4 staged su/namespace-scoped PATH exposure is next.",
+      "blockers": [],
+      "isolated_validation": {
+        "status": "PASSED",
+        "verified_at": "2026-12-19T04:20:32Z",
+        "runtime": "dirtyinit-stable-v2 DEXEC v2+; explicit toolbox domain",
+        "main_entry_marker": "MAIN_ENTER",
+        "jni_load_marker": "JNI_LOAD_OK",
+        "pty_checks": [
+          "PTY allocation",
+          "bidirectional PTY read/write",
+          "initial TIOCSWINSZ observed as 24x80",
+          "post-spawn TIOCSWINSZ 42x123 observed by child",
+          "waitChild returned raw status 0 and child was reaped",
+          "CLOEXEC child-setup error pipe reported execve errno=2 deterministically"
+        ],
+        "d_exec_exit_code": 0,
+        "result_file": "/data/local/tmp/disu/pty-smoke/result.txt",
+        "native_library_sha256": "1761aa4e08ca2264ce6cc131580f7c6d2cd103d5df7fdc2b82d0be3271eae2eb",
+        "validation_jar_sha256": "418d5d58231f1c7606bcd0f7b10d623c98ad2e77bb10927f2989d1d4a9796665"
+      },
+      "fork_safety_audit": {
+        "status": "CONCURRENT_ART_FORK_STRESS_PASSED",
+        "evidence": "Four concurrent ART worker threads each completed ten JNI PTY fork/exec/wait cycles (40 children total) while a separate thread performed ART allocation churn. All children completed and were reaped. Isolated test broker PTY path also passed interactive I/O, resize, SIGINT, and disconnect cleanup.",
+        "residual": "Stress is finite and does not prove absence of every ART runtime-lock interaction. Production broker was not restarted during this continuation."
+      },
+      "broker_integration": {
+        "status": "PASSED",
+        "original_pid": 4977,
+        "final_pid": 10531,
+        "hotfix_restart_pid": 8086,
+        "pty_id_exit": "PASS; actual pseudo-terminal, uid=0(root), exact exit 23",
+        "pty_disconnect": "PASS; SIGTERM/3000ms cleanup, exit 143/signal 15, child reaped",
+        "pipe_smoke": "PASS; echo ok, exit 0",
+        "final_policy": {
+          "allow_all_cli": false,
+          "grants": 0
+        }
+      }
+    }
+  },
+  "frozen_infrastructure": "DISU production broker was intentionally restarted once for the 425f866 DEX/JNI cutover (PID 10531 replaced by PID 19320). The approved hosts bind, Broccoli DNS, OverlayFS mounts, scratch image, DirtyInit binaries, and init/bootstrap files were not modified. Existing root UID grant was preserved; manager_uid updated from 10410 to 10411 after Manager reinstall.",
+  "regressions": "Filtering defaults remain active and were not changed. DISU production: manager_uid=10411; allow_all_cli=false; pre-existing UID-0 grant only; module_list=no modules; pending request queue empty after tests. Live allow_once/resume and deny paths passed; no UID-10347 persistent grant was created. Module package store remains inert; no scripts/hooks/system overlays are executed.",
+  "production_runtime": {
+    "artifact_commit": "425f86660c7cda30c08101a1ad65d5e5841a880a",
+    "broker_pid": 19320,
+    "socket": "/data/local/tmp/disu/su.sock",
+    "admin_uid": 10347,
+    "manager_uid": 10411,
+    "manager_package": "com.onnxscibroccoli.disumanager",
+    "manager_package_uid": 10411,
+    "manager_apk_sha256": "8ec9b8274c88a424a7bb1297dd6b8ee7a62d7a389725d8993e7cefe83b86cabe",
+    "broker_jar_sha256": "1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9",
+    "jni_sha256": "f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869",
+    "su_shim_sha256": "c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b",
+    "disu_ctl_sha256": "f0675fc8fde6c1cd97edb426b1242dfa14b60ce9ed234d4619bfc5cd2406b461",
+    "allow_all_cli": false,
+    "preexisting_uid0_grant_preserved": true,
+    "module_store": "inert; empty",
+    "live_request_allow_once": "PASS",
+    "live_request_deny": "PASS",
+    "manager_ui_rpc_refresh": "PENDING",
+    "overlay_permission": "not requested; not granted",
+    "boot_persistence": "NOT VERIFIED",
+    "docs_commit": "0410eee7f2453b94dccbb149c703d772c006fb60"
+  },
+  "latest_continuation": {
+    "commit_at_start": "e6e7d0d47f7818872e209cae528af00462f570e6",
+    "current_code_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+    "timestamp": "2026-12-20T19:31:00Z",
+    "changes": [
+      "Added DisuModuleProvider: fixed-path Magisk/KernelSU candidate probe; no environment-controlled executable paths.",
+      "Added explicit provider CLI delegation: magisk --install-module ZIP or ksud module install ZIP; only after authenticated Manager RPC and explicit confirmation token.",
+      "Revalidates staged module ID, path containment, state identity and SHA-256 before delegation; no shell interpolation.",
+      "Installer execution has a 120-second timeout; output is capped and stored in a root-private log; RPC/audit responses contain only log path and exit status.",
+      "Manager now displays provider candidates separately from DISU's inert package store and offers a distinct, warning-gated install action."
+    ],
+    "local_tests": {
+      "DisuModuleProviderTest": "PASS",
+      "DisuModuleArchiveTest": "PASS",
+      "DisuBrokerRequestQueueTest": "PASS",
+      "compile": "PASS with javac --release 8 -Xlint:all,-options -Werror"
+    },
+    "device_tests": {
+      "dexec": "stable-v2 read-only DEXEC verified uid=0 gid=0 context=u:r:toolbox:s0",
+      "provider_paths": "Magisk and KernelSU executables/module root absent in privileged preflight",
+      "synthetic_inert_module": "PASS; install/list/inspect/metadata enable-disable/remove; hooks sentinel absent; final store empty",
+      "isolated_android_app_process": "PASS; commit-bound DEX launched in isolated base; module_backend_status reported both providers unavailable and runtime_install=not_verified; attempted Magisk install returned EIO5 Magisk provider unavailable; isolated broker and files removed",
+      "production_broker": "unchanged; status still responds, allow_all_cli=false, grants=2, module_list=no modules"
+    },
+    "ci": {
+      "android_companion_run_50669007037": "SUCCESS; debug APK and Android lint",
+      "manager_artifact_run_50669007053": "SUCCESS; commit-bound APK and SHA256SUMS",
+      "native_run_50669006984": "SUCCESS; hosts/DNS invariant, protocol assertions, AArch64 native build, static analysis, shell syntax, UID parser, module archive test, provider adapter test, broker request queue test, DEX/JNI build, Manager APK build and lint",
+      "provider_test_log": "DisuModuleProviderTest: PASS; DISU_MODULE_ARCHIVE_TEST_PASS; DISU_BROKER_REQUEST_QUEUE_TEST_PASS"
+    },
+    "production_state": {
+      "broker": "unchanged; existing production PID and policy retained",
+      "allow_all_cli": false,
+      "grants": "unchanged (2 existing grants)",
+      "modules": "empty after synthetic fixture removal",
+      "selinux": "unchanged",
+      "overlay_hosts_dns": "unchanged"
+    },
+    "limitation": "The Galaxy A14 has no detected Magisk or KernelSU provider. The DISU adapter delegates to a real provider; it does not emulate either kernel/runtime. Full third-party module installation remains unavailable on this device. A restricted DISU-native static overlay backend is not implemented and is blocked pending safe write-path/rollback design; /system itself is not covered by the existing OverlayFS mounts.",
+    "safety": "No third-party module installed; no production broker restart; no grant mutation; no SELinux, hosts/DNS or persistent OverlayFS changes. Synthetic fixture and isolated broker were cleaned up.",
+    "updated_at": "2026-12-20T19:36:00Z",
+    "documentation_commit": "5e81ad023d913337769d89cda9e9ff85284ec8d9",
+    "artifacts": {
+      "workflow_artifact_id": 17382454469,
+      "build_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+      "apk_sha256": "c2ba20d56ba587e6d69b99d4821d5b09378cd864740392ec332335e85cd603c2",
+      "broker_jar_sha256": "c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1",
+      "artifact_manifest": "all 11 SHA256SUMS entries verified; no mismatch",
+      "dex_contents": "DisuModuleProvider, module_backend_status and module_provider_install present"
+    },
+    "overlayfs_observations": {
+      "active_mounts": [
+        "/vendor overlayfs",
+        "/system_ext overlayfs",
+        "/product overlayfs",
+        "/system/etc/hosts bind mount from /dev/.overlay/system_bind/etc/hosts"
+      ],
+      "backing": " /dev/.overlay ext4 loop image, 251 MiB total, 245 MiB available at observation",
+      "upperdirs": "vendor/system_ext/product upperdirs empty",
+      "system_partition": "no /system OverlayFS mount observed",
+      "direct_upperdir_probe": "HUNG while attempting a temporary direct write into mounted OverlayFS upperdir; DEXEC child was terminated and read-only postcheck confirmed no file/directory residue. Do not write directly to upperdir; proper merged-mount write semantics remain unverified."
+    },
+    "production_deployment": {
+      "deployed_code_commit": "24931febc38aa0111fdb971eb38bfa4823f7ca56",
+      "broker_jar_sha256": "c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1",
+      "previous_jar_sha256": "1a5861598e1149824139f76febcb31c76cf81b33faa3b6dd8595c35a9758caf9",
+      "backup_directory": "/data/local/tmp/disu-update-pre-provider-24931",
+      "previous_pid": 19320,
+      "new_pid": 8854,
+      "new_rpc_test": "module_backend_status responds with Magisk and KernelSU unavailable; module_provider_install fails closed with EIO when Magisk is absent",
+      "production_status": "status responds; admin_uid=10347; manager_uid=10411; allow_all_cli=false; grants=2; module_list=no modules",
+      "policy": "unchanged; no grant or UID mutation"
+    }
+  },
+  "agentic_blocker_resolution": {
+    "status": "THEORIZED / NOT YET DEVICE-VERIFIED",
+    "branch": "feat/agentic-blocker-resolution",
+    "base": "ca689c36fd732af6ace6e81bee8967b617b36cce (feat/dirtyinit-sud-shim)",
+    "built_on_branch_commits": [
+      "ed29f90",
+      "6edf760",
+      "64e69bc",
+      "dec09a8"
+    ],
+    "changes": [
+      "Manager foreground approval pop-up: polls authenticated request_list while resumed; atomic in-flight guard prevents overlapping polls; UI lifecycle and request identity are rechecked before display.",
+      "Persistent allow-always requires the exact confirmation token I_ACCEPT_PERSISTENT_ROOT_RISK, displayed in the final Manager confirmation dialog; root-private grants remain bound to current boot and revocable.",
+      "kit-nethunter supports device-verified disu-proot mode (PRoot guest UID0 emulation + DISU su bridge); true disu-root chroot still fails closed pending mount namespace and cleanup acceptance.",
+      "DISU status/list verified allow_all_cli=false; Kali disu-proot test shows emulated UID0 and su -c id actual UID0 in toolbox context. True chroot remains blocked."
+    ],
+    "safety": [
+      "default-deny unchanged; 45 s pending timeout unchanged",
+      "SO_PEERCRED identity unchanged; decisions only from root/admin/registered Manager UID",
+      "no silent grants; persistent grant requires explicit confirmation",
+      "inspection never executes installer/rootfs content",
+      "frozen infrastructure and mandatory hosts/DNS defaults unchanged"
+    ],
+    "device_verification": "PARTIAL READ-ONLY/EXECUTION PROBES: DISU status/list and Termux su -c id verified; Manager UI, persistent grant, and true-root Kali execution not accepted."
+  },
+  "agentic_blocker_followup": {
+    "timestamp": "2026-12-21T01:10:00Z",
+    "branch": "feat/agentic-blocker-resolution",
+    "starting_head": "dec09a8339db9af2a8431ff596b1984d92c001c1",
+    "changes": [
+      "Aligned persistent-grant confirmation token to I_ACCEPT_PERSISTENT_ROOT_RISK and displayed it in the Manager confirmation dialog.",
+      "Added an AtomicBoolean in-flight guard to Manager foreground request polling and UI-thread lifecycle/request rechecks.",
+      "Changed kit-nethunter execute to fail closed (exit 78) because scoped bind mounts and reverse-order cleanup were not implemented; stale stop markers are no longer silently removed.",
+      "Detected Kali 2025.4 rootfs and PRoot; kit-nethunter disu-proot mode now passes preflight and device execution.",
+      "Read-only broker status/list verified three active grants including Termux UID 10347; su -c id returned UID 0. No grant mutation was performed.",
+      "True chroot remains blocked (direct chroot killed; PRoot under DISU root returned 137); direct Termux PRoot Function-not-implemented was resolved by unsetting LD_PRELOAD and staging libtalloc privately.",
+      "Integrated a read-only DISU health gate into init immediately after manual relay verification; it requires matching admin UID and allow_all_cli=false, and fails before overlay/DNS changes if unhealthy.",
+      "Automatic broker startup remains disabled: two app_process brokers were observed (PID 8854 admin_uid=0; PID 30330 admin_uid=10347) while the PID file contains 8854; a DirtyInit DEXEC toolbox no-op probe returned 0. No broker or PID file was changed.",
+      "Added scripts/launch-disu-broker-daemon.sh and scripts/disu-broker-start; init now invokes the idempotent reconcile helper after manual relay verification.",
+      "The helper no-ops on a healthy broker; otherwise it requires no socket/no live broker, verifies stale PID death and pinned JAR/JNI hashes, stages a daemon launcher, runs DEXEC in toolbox domain, and polls default-deny health.",
+      "Added fake-relay tests for healthy no-op, missing-broker start, stale socket, orphan process, and live PID fail-closed paths. The device exercised only the healthy no-op path; post-reboot start remains unaccepted.",
+      "DirtyInit DEXEC toolbox no-op probe passed; launcher copy/chmod/hash/cleanup passed; DirtyInit ps -eAT correctly identified broker processes (pgrep pattern did not).",
+      "Staged launcher was parsed with Android /system/bin/sh -n under toolbox DEXEC, hash-checked, and removed; no broker start was attempted.",
+      "Resolved direct Termux PRoot Function-not-implemented failure by unsetting LD_PRELOAD and providing a Termux-private libtalloc copy; PRoot -0 now runs with / mapped to /android and DISU su shim available.",
+      "Device verified inside Kali: id reports emulated UID 0; su -c id returns actual UID 0 in u:r:toolbox:s0. Installed ~/bin/nh-disu and added scripts/kit-nethunter disu-proot mode."
+    ],
+    "local_termux_tests": {
+      "shell_syntax": "PASS",
+      "blocker_resolution_shell": "PASS: 42 checks + broker-start 7 + disu-proot 8",
+      "filtering_defaults": "PASS",
+      "java_regressions": "PASS: approval policy (28), request queue, module archive, provider adapter; Android-only control harness not run",
+      "broker_start_test": "PASS: 7 fake-relay cases",
+      "disu_proot_mode": "PASS: 8 fake-proot checks"
+    },
+    "read_only_device_observations": {
+      "device": "SM-A146U / Android 15 / Termux user context",
+      "nethunter_archive_default": "NOT_PRESENT",
+      "disu_socket": "VISIBLE",
+      "disu_ctl_in_termux_path": "PRESENT: /data/local/tmp/disu/bin/disu-ctl",
+      "persistent_sidecar": "NOT_VISIBLE_TO_TERMUX_FILESYSTEM_CHECK",
+      "broker_policy_health": "READ_ONLY_STATUS_AND_LIST_VERIFIED",
+      "nethunter_home_default": "NOT_PRESENT",
+      "existing_kali_rootfs": "PRESENT: /data/local/tmp/kali/rootfs; Kali GNU/Linux Rolling 2025.4",
+      "existing_proot_binary": "PRESENT: /data/local/tmp/kali/bin/proot",
+      "legacy_nh_wrapper": "PRoot -0 via rish; binds Android / at /android; UID 0 emulated, host permissions remain Shizuku shell",
+      "kit_nethunter_preflight": "PASS using existing rootfs candidate; execution still blocked",
+      "disu_broker_status": "READ_ONLY_VERIFIED: admin_uid=10347;manager_uid=10411;allow_all_cli=false;grants=3;transport=app_process",
+      "active_grant_uids": [
+        0,
+        10411,
+        10347
+      ],
+      "termux_uid_10347_grant": "ACTIVE; expires 2027-12-20T19:49:14Z; no new grant added",
+      "direct_chroot_probe": "KILLED; no chroot shell launched",
+      "proot_via_disu_root": "EXIT_137",
+      "proot_direct_termux": "FUNCTION_NOT_IMPLEMENTED",
+      "termux_su_probe": "PASS: su -c id returned uid=0 gid=0 context=u:r:toolbox:s0",
+      "broker_processes": [
+        {
+          "pid": 8854,
+          "admin_uid": 0,
+          "selinux": "u:r:toolbox:s0"
+        },
+        {
+          "pid": 30330,
+          "admin_uid": 10347,
+          "selinux": "u:r:toolbox:s0"
+        }
+      ],
+      "broker_pidfile": "8854 (does not match active socket broker admin_uid=10347; no mutation performed)",
+      "init_health_gate": "BROKER RECONCILE HELPER WIRED INTO init; current healthy no-op path verified; actual start not run to avoid disrupting live broker",
+      "dirtyinit_dexec_probe": "PASS: dexec -d toolbox /system/bin/sh -c exit 0",
+      "launcher_stage_copy_chmod_hash_cleanup": "PASS; temporary probe file removed",
+      "dirtyinit_process_scan": "PASS: ps -eAT sees broker; pgrep pattern returned no match and is not used by helper",
+      "broker_start_helper": "PASS healthy no-op on current active broker; start path not run to avoid disrupting live broker",
+      "android_shell_launcher_syntax": "PASS: toolbox DEXEC /system/bin/sh -n; temporary file hash-checked and removed",
+      "live_init": "UPDATED: guarded broker reconcile block inserted after manual relay check; syntax checked; backup hash 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3",
+      "live_init_sha256": "28ef4ec52e8ed9d2d59e5e8c5a1ea3436285ef1e931933cb57bf9560fcdfb692",
+      "live_init_matches_repo": "YES",
+      "live_init_backup_path": "~/init.pre-agentic-broker-reconcile-20261220.bak",
+      "live_init_backup_sha256": "87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3",
+      "kali_proot_termux": "PASS after unset LD_PRELOAD and Termux-private libtalloc copy",
+      "kali_guest_id": "uid=0 (PRoot emulation)",
+      "kali_disu_su": "PASS: su -c id returned uid=0 context=u:r:toolbox:s0",
+      "kali_android_root_view": "PASS: /android exposes Android /; host access remains Termux UID unless explicit su -c",
+      "proot_binary_sha256": "f25ac0a0258e18671c699154cdc88001fbd1cbe09df75c960a1ee8dad29d88ae",
+      "proot_libtalloc_path": "~/.local/lib/kali-proot/libtalloc.so.2",
+      "proot_libtalloc_sha256": "368262b345120a4e09ae961f4bda92e0cdfc18004145317f923abe403df6facf",
+      "nh_disu_wrapper": "~/bin/nh-disu installed; SHA-256 c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "nh_disu_wrapper_installed": "YES: ~/bin/nh-disu; hash c7cead1cf701ab38f0871713f2cc7640746690200b8595cb6a00d632ffd96d77",
+      "kali_proot_exec": "PASS: nh-disu /bin/sh -c id; su -c id",
+      "kali_android_root_access": "PASS: /android, /android/system and DISU shim visible; su -c listed host /data, /system, /data/local/tmp/disu",
+      "proot_ld_preload_fix": "PASS: unset LD_PRELOAD; PRoot launches"
+    },
+    "device_mutations": "Live ~/init was updated by guarded block insertion after a byte-for-byte backup; no overlay/DNS/broker/grant/chroot/module/rootfs runtime state changed. Backup: ~/init.pre-agentic-broker-reconcile-20261220.bak; SHA-256 87159a68d8888a8533cb46cf8f53701e27db004029e30d086d974532cf1adbb3. Termux-private libtalloc copy and ~/.cache/kali-proot directory created; ~/bin/nh-disu installed. No Kali rootfs, broker, grant, mount, or module state changed.",
+    "status": "DEVICE VERIFIED HYBRID DISU-PROOT ROOT BRIDGE / TRUE CHROOT NOT ACCEPTED"
+  },
+  "integration_work": {
+    "status": "POST_REBOOT_DEVICE_INIT_AND_PROOT_VERIFIED_MANAGER_UI_PENDING_CI_PENDING",
+    "branch": "feat/disu-kali-production-rc1",
+    "base_branch": "feat/agentic-blocker-resolution",
+    "base_tip": "644973436f9f01a8d7d0b42830d6047aab77feb6",
+    "integrated_branch": "feat/kali-root-gui-prompt-spec-resolution",
+    "integrated_tip": "f25bd57ccc4695f82c6fd239778e8f37b5d605b6",
+    "shared_ancestor": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
+    "architecture": {
+      "protocol": "DISU v1 unchanged: 12-byte header, magic 0x44495355, max payload 65536, opcodes 0x01-0x0C",
+      "persistent_grants": "Single root-owned policy.json; expires_at=0 permanent until revoked; boot-scoped sidecar not authoritative",
+      "approval": "Allow Once request-scoped; Allow Always requires explicit confirmation; Deny removes UID grant; Manager can revoke one tap",
+      "identity": "SO_PEERCRED authoritative; Intent carries only broker-generated request ID; PackageManager maps peer UID",
+      "prompt": "Broker never force-starts a background Activity. A user-started specialUse foreground service polls authenticated request_list RPC and presents TYPE_APPLICATION_OVERLAY only after explicit SYSTEM_ALERT_WINDOW grant. SuPromptActivity is non-exported. Missing monitor/permission remains default-deny.",
+      "nethunter": "scripts/kit-nethunter unified --mode root and --mode proot; root helper tracks owned mounts and reverse-unwinds; PRoot remains emulated UID 0",
+      "init": "After DNS checks: verify staged SHA256SUMS, stage DEX/JNI/disu-ctl by DirtyInit, invoke safe broker-start helper, register Manager UID; healthy broker is no-op",
+      "constraints": "No stock-hosts fallback, no /system/etc directory bind, no full /system overlay, no external IPv6 transparent DNS claim; broker startup reclaims a socket only with absent kernel listener, absent broker process and numeric dead PID evidence; otherwise fail closed."
+    },
+    "local_termux_host_tests": {
+      "scripts/test-filtering-defaults.sh": "PASS",
+      "disu/tests/test-shim-uid.sh": "PASS",
+      "disu/tests/test-disu-ctl-cli.sh": "PASS",
+      "scripts/test-blocker-resolution.sh": "PASS (27 checks)",
+      "scripts/test-disu-broker-start.sh": "PASS (10 checks: healthy no-op, staged hash, stable DEXEC, ambiguous socket preservation, kernel-visible socket protection, proven reboot-stale endpoint recovery, orphan/live PID refusal)",
+      "scripts/test-disu-proot-mode.sh": "PASS",
+      "scripts/test-kit-nethunter.sh": "PASS",
+      "javac": "PASS (--release 8 -Xlint:all,-options -Werror)",
+      "DisuApprovalPolicyTest": "PASS (24 checks)",
+      "DisuBrokerPolicyAndPromptTest": "PASS",
+      "DisuBrokerRequestQueueTest": "PASS",
+      "DisuModuleArchiveTest": "PASS",
+      "DisuModuleProviderTest": "PASS",
+      "C syntax": "PASS (clang -std=c11 -Wall -Wextra -Werror -fsyntax-only disu/disu-ctl.c)",
+      "full_matrix": "PASS (all listed shell tests, Java compile/tests and C syntax completed in one set -e run)",
+      "scripts/test-manager-prompt-monitor.sh": "PASS",
+      "full_foreground_monitor_matrix": "PASS (all listed shell tests, Java 8 strict compile/tests, and C syntax check completed in one set -e run)",
+      "latest_suite": "PASS: shell tests including filtering defaults, shim UID, disu-ctl CLI, blocker resolution, broker start, PRoot mode, NetHunter, Manager UID registration, live-image safety and Kali DNS; strict Java 8 tests and C syntax checks were completed in the prior integration matrix. DNS suite was not rerun for this broker-only change."
+    },
+    "ci": {
+      "status": "BASELINE_GREEN_CURRENT_WORKTREE_CI_PENDING",
+      "workflow": ".github/workflows/disu-native.yml",
+      "expected_artifact": "disu-aarch64-manager-<commit>",
+      "required_outputs": [
+        "SHA256SUMS",
+        "BUILD_COMMIT",
+        "disu-broker-pty.jar",
+        "libdisu_pty.so",
+        "su",
+        "disu-ctl",
+        "disu-manager-debug.apk"
+      ],
+      "first_run_id": 50729802516,
+      "first_run_failure": "Android Lint QueryAllPackagesPermission on Manager manifest. The permission is required for arbitrary UID-to-package identity display in a superuser prompt; added a narrowly scoped tools:ignore with manifest justification.",
+      "rerun_status": "PENDING_AFTER_LINT_FIX",
+      "last_green_commit": "dfea8b5cd604f7f979bc517be4c29cd41916f197",
+      "last_green_run_id": 50730219366,
+      "followup_required": "Commit current validated worktree, run the exact-commit DISU native/Manager workflow, verify BUILD_COMMIT and SHA256SUMS, then record run/artifact identifiers."
+    },
+    "device": {
+      "status": "POST_REBOOT_INIT_AND_KALI_PROOT_VERIFIED_MANAGER_PROMPT_PENDING",
+      "VERIFIED_ON_DEVICE": {
+        "model": "SM-A146U",
+        "sdk": "35",
+        "abi": "arm64-v8a",
+        "kernel": "6.6.127-android15-8-abA146USQUKEZJ3-4k",
+        "termux_uid": "10347",
+        "termux_context": "u:r:untrusted_app_27:s0",
+        "manager_package": "com.onnxscibroccoli.disumanager",
+        "manager_uid": "10416",
+        "manager_installed_version": "0.3.0-phase3 (installed build predates foreground-monitor follow-up)",
+        "broker_policy_read_via_dirtyinit": "admin_uid=10347; manager_uid=10411; allow_all_cli=false",
+        "broker_pidfile": "8854",
+        "overlay_permission": "NOT_GRANTED (cmd appops reports SYSTEM_ALERT_WINDOW default mode)",
+        "dirtyinit_relay": "uid=0(root), context=u:r:init:s0",
+        "production_broker_pid": "24447",
+        "isolated_gate5_test_broker_pid": "30330 (listens on /data/local/tmp/disu-gate5-mod/su.sock; not the production endpoint)",
+        "production_broker_status": "admin_uid=10347; manager_uid=10416; allow_all_cli=false; grants=2; transport=app_process",
+        "manager_overlay_appop": "allow (AppOp only; rendered overlay not verified)",
+        "post_reboot_init": "~/init passed after reboot; second invocation passed idempotency",
+        "kali_proot": "guest UID 0 emulated; CapEff=0; NoNewPrivs=1; su -c id returned host UID/GID 0 and CapEff 000001ffffffffff",
+        "kali_android_path": "Android filesystem visible at /android",
+        "kali_dns": "blocked adservice.google.com A/AAAA; normal example.com A/AAAA resolved",
+        "kali_teardown": "PRoot stop passed; no managed mounts leaked"
+      },
+      "NOT_PROVEN": [
+        "DISU Manager foreground monitor startup and ongoing notification",
+        "Visible Android 15 / One UI TYPE_APPLICATION_OVERLAY prompt while another app is foreground",
+        "Live Allow Once / confirmed Allow Always / Deny through the visible overlay",
+        "Persistent grant survival after a controlled actual production broker restart"
+      ],
+      "NOT_AVAILABLE_ON_TARGET": [
+        "Direct Kali chroot child execution: Samsung DEFEX SafePlace kills child process; root preflight returns 77 before creating mounts"
+      ]
+    },
+    "evidence_labels": {
+      "SOURCE_DOCUMENTED": "Unified RC1 architecture, permission-gated Manager monitor, NetHunter modes and post-reboot acceptance runbook.",
+      "VERIFIED_BY_HOST_CI": "Prior exact-commit workflows are green; current worktree changes await new exact-commit CI.",
+      "VERIFIED_ON_DEVICE": "Post-reboot ~/init and repeat idempotency; broker PID 24447 and policy; overlay/hosts/DNS restoration; PRoot guest plus actual DISU host-root bridge; A/AAAA DNS behavior and PRoot teardown.",
+      "THEORIZED": "Visible overlay behavior after the user starts the Manager foreground monitor.",
+      "NOT_PROVEN": "Manager monitor startup, rendered overlay, live UI decisions and broker restart persistence.",
+      "UNAVAILABLE": "Direct Kali chroot on this firmware due Samsung DEFEX SafePlace; external IPv6 transparent DNS interception."
+    },
+    "execution_safety": "After reboot, the operator manually initialized DirtyInit. ~/init ran and a second run passed idempotency; broker PID 24447 remained healthy with default-deny and two grants. Approved hosts, OverlayFS and Broccoli DNS were restored. Kali PRoot was started/stopped and verified without leaked managed mounts. Direct chroot preflight returned 77 before mount creation. No production broker restart, grant mutation, global CLI enablement, DEFEX weakening, frozen artifact replacement, or live scratch-image copy/fsck was performed.",
+    "merge_commit": "e8e3636a1d836506f85c4214b8b01092d4700806",
+    "source_branch_tips_unchanged": true,
+    "target_branch": "feat/dirtyinit-sud-shim",
+    "target_base_at_integration": "ca689c36fd732af6ace6e81bee8967b617b36cce",
+    "foreground_monitor_followup": {
+      "implementation": "SuPromptMonitorService specialUse foreground service; authenticated 900ms request_list polling; TYPE_APPLICATION_OVERLAY; package identity from PackageManager; obscured-touch filtering; notification; explicit overlay permission; Start/Stop UI; SuPromptActivity non-exported; broker no longer force-starts Activity",
+      "host_test": "scripts/test-manager-prompt-monitor.sh PASS",
+      "full_host_matrix": "PASS",
+      "device_observations": {
+        "manager_uid": "10411",
+        "termux_uid": "10347",
+        "manager_overlay_appop": "default (not granted)",
+        "manager_service": "not yet installed from follow-up build",
+        "production_broker_changed": false,
+        "overlay_or_dns_or_mount_state_changed": false
+      },
+      "ci_status": "PENDING_NEW_COMMIT"
+    },
+    "latest_reboot_acceptance": {
+      "date": "2026-12-21",
+      "broker_pid": "24447",
+      "manager_uid": "10416",
+      "manager_overlay_appop": "allow",
+      "manager_monitor": "not running at inspection; operator action required",
+      "init": "post-reboot pass and second idempotency pass",
+      "kali": "PRoot guest and DISU host-root bridge verified; direct chroot blocked by DEFEX preflight",
+      "dns": "Existing DNS tests sufficient; no DNS policy changes made during broker endpoint work",
+      "broker_start_recovery": "Host regression passes 10 checks; kernel-visible/ambiguous endpoints preserved; proven stale endpoint reclaimed only with dead PID evidence"
+    }
+  }
+}

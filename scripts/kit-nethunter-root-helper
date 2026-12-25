@@ -1,0 +1,146 @@
+#!/system/bin/sh
+# Root-side helper, invoked only by DISU as UID 0.
+set -eu
+ACTION="${1:-}"
+ROOTFS="${2:-}"
+STATE_DIR="${3:-}"
+DNS_SERVER="${4:-127.0.0.1}"
+[ -n "$ACTION" ] && [ -n "$ROOTFS" ] && [ -n "$STATE_DIR" ] || exit 64
+case "$ROOTFS" in ""|/|/system|/vendor|/product|/system_ext|/data|/dev|/proc|/sys|/apex|/storage) exit 64 ;; /*) ;; *) exit 64 ;; esac
+[ -d "$ROOTFS" ] && [ ! -L "$ROOTFS" ] || exit 69
+[ -d "$ROOTFS/etc" ] || exit 69
+[ -x "$ROOTFS/bin/bash" ] || [ -x "$ROOTFS/bin/sh" ] || exit 69
+
+MOUNT_LIST="$STATE_DIR/mounts.list"
+RESOLV_BACKUP="$STATE_DIR/resolv.conf.saved"
+RESOLV_MARKER="$STATE_DIR/resolv.conf.existed"
+CHROOT_PID="$STATE_DIR/chroot.pid"
+ACTIVE="$STATE_DIR/active"
+say() { printf 'kit-nethunter-root: %s\n' "$*"; }
+mounted() { awk -v p="$1" '$2 == p { found=1 } END { exit !found }' /proc/mounts; }
+
+add_mount() {
+  target="$1"; shift
+  if mounted "$target"; then say "refusing pre-existing mountpoint: $target"; return 1; fi
+  mkdir -p "$target"
+  printf '%s\n' "$target" >> "$MOUNT_LIST"
+  "$@"
+}
+restore_resolver() {
+  if [ -f "$RESOLV_MARKER" ]; then
+    if [ "$(cat "$RESOLV_MARKER")" = yes ] && { [ -e "$RESOLV_BACKUP" ] || [ -L "$RESOLV_BACKUP" ]; }; then
+      rm -f "$ROOTFS/etc/resolv.conf"
+      cp -a "$RESOLV_BACKUP" "$ROOTFS/etc/resolv.conf"
+    else
+      rm -f "$ROOTFS/etc/resolv.conf"
+    fi
+    rm -f "$RESOLV_BACKUP" "$RESOLV_MARKER"
+  fi
+}
+cleanup_mounts() {
+  rc=0
+  for target in \
+    "$ROOTFS/android/odm" "$ROOTFS/android/mnt" "$ROOTFS/android/metadata" \
+    "$ROOTFS/android/sdcard" "$ROOTFS/android/storage" "$ROOTFS/android/apex" \
+    "$ROOTFS/android/system_ext" "$ROOTFS/android/product" "$ROOTFS/android/vendor" \
+    "$ROOTFS/android/data" "$ROOTFS/android" \
+    "$ROOTFS/dev/shm" "$ROOTFS/dev/pts" "$ROOTFS/dev" "$ROOTFS/sys" "$ROOTFS/proc"
+  do
+    if [ -f "$MOUNT_LIST" ] && grep -Fxq "$target" "$MOUNT_LIST"; then
+      if mounted "$target"; then
+        if ! umount "$target"; then say "unmount failed; preserving ownership record for $target"; rc=1; fi
+      fi
+    fi
+  done
+  if [ "$rc" -eq 0 ]; then restore_resolver; rm -f "$MOUNT_LIST" "$ACTIVE"; fi
+  return "$rc"
+}
+stop_session() {
+  if [ -f "$CHROOT_PID" ]; then
+    child="$(cat "$CHROOT_PID" 2>/dev/null || true)"
+    case "$child" in ''|*[!0-9]*) ;; *) kill -TERM "$child" 2>/dev/null || true ;; esac
+    # The foreground helper owns the EXIT trap and performs teardown after chroot exits.
+    # Give that owner a bounded window to finish before attempting recovery ourselves.
+    attempt=0
+    while [ "$attempt" -lt 30 ] && [ -f "$MOUNT_LIST" ]; do
+      remaining=0
+      while IFS= read -r target; do
+        [ -n "$target" ] || continue
+        if mounted "$target"; then remaining=1; break; fi
+      done < "$MOUNT_LIST"
+      [ "$remaining" -eq 1 ] || break
+      sleep 0.1
+      attempt=$((attempt + 1))
+    done
+    rm -f "$CHROOT_PID"
+  fi
+  if [ -f "$MOUNT_LIST" ]; then cleanup_mounts
+  else restore_resolver; rm -f "$ACTIVE"; say "no managed mount session"; fi
+}
+
+case "$ACTION" in
+  stop) mkdir -p "$STATE_DIR"; chmod 0700 "$STATE_DIR"; stop_session; exit $? ;;
+  status) if [ -f "$MOUNT_LIST" ]; then say "active session"; cat "$MOUNT_LIST"; else say "no active session"; fi; exit 0 ;;
+  start) ;;
+  *) exit 64 ;;
+esac
+
+mkdir -p "$STATE_DIR"; chmod 0700 "$STATE_DIR"
+if command -v chroot >/dev/null 2>&1; then
+  CHROOT_KIND=external
+elif command -v toybox >/dev/null 2>&1; then
+  CHROOT_KIND=toybox
+else
+  say "neither chroot nor toybox chroot is available"
+  exit 69
+fi
+if [ -s "$MOUNT_LIST" ] || [ -f "$ACTIVE" ]; then say "managed session already exists; run kit-nethunter stop first"; exit 73; fi
+: > "$MOUNT_LIST"
+printf 'active\n' > "$ACTIVE"
+if [ -e "$ROOTFS/etc/resolv.conf" ] || [ -L "$ROOTFS/etc/resolv.conf" ]; then
+  cp -a "$ROOTFS/etc/resolv.conf" "$RESOLV_BACKUP"; printf 'yes\n' > "$RESOLV_MARKER"
+else
+  printf 'no\n' > "$RESOLV_MARKER"
+fi
+cleanup_on_exit() { rc=$?; trap - EXIT HUP INT TERM; stop_session || rc=1; exit "$rc"; }
+trap cleanup_on_exit EXIT
+trap 'exit 130' HUP INT TERM
+
+mkdir -p "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev/pts" "$ROOTFS/dev/shm" "$ROOTFS/android"
+add_mount "$ROOTFS/proc" mount -t proc proc "$ROOTFS/proc"
+add_mount "$ROOTFS/sys" mount -o bind /sys "$ROOTFS/sys"
+add_mount "$ROOTFS/dev" mount -o bind /dev "$ROOTFS/dev"
+add_mount "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts"
+add_mount "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m tmpfs "$ROOTFS/dev/shm"
+add_mount "$ROOTFS/android" mount -o bind / "$ROOTFS/android"
+# Android uses system-as-root on this target: /system is the root mount alias.
+# Binding /system again creates a redundant nested mount and EBUSY teardown.
+for name in data vendor product system_ext apex storage sdcard metadata odm mnt; do
+  source="/$name"; target="$ROOTFS/android/$name"
+  if [ -d "$source" ]; then mkdir -p "$target"; add_mount "$target" mount -o bind "$source" "$target"; fi
+done
+
+rm -f "$ROOTFS/etc/resolv.conf"
+printf 'nameserver %s\n' "$DNS_SERVER" > "$ROOTFS/etc/resolv.conf"
+[ "$DNS_SERVER" != 127.0.0.1 ] || printf 'nameserver ::1\n' >> "$ROOTFS/etc/resolv.conf"
+shift 4
+if [ "$#" -eq 0 ]; then
+  if [ -x "$ROOTFS/bin/bash" ]; then set -- /bin/bash -l; else set -- /bin/sh -l; fi
+fi
+[ -x "$ROOTFS/usr/bin/env" ] || { say "Kali /usr/bin/env missing"; exit 69; }
+if [ "$CHROOT_KIND" = toybox ]; then
+  toybox chroot "$ROOTFS" /usr/bin/env -i \
+    HOME=/root USER=root LOGNAME=root TERM="${TERM:-xterm-256color}" \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@" &
+else
+  chroot "$ROOTFS" /usr/bin/env -i \
+    HOME=/root USER=root LOGNAME=root TERM="${TERM:-xterm-256color}" \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@" &
+fi
+child=$!
+printf '%s\n' "$child" > "$CHROOT_PID"
+set +e; wait "$child"; rc=$?; set -e
+rm -f "$CHROOT_PID"
+trap - EXIT HUP INT TERM
+stop_session || rc=1
+exit "$rc"

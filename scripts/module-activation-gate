@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# module-activation-gate — evaluate (never perform) DISU module activation eligibility.
+#
+# THEORIZED / NOT YET DEVICE-VERIFIED (feat/agentic-blocker-resolution).
+#
+# The DISU package store is intentionally inert: enable/disable changes metadata
+# only. Activation gates M3..M6 in docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md
+# are not passed. This gate reads a ledger-style status file and reports whether
+# activation WOULD be eligible. It never executes module scripts, mounts, or
+# provider installers, and it fails closed on missing/unknown status.
+set -euo pipefail
+
+status_file="${1:-}"
+[ -n "$status_file" ] || { echo "usage: module-activation-gate STATUS_FILE" >&2; exit 64; }
+[ -f "$status_file" ] || { echo "activation=blocked reason=status file missing"; exit 1; }
+
+blocked=0
+for gate in M3 M4 M5 M6; do
+  v="$(grep -E "^$gate=" "$status_file" | tail -n 1 | cut -d= -f2- || true)"
+  if [ "$v" = "PASS" ]; then echo "$gate=PASS"; else echo "$gate=${v:-UNKNOWN} (blocks activation)"; blocked=1; fi
+done
+if grep -Eq '^(hosts_override|dns_override)=yes' "$status_file"; then
+  echo "policy=blocked reason=module would override mandatory hosts/DNS defaults"; blocked=1
+fi
+if [ "$blocked" -eq 0 ]; then
+  echo "activation=eligible_for_review (still requires explicit operator approval; this tool activates nothing)"
+  exit 0
+fi
+echo "activation=blocked"
+exit 1

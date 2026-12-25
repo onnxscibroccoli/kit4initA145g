@@ -1,6 +1,6 @@
 # Hosts File Updater Agent — SM-A146U
 
-Status: design/specification only. Do not generate or install a blocklist until the operator reviews and approves the source set.
+Status: the 2026-12-17 generated candidate was reviewed and explicitly approved by the operator on 2026-12-18. Its exact staged file is the required default-on hosts source. Ad blocking and Broccoli DNS are mandatory steady-state services; do not disable them, unmount the active hosts bind, or fall back to stock hosts in normal startup/recovery. Do not regenerate or replace the approved file without new review/approval.
 
 ## Objective
 
@@ -81,7 +81,7 @@ This baseline already includes the AdGuard Mobile Ads component. Do not add the 
 9. Build to a staged file; validate syntax, line count, localhost entries, allowlist precedence, and diff against the current file before installation.
 10. Back up the exact current backing file. Installation must preserve the active bind mount's backing inode or explicitly remount the file-level bind after an atomic replacement.
 11. Verify `/system/etc/hosts`, `/proc/mounts`, DNS resolution for critical Android services, network connectivity, Play services, app sign-in, notifications, and browser navigation. Provide rollback immediately.
-12. No source list is activated until the operator approves the source set and the generated domain list.
+12. No new or changed source list is activated until the operator approves the source set and generated domain list. The already-approved candidate remains active by default and must not be silently uninstalled or replaced with stock hosts.
 
 ## Suggested profiles
 
@@ -96,7 +96,7 @@ A review-only candidate was generated on the device and committed under `review/
 - `review/manifest-20261217.json` — source versions, SHA-256 checksums, counts, exclusions, and final file hash.
 - `review/README.md` — inspection instructions and format limitations.
 
-Candidate statistics: 217,912 blocked domains; 217,927 lines; 6,319,196 bytes uncompressed. SHA-256: `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`. **Review only: it has not been installed.**
+Candidate statistics: 217,912 blocked domains; 217,927 lines; 6,319,196 bytes uncompressed. SHA-256: `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`. Historical generation status only; superseded by the 2026-12-18 approval and default-on deployment record below.
 
 ## Updater workflow
 
@@ -119,3 +119,19 @@ The companion Termux bootstrap must reattach the existing scratch image after re
 - file-level bind for `/system/etc/hosts`
 
 Do not assume `mount -o loop` works in DirtyInit; its option parser has historically treated `loop` as a no-op. The loop-device reattachment path must be positively tested before claiming reboot bootstrap is complete.
+
+
+## Operator approval and deployment — 2026-12-18
+
+The staged candidate at `/dev/.overlay/system_bind/etc/hosts` was approved
+for activation. Required SHA-256:
+`127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+The updated `~/init` fails closed if the file is missing or its hash differs,
+and file-level binds it to `/system/etc/hosts` by default. The only opt-out
+is `~/init --disable-hosts`. The earlier "review only/not installed" status
+above records the state before this approval and is superseded by this section.
+
+
+## Mandatory default-on operation — 2026-12-19
+
+The approved candidate is the normal active hosts file, not a review-only artifact. The normal bootstrap must verify its exact SHA-256 and ensure the file-level bind is active at `/system/etc/hosts`; it must then start and verify Broccoli DNS. A missing or invalid candidate is a hard error, not permission to restore stock hosts. A resolver failure is reported as degraded/failed while preserving the hosts block; no plaintext fallback or automatic disable is permitted. There is no normal `--disable-hosts` path. Any emergency recovery procedure must be explicit, audited, time-bounded, and restore the mandatory defaults on the next successful bootstrap. Refer to [the normative core policy](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).

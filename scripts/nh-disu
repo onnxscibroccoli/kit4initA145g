@@ -1,0 +1,12 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Supported PRoot Kali entrypoint with DISU host-root bridge.
+set -Eeuo pipefail
+KIT="$HOME/kit4initA145g/scripts/kit-nethunter"
+ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
+[ -f "$KIT" ] || { echo "nh-disu: missing $KIT" >&2; exit 69; }
+[ -x "$ROOTFS/bin/bash" ] || { echo "nh-disu: Kali rootfs shell unavailable: $ROOTFS" >&2; exit 69; }
+export KIT_NH_ROOTFS="$ROOTFS"
+if [ "$#" -eq 0 ]; then
+  set -- /bin/bash --login
+fi
+exec bash "$KIT" start --mode proot -- "$@"

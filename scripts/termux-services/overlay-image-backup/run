@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/bash
+exec 2>&1
+sleep 60
+while :; do
+  termux-wake-lock >/dev/null 2>&1 || true
+  "$HOME/bin/overlay-image-backup" || true
+  termux-wake-unlock >/dev/null 2>&1 || true
+  sleep 1800
+done

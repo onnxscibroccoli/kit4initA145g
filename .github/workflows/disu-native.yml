@@ -1,0 +1,232 @@
+name: DISU native AArch64 and Manager build
+on:
+  push:
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1]
+    paths:
+      - "disu/**"
+      - "companion/**"
+      - "init"
+      - "scripts/**"
+      - "dns/**"
+      - "docs/**"
+      - "README.md"
+      - "instructions.md"
+      - "agent.md"
+      - ".github/workflows/disu-native.yml"
+  pull_request:
+    branches: [feat/dirtyinit-sud-shim]
+    paths:
+      - "disu/**"
+      - "companion/**"
+      - "init"
+      - "scripts/**"
+      - "dns/**"
+      - "docs/**"
+      - "README.md"
+      - ".github/workflows/disu-native.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Verify mandatory hosts and Broccoli DNS defaults
+        run: |
+          chmod +x scripts/test-filtering-defaults.sh
+          ./scripts/test-filtering-defaults.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Verify protocol constants and endian helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/disu-proto-smoke.c <<'EOF'
+          #include <assert.h>
+          #include <stdint.h>
+          #include "disu/disu_proto.h"
+          _Static_assert(DISU_MAGIC == 0x44495355u, "wire magic");
+          _Static_assert(DISU_EXEC_EXT_MAGIC == 0x33455458u, "XTE3 extension magic");
+          EOF
+          # Keep the compile-time assertions explicit and independently check
+          # every assigned opcode, including control and module transport.
+          cat >> /tmp/disu-proto-smoke.c <<'EOF'
+          _Static_assert(DISU_EXEC_REQ == 0x01, "EXEC_REQ");
+          _Static_assert(DISU_EXEC_ACK == 0x02, "EXEC_ACK");
+          _Static_assert(DISU_STDIN_DATA == 0x03, "STDIN");
+          _Static_assert(DISU_STDOUT_DATA == 0x04, "STDOUT");
+          _Static_assert(DISU_STDERR_DATA == 0x05, "STDERR");
+          _Static_assert(DISU_WIN_RESIZE == 0x06, "WIN_RESIZE");
+          _Static_assert(DISU_SIGNAL_FWD == 0x07, "SIGNAL");
+          _Static_assert(DISU_EXIT_STATUS == 0x08, "EXIT_STATUS");
+          _Static_assert(DISU_CTL_REQ == 0x09, "CTL_REQ");
+          _Static_assert(DISU_CTL_RESP == 0x0a, "CTL_RESP");
+          _Static_assert(DISU_MODULE_DATA == 0x0b, "MODULE_DATA");
+          _Static_assert(DISU_MODULE_RESP == 0x0c, "MODULE_RESP");
+          int main(void) {
+            uint8_t b[4];
+            disu_put_le32(b, 0x78563412u);
+            assert(disu_get_le32(b) == 0x78563412u);
+            disu_put_le16(b, 0x3412u);
+            assert(disu_get_le16(b) == 0x3412u);
+            disu_put_le32(b, DISU_EXEC_EXT_MAGIC);
+            assert(b[0] == 'X' && b[1] == 'T' && b[2] == 'E' && b[3] == '3');
+            return 0;
+          }
+          EOF
+          cc -std=c11 -Wall -Wextra -Werror -I. /tmp/disu-proto-smoke.c -o /tmp/disu-proto-smoke
+          /tmp/disu-proto-smoke
+      - name: Build Android AArch64 native binaries with NDK API 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TOOLCHAIN/aarch64-linux-android35-clang"
+          READELF="$TOOLCHAIN/llvm-readelf"
+          test -x "$CC"
+          mkdir -p dist/bin dist/elf
+          for target in dirtyinit-sud disu_shim disu-ctl; do
+            "$CC" -O2 -Wall -Wextra -Werror -std=c11 -fPIE -pie \
+              -fstack-protector-strong -Wl,-z,relro,-z,now \
+              -o "dist/bin/$target" "disu/$target.c"
+            "$READELF" -h -l -d "dist/bin/$target" > "dist/elf/$target.readelf.txt"
+          done
+          cp dist/bin/disu_shim dist/bin/su
+          chmod 0755 dist/bin/su
+          "$READELF" --version | head -1
+      - name: Static analyze shim and JNI child paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TOOLCHAIN/aarch64-linux-android35-clang"
+          "$CC" --analyze -Wall -Wextra -I disu \
+            -o "$RUNNER_TEMP/disu_shim.plist" disu/disu_shim.c
+          "$CC" --analyze -Wall -Wextra \
+            -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            -o "$RUNNER_TEMP/disu_pty_jni.plist" disu/runtime/disu_pty_jni.c
+
+      - name: Validate su staging helper syntax
+        shell: bash
+        run: bash -n scripts/stage-disu-su.sh
+
+      - name: Run shim UID parser regression
+        shell: bash
+        run: bash disu/tests/test-shim-uid.sh
+
+      - name: Run DISU CLI and NetHunter host regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash disu/tests/test-disu-ctl-cli.sh
+          bash scripts/test-disu-broker-start.sh
+          bash scripts/test-disu-proot-mode.sh
+          bash scripts/test-kit-nethunter.sh
+          bash scripts/test-disu-register-manager-uid.sh
+          bash scripts/test-init-live-image-safety.sh
+          bash scripts/test-broccoli-dns-kali.sh
+          bash scripts/test-manager-prompt-monitor.sh
+          bash scripts/test-blocker-resolution.sh
+      - name: Run module archive safety regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/disu-module-test"
+          javac --release 8 -Xlint:all,-options -Werror \
+            -d "$RUNNER_TEMP/disu-module-test" \
+            disu/runtime/DisuBroker.java \
+            disu/runtime/DisuModuleManager.java \
+            disu/runtime/DisuModuleProvider.java \
+            disu/runtime/DisuPty.java \
+            disu/runtime/DisuPtySmoke.java \
+            disu/runtime/DisuPtyStress.java \
+            disu/tests/DisuModuleArchiveTest.java \
+            disu/tests/DisuModuleProviderTest.java \
+            disu/tests/DisuBrokerRequestQueueTest.java \
+            disu/tests/DisuBrokerRequestControlDeviceTest.java \
+            disu/tests/DisuBrokerPolicyAndPromptTest.java \
+            disu/runtime/DisuApprovalPolicy.java \
+            disu/tests/DisuApprovalPolicyTest.java
+          mkdir -p "$RUNNER_TEMP/disu-approval-base"
+          DISU_BASE="$RUNNER_TEMP/disu-approval-base" java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuApprovalPolicyTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerPolicyAndPromptTest
+          bash scripts/test-blocker-resolution.sh
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleArchiveTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuModuleProviderTest
+          java -cp "$RUNNER_TEMP/disu-module-test" org.onnxscibroccoli.disu.DisuBrokerRequestQueueTest
+      - name: Build DEX broker and JNI PTY backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/classes dist/dex dist/bin dist/elf
+          javac --release 8 -Xlint:all,-options -Werror \
+            -d dist/classes \
+            disu/runtime/DisuBroker.java \
+            disu/runtime/DisuApprovalPolicy.java \
+            disu/runtime/DisuModuleManager.java \
+            disu/runtime/DisuModuleProvider.java \
+            disu/runtime/DisuPty.java \
+            disu/runtime/DisuPtySmoke.java \
+            disu/runtime/DisuPtyStress.java
+          mapfile -t CLASSES < <(find dist/classes -type f -name '*.class' | sort)
+          if [ ${#CLASSES[@]} -eq 0 ]; then echo "no DEX classes" >&2; exit 1; fi
+          D8="$ANDROID_HOME/build-tools/35.0.0/d8"
+          test -x "$D8"
+          "$D8" --min-api 35 --output dist/dex "${CLASSES[@]}"
+          (cd dist/dex && jar cf ../disu-broker-pty.jar classes.dex)
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TOOLCHAIN/aarch64-linux-android35-clang"
+          READELF="$TOOLCHAIN/llvm-readelf"
+          "$CC" -include stddef.h -shared -fPIC -O2 -Wall -Wextra -Werror \
+            -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            -o dist/bin/libdisu_pty.so disu/runtime/disu_pty_jni.c
+          "$READELF" -h -l -d dist/bin/libdisu_pty.so > dist/elf/libdisu_pty.readelf.txt
+      - name: Build and lint Manager APK
+        working-directory: companion
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Generate commit-bound checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          APK="companion/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" dist/disu-manager-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/BUILD_COMMIT
+          (cd dist && find bin elf -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd dist && sha256sum disu-broker-pty.jar disu-manager-debug.apk BUILD_COMMIT >> SHA256SUMS)
+          echo "BUILD_COMMIT=$(cat dist/BUILD_COMMIT)"
+          cat dist/SHA256SUMS
+      - name: Upload commit-bound artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: disu-aarch64-manager-${{ github.sha }}
+          path: |
+            dist/bin/
+            dist/elf/
+            dist/disu-broker-pty.jar
+            dist/disu-manager-debug.apk
+            dist/BUILD_COMMIT
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90

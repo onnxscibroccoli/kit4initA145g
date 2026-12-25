@@ -1,0 +1,71 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+
+DIRTYINIT="$HOME/dirtyinit"
+SRC=/sdcard/overlay_scratch.img
+DEST=/storage/3639-6563/overlay-backups
+LKG="$DEST/overlay_scratch.img.LKG"
+MANIFEST="$LKG.sha256"
+LOG="$HOME/logs/overlay-image-backup.log"
+LOCK="$HOME/.cache/overlay-image-backup.lock"
+
+mkdir -p "$DEST" "$(dirname "$LOG")" "$(dirname "$LOCK")"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  printf '%s backup already running; skip\n' "$(date -Iseconds)" >> "$LOG"
+  exit 0
+fi
+FROZEN=0
+WATCHDOG=""
+TMP="$DEST/.overlay_scratch.img.LKG.tmp.$$"
+MTMP="$DEST/.overlay_scratch.img.LKG.sha256.tmp.$$"
+log() { printf '%s %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG"; }
+thaw() {
+  if [ "$FROZEN" -eq 1 ]; then
+    "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >> "$LOG" 2>&1 || true
+    FROZEN=0
+  fi
+}
+cleanup() {
+  thaw
+  [ -z "$WATCHDOG" ] || kill "$WATCHDOG" 2>/dev/null || true
+  rm -f "$TMP" "$MTMP"
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT HUP INT TERM
+
+[ -x "$DIRTYINIT" ] || { log "ERROR: DirtyInit relay CLI unavailable"; exit 1; }
+[ -f "$SRC" ] || { log "ERROR: scratch image missing: $SRC"; exit 1; }
+MOUNTS="$("$DIRTYINIT" mount 2>&1)" || { log "ERROR: cannot inspect mount table"; exit 1; }
+if printf '%s\n' "$MOUNTS" | grep -Fq '/dev/.overlay'; then
+  "$DIRTYINIT" sync >/dev/null 2>&1 || { log "ERROR: sync failed"; exit 1; }
+  ( sleep 120; "$DIRTYINIT" fsfreeze --unfreeze /dev/.overlay >> "$LOG" 2>&1 ) >/dev/null 2>&1 &
+  WATCHDOG=$!
+  "$DIRTYINIT" fsfreeze --freeze /dev/.overlay >> "$LOG" 2>&1 || { log "ERROR: freeze failed; copy not attempted"; exit 1; }
+  FROZEN=1
+  log "overlay filesystem frozen for consistent LKG snapshot"
+else
+  for bf in /sys/block/loop*/loop/backing_file; do
+    [ -r "$bf" ] || continue
+    if grep -Fq "$(basename "$SRC")" "$bf"; then
+      log "ERROR: scratch image attached but /dev/.overlay not mounted; refusing copy"
+      exit 1
+    fi
+  done
+  log "scratch filesystem offline; validating unmounted source"
+fi
+
+cp -p "$SRC" "$TMP" || { log "ERROR: snapshot copy failed"; exit 1; }
+SRC_HASH="$(sha256sum "$SRC" | awk '{print $1}')"
+TMP_HASH="$(sha256sum "$TMP" | awk '{print $1}')"
+[ "$SRC_HASH" = "$TMP_HASH" ] || { log "ERROR: snapshot hash mismatch"; exit 1; }
+e2fsck -fn "$TMP" >> "$LOG" 2>&1 || { log "ERROR: offline e2fsck failed; prior LKG preserved"; exit 1; }
+
+thaw
+[ -z "$WATCHDOG" ] || kill "$WATCHDOG" 2>/dev/null || true
+WATCHDOG=""
+printf '%s  %s\n' "$SRC_HASH" "$(basename "$LKG")" > "$MTMP"
+mv -f "$TMP" "$LKG" || { log "ERROR: atomic LKG replacement failed"; exit 1; }
+mv -f "$MTMP" "$MANIFEST" || { log "ERROR: LKG manifest replacement failed"; exit 1; }
+(cd "$DEST" && sha256sum -c "$(basename "$MANIFEST")") || { log "ERROR: installed LKG manifest failed"; exit 1; }
+e2fsck -fn "$LKG" >> "$LOG" 2>&1 || { log "ERROR: installed LKG filesystem check failed"; exit 1; }
+log "VERIFIED single-LKG snapshot=$LKG sha256=$SRC_HASH"

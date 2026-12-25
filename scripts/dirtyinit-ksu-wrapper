@@ -1,0 +1,13 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Run the DirtyInit relay client from the verified KernelSU root context.
+set -euo pipefail
+DIRTYINIT_BIN="${DIRTYINIT_BIN:-$HOME/dirtyinit}"
+SU_BIN="${KSU_SU_BIN:-$(command -v su)}"
+[ -x "$DIRTYINIT_BIN" ] || { echo "DirtyInit binary missing: $DIRTYINIT_BIN" >&2; exit 69; }
+[ -x "$SU_BIN" ] || { echo "KernelSU su binary missing" >&2; exit 69; }
+printf -v command_q '%q' "$DIRTYINIT_BIN"
+for arg in "$@"; do
+  printf -v arg_q '%q' "$arg"
+  command_q+=" $arg_q"
+done
+exec "$SU_BIN" -c "$command_q"

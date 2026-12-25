@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+NH_HOME="${KIT_NH_HOME:-$HOME}"
+ROOTFS="${KIT_NH_ROOTFS:-$NH_HOME/kali-arm64}"
+if [ -z "${KIT_NH_ROOTFS:-}" ] && [ -d /data/local/tmp/kali/rootfs ] && [ -x /data/local/tmp/kali/rootfs/bin/sh ]; then
+  ROOTFS=/data/local/tmp/kali/rootfs
+fi
+DISU_BASE="${KIT_NH_DISU_BASE:-/data/local/tmp/disu}"
+DISU_SOCKET="${DISU_SOCKET:-$DISU_BASE/su.sock}"
+DISU_SU="${KIT_NH_DISU_SU:-$DISU_BASE/bin/su}"
+DISU_CTL="${KIT_NH_DISU_CTL:-$DISU_BASE/bin/disu-ctl}"
+HEALTH_HELPER="${KIT_NH_DISU_HEALTH:-$SCRIPT_DIR/disu-broker-health}"
+ROOT_HELPER="${KIT_NH_ROOT_HELPER:-$SCRIPT_DIR/kit-nethunter-root-helper}"
+STATE_DIR="${KIT_NH_STATE_DIR:-/data/local/tmp/kit-nethunter}"
+DNS_SERVER="${KIT_NH_DNS_SERVER:-127.0.0.1}"
+PROOT_BIN="${KIT_NH_PROOT:-/data/local/tmp/kali/bin/proot}"
+PROOT_LIB_DIR="${KIT_NH_PROOT_LIB_DIR:-$HOME/.local/lib/kali-proot}"
+PROOT_LIB="${KIT_NH_PROOT_LIB:-$PROOT_LIB_DIR/libtalloc.so.2}"
+PROOT_TMP_DIR="${KIT_NH_PROOT_TMP:-$HOME/.cache/kali-proot}"
+PROOT_RESOLV_CONF="$PROOT_TMP_DIR/resolv.conf"
+PROOT_BIN_SHA="${KIT_NH_PROOT_SHA256:-f25ac0a0258e18671c699154cdc88001fbd1cbe09df75c960a1ee8dad29d88ae}"
+PROOT_LIB_SHA="${KIT_NH_PROOT_LIB_SHA256:-368262b345120a4e09ae961f4bda92e0cdfc18004145317f923abe403df6facf}"
+DISU_SOCKET_GUEST="/android$DISU_SOCKET"
+DISU_BIN_GUEST="/android$DISU_BASE/bin"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  kit-nethunter status [--rootfs PATH]
+  kit-nethunter check  [--mode root|proot] [--rootfs PATH]
+  kit-nethunter mounts [--rootfs PATH]
+  kit-nethunter start  --mode root|proot [--rootfs PATH] [--dry-run] [-- COMMAND...]
+  kit-nethunter stop   [--rootfs PATH] [--dry-run]
+
+root:  DISU-authorized real UID 0/GID 0 chroot, Android root at /android,
+       proc/sys/dev/devpts mounts, Broccoli DNS resolver at 127.0.0.1.
+proot: PRoot guest UID 0 emulation; host-root commands go through DISU su.
+EOF
+}
+die() { printf 'kit-nethunter: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
+log() { printf 'kit-nethunter: %s\n' "$*"; }
+
+validate_rootfs() {
+  local p="$1"
+  case "$p" in
+    ""|/|/system|/vendor|/product|/system_ext|/data|/dev|/proc|/sys|/apex|/storage)
+      die "refusing unsafe rootfs path: $p" 64 ;;
+    /*) ;;
+    *) die "rootfs path must be absolute: $p" 64 ;;
+  esac
+  [ ! -L "$p" ] || die "refusing symlink rootfs path: $p" 77
+  [ -d "$p" ] || die "Kali rootfs not found: $p" 69
+  [ -d "$p/etc" ] || die "Kali rootfs missing /etc: $p/etc" 69
+  [ -x "$p/bin/bash" ] || [ -x "$p/bin/sh" ] || die "Kali rootfs has no executable shell" 69
+}
+
+resolve_ctl() {
+  if [ -x "$DISU_CTL" ]; then printf '%s' "$DISU_CTL"; return 0; fi
+  command -v "$DISU_CTL" 2>/dev/null || return 1
+}
+
+check_broker() {
+  local ctl
+  [ -x "$DISU_SU" ] || die "DISU su shim missing/not executable: $DISU_SU" 69
+  [ -S "$DISU_SOCKET" ] || die "DISU broker socket missing: $DISU_SOCKET (run ~/init after manual DirtyInit relay activation)" 69
+  ctl="$(resolve_ctl)" || die "disu-ctl unavailable: $DISU_CTL" 69
+  [ -f "$HEALTH_HELPER" ] || die "DISU health helper missing: $HEALTH_HELPER" 69
+  DISU_EXPECTED_ADMIN_UID="$(id -u)" DISU_CTL="$ctl" DISU_BASE="$DISU_BASE" \
+    bash "$HEALTH_HELPER" >/dev/null 2>&1 || die "DISU broker health/default-deny check failed" 69
+}
+
+check_proot() {
+  local actual
+  [ -x "$PROOT_BIN" ] || die "PRoot binary missing/not executable: $PROOT_BIN" 69
+  [ -r "$PROOT_LIB" ] || die "pinned libtalloc missing: $PROOT_LIB" 69
+  actual="$(sha256sum "$PROOT_BIN" | awk '{print $1}')"
+  [ "$actual" = "$PROOT_BIN_SHA" ] || die "PRoot binary SHA-256 mismatch" 77
+  actual="$(sha256sum "$PROOT_LIB" | awk '{print $1}')"
+  [ "$actual" = "$PROOT_LIB_SHA" ] || die "PRoot libtalloc SHA-256 mismatch" 77
+  check_broker
+}
+
+
+check_root_chroot() {
+  local rootfs="$1" command output caphex capvalue probe_rc
+  command="id; grep '^CapEff:' /proc/self/status; chroot '$rootfs' /bin/sh -c 'exit 0'; rc=\$?; echo DISU_CHROOT_PROBE_RC=\$rc"
+  output="$("$DISU_SU" -u 0 -g 0 -c "$command" 2>&1 || true)"
+  printf '%s\n' "$output" | grep -Fq 'uid=0(root) gid=0(root)' || die "DISU did not deliver real UID 0/GID 0 during root-mode preflight" 77
+  caphex="$(printf '%s\n' "$output" | awk '/^CapEff:/ {print $2; exit}')"
+  [ -n "$caphex" ] || die "cannot read effective capability mask from DISU root process" 77
+  capvalue=$((16#$caphex))
+  [ $((capvalue & (1 << 18))) -ne 0 ] || die "DISU root process lacks CAP_SYS_CHROOT" 77
+  if printf '%s\n' "$output" | grep -Eq 'DISU_CHROOT_PROBE_RC=137|Safeplace violation|Killed'; then
+    die "Samsung DEFEX SafePlace SIGKILLs the Kali chroot child from toolbox context. Real DISU UID/GID 0 and capabilities are present; use --mode proot for the supported Kali guest with actual DISU host-root bridge. No mounts were created." 77
+  fi
+  probe_rc="$(printf '%s\n' "$output" | sed -n 's/.*DISU_CHROOT_PROBE_RC=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+  [ "$probe_rc" = 0 ] || die "Kali chroot probe failed or returned no status (rc=${probe_rc:-missing}); no mounts were created" 77
+  printf 'KIT_NETHUNTER_ROOT_CHROOT_PREFLIGHT_PASS CapEff=%s\n' "$caphex"
+}
+
+cmd_status() {
+  validate_rootfs "$ROOTFS"
+  printf 'status=READY_FOR_PREFLIGHT\nrootfs=%s\n' "$ROOTFS"
+  printf 'rootfs_shell=%s\n' "$([ -x "$ROOTFS/bin/bash" ] && echo /bin/bash || echo /bin/sh)"
+  printf 'disu_su=%s executable=%s\n' "$DISU_SU" "$([ -x "$DISU_SU" ] && echo yes || echo no)"
+  printf 'disu_socket=%s present=%s\n' "$DISU_SOCKET" "$([ -S "$DISU_SOCKET" ] && echo yes || echo no)"
+  printf 'root_helper=%s present=%s\n' "$ROOT_HELPER" "$([ -r "$ROOT_HELPER" ] && echo yes || echo no)"
+  printf 'proot=%s executable=%s\n' "$PROOT_BIN" "$([ -x "$PROOT_BIN" ] && echo yes || echo no)"
+  printf 'proot_libtalloc=%s present=%s\n' "$PROOT_LIB" "$([ -r "$PROOT_LIB" ] && echo yes || echo no)"
+  awk -v prefix="$ROOTFS/" '$2 == prefix || index($2,prefix)==1 {print "tree_mount=" $2}' /proc/mounts 2>/dev/null || true
+}
+
+cmd_check() {
+  local mode="${1:-root}"
+  validate_rootfs "$ROOTFS"
+  [ -r "$ROOT_HELPER" ] || die "root helper unavailable: $ROOT_HELPER" 69
+  case "$mode" in root) check_broker; check_root_chroot "$ROOTFS" ;; proot) check_proot ;; *) die "mode must be root or proot" 64 ;; esac
+  printf 'KIT_NETHUNTER_PREFLIGHT_PASS mode=%s rootfs=%s\n' "$mode" "$ROOTFS"
+}
+
+cmd_mounts() {
+  validate_rootfs "$ROOTFS"
+  local found=0
+  while read -r dev mnt rest; do
+    case "$mnt" in "$ROOTFS"/*) printf '%s\n' "$mnt"; found=1 ;; esac
+  done < /proc/mounts
+  [ "$found" -eq 1 ] || printf 'no active mounts under %s\n' "$ROOTFS"
+}
+
+quote_command() {
+  local out="" arg q
+  for arg in "$@"; do
+    printf -v q '%q' "$arg"
+    if [ -n "$out" ]; then out+=" "; fi
+    out+="$q"
+  done
+  printf '%s' "$out"
+}
+
+cmd_start() {
+  local mode="" dry_run=0 rootfs="$ROOTFS"
+  local -a run_cmd=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --mode) [ "$#" -ge 2 ] || die "--mode requires root or proot" 64; mode="$2"; shift 2 ;;
+      --rootfs) [ "$#" -ge 2 ] || die "--rootfs requires a path" 64; rootfs="$2"; shift 2 ;;
+      --dry-run) dry_run=1; shift ;;
+      --) shift; run_cmd=("$@"); break ;;
+      -h|--help) usage; return 0 ;;
+      *) die "unknown start option: $1" 64 ;;
+    esac
+  done
+  case "$mode" in root|disu-root) mode=root ;; proot|disu-proot) mode=proot ;;
+    *) die "start requires --mode root or --mode proot" 64 ;;
+  esac
+  validate_rootfs "$rootfs"
+  [ -r "$ROOT_HELPER" ] || die "root helper unavailable: $ROOT_HELPER" 69
+
+  if [ "$mode" = proot ]; then
+    check_proot
+    [ "${#run_cmd[@]}" -gt 0 ] || run_cmd=(/bin/bash -l)
+    local -a args=("$PROOT_BIN" -0 -r "$rootfs"
+      -b /:/android -b /proc -b /dev -b /sys -b /system -b /apex
+      -b /vendor -b /product -b /system_ext -b /odm
+      -b "$PROOT_RESOLV_CONF:/etc/resolv.conf"
+      -w /root /usr/bin/env -i HOME=/root USER=root LOGNAME=root
+      TERM="${TERM:-xterm-256color}"
+      DISU_SOCKET="$DISU_SOCKET_GUEST"
+      PATH="$DISU_BIN_GUEST:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      "${run_cmd[@]}")
+    if [ "$dry_run" -eq 1 ]; then
+      printf 'DRY_RUN mode=proot guest_uid=0_emulated rootfs=%s\n' "$rootfs"
+      printf 'LD_PRELOAD=<unset>\nLD_LIBRARY_PATH=%s\nPROOT_TMP_DIR=%s\n' "$PROOT_LIB_DIR" "$PROOT_TMP_DIR"
+      printf 'CMD: %s\n' "$(quote_command "${args[@]}")"
+      return 0
+    fi
+    mkdir -p "$PROOT_TMP_DIR"
+    printf 'nameserver %s\n' "$DNS_SERVER" > "$PROOT_RESOLV_CONF"
+    if [ "$DNS_SERVER" = 127.0.0.1 ]; then printf 'nameserver ::1\n' >> "$PROOT_RESOLV_CONF"; fi
+    unset LD_PRELOAD
+    export LD_LIBRARY_PATH="$PROOT_LIB_DIR"
+    export PROOT_TMP_DIR TMPDIR="$PROOT_TMP_DIR"
+    log "PRoot guest UID 0 is emulated; host-root commands use DISU su."
+    exec "${args[@]}"
+  fi
+
+  check_broker
+  [ "${#run_cmd[@]}" -gt 0 ] || {
+    if [ -x "$rootfs/bin/bash" ]; then run_cmd=(/bin/bash -l); else run_cmd=(/bin/sh -l); fi
+  }
+  local -a root_args=(sh "$ROOT_HELPER" start "$rootfs" "$STATE_DIR" "$DNS_SERVER" "${run_cmd[@]}")
+  local command
+  command="$(quote_command "${root_args[@]}")"
+  if [ "$dry_run" -eq 1 ]; then
+    printf 'DRY_RUN mode=root uid=0 gid=0 android_root_bind=yes rootfs=%s\n' "$rootfs"
+    printf 'DISU_EXEC: %s -u 0 -g 0 -c %q\n' "$DISU_SU" "$command"
+    printf 'ROOT_HELPER=%s\n' "$ROOT_HELPER"
+    return 0
+  fi
+  check_root_chroot "$rootfs"
+  exec "$DISU_SU" -u 0 -g 0 -c "$command"
+}
+
+cmd_stop() {
+  local dry_run=0 rootfs="$ROOTFS"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --rootfs) [ "$#" -ge 2 ] || die "--rootfs requires a path" 64; rootfs="$2"; shift 2 ;;
+      --dry-run) dry_run=1; shift ;;
+      -h|--help) usage; return 0 ;;
+      *) die "unknown stop option: $1" 64 ;;
+    esac
+  done
+  validate_rootfs "$rootfs"
+  [ -r "$ROOT_HELPER" ] || die "root helper unavailable: $ROOT_HELPER" 69
+  if [ "$dry_run" -eq 1 ]; then
+    printf 'DRY_RUN action=stop rootfs=%s state=%s\n' "$rootfs" "$STATE_DIR"
+    printf 'reverse_unmount_order=android/{odm,mnt,metadata,sdcard,storage,apex,system_ext,product,vendor,data},android,dev/{shm,pts},dev,sys,proc\n'
+    return 0
+  fi
+  check_broker
+  local command
+  command="$(quote_command sh "$ROOT_HELPER" stop "$rootfs" "$STATE_DIR" "$DNS_SERVER")"
+  exec "$DISU_SU" -u 0 -g 0 -c "$command"
+}
+
+main() {
+  local sub="${1:-}"
+  [ "$#" -gt 0 ] && shift
+  case "$sub" in
+    status)
+      while [ "$#" -gt 0 ]; do
+        case "$1" in --rootfs) [ "$#" -ge 2 ] || die "--rootfs needs a path" 64; ROOTFS="$2"; shift 2 ;;
+          *) die "unknown status option: $1" 64 ;; esac
+      done
+      cmd_status ;;
+    check)
+      local mode=root
+      while [ "$#" -gt 0 ]; do
+        case "$1" in --mode) [ "$#" -ge 2 ] || die "--mode needs a value" 64; mode="$2"; shift 2 ;;
+          --rootfs) [ "$#" -ge 2 ] || die "--rootfs needs a path" 64; ROOTFS="$2"; shift 2 ;;
+          *) die "unknown check option: $1" 64 ;; esac
+      done
+      cmd_check "$mode" ;;
+    mounts)
+      while [ "$#" -gt 0 ]; do
+        case "$1" in --rootfs) [ "$#" -ge 2 ] || die "--rootfs needs a path" 64; ROOTFS="$2"; shift 2 ;;
+          *) die "unknown mounts option: $1" 64 ;; esac
+      done
+      cmd_mounts ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop "$@" ;;
+    -h|--help|"") usage ;;
+    *) usage >&2; exit 64 ;;
+  esac
+}
+main "$@"

@@ -46,8 +46,8 @@ VERIFIED_BY_EXECUTION:
 - Full module payloads have been promoted to `/data/adb/modules`; `/data/adb/modules_update` is empty.
 
 NOT_PROVEN / BLOCKED:
-- 2026-12-24: the tracked DirtyInit DEXEC loader completed on-device (`LOAD_RC=0`, `HAS_KSU_AFTER=1`); KSU `su -M` root, SELinux context, KMI, and PID 1 mount namespace passed.
-- `ksud late-load --allow-shell --kmi android15-6.6` returned 0 and started the Sui supervisor. The supervisor still waits for current-SystemServer injection; its handoff marker is from a prior boot. SystemServer/SystemUI injection remains `NOT_PROVEN`.
+- The tracked DirtyInit DEXEC `ksuinit` recovery path has been implemented but not re-executed on-device after the soft reboot. NeoZygisk's root-provider label is not a substitute for the KSU JNI post-load audit.
+- Sui supervisor logged a SystemServer handoff change from the previous SystemServer to no current injected SystemServer, stopped its previous servers, and is waiting for Zygisk injection into the current SystemServer.
 - Sui SystemServer/SystemUI injection, permission prompt, Binder ping, permission callback, and shell operation remain unaccepted.
 - User reports the lockscreen PIN keypad is missing. Do not reboot, clear credentials, or bypass Keyguard while this regression is unresolved.
 - RDC's device heartbeat is online, but its latest command RPC timed out; no on-device changes after the last successful diagnostic are claimed.
@@ -60,12 +60,28 @@ After SamsungRootKit and DirtyInit are initialized for the current boot:
 bash "$HOME/kit4initA145g/scripts/ksuinit"
 ```
 
-The wrapper checks KSU root with `su -M` first and runs the tracked preflight if the current-boot late-load marker is absent. If KSU root is not active, it verifies UID 0 / `u:r:init:s0` from DirtyInit and runs the deployed `~/init`. The tracked `init` reconciles OverlayFS and approved hosts, then DISU broker/Manager UID (required by the Kali DNS listener), then Broccoli DNS, and runs the KernelSU preflight last.
+The wrapper resolves a real KSU `su -M` binary by execution test rather than trusting `command -v su` (which may be Termux's placeholder). If KSU shell is unavailable, it probes `~/dirtyinit` and `~/dirtyinit-stable-v2` for UID 0 / `u:r:init:s0`, selects the live relay, and runs the deployed `~/init`. The tracked init invokes the preflight after OverlayFS/hosts, DISU Manager UID, and Broccoli DNS.
 
-When the LKM is absent, the preflight uses the firmware-matched JNI loader through `dirtyinit-stable-v2 dexec -d toolbox`, not raw `insmod` or direct `ksud` execution from the init domain. After KSU root is established, it runs the documented `ksud late-load --allow-shell --kmi android15-6.6` stage through `su -M`. Default module parameters include `allow_shell=1 preserve_permissive=1`.
+The preflight first uses a non-mutating JNI probe and only invokes the firmware-matched loader through `dirtyinit-stable-v2 dexec -d toolbox` when the LKM is absent. It never uses Termux `su`, raw `insmod`, or direct `ksud` execution from the init domain. If the LKM is active but no KSU `su -M` entrypoint exists, it records `ROOT_SHELL_PENDING` and completes safe initialization without claiming `ksud late-load` or a KSU root shell. Default module parameters include `allow_shell=1 preserve_permissive=1`.
 
-The LKM, KSU root, Sui rish, and Sui SystemServer/SystemUI gates are separate. `KSU:ROOT_VERIFIED` proves the KernelSU shell; `KSU:SUI_RISH_RESPONDING` proves a rish command returns; neither alone proves the current SystemServer/SystemUI injection or a fresh app permission prompt.
+The LKM gate and KSU root handoff gate are separate. If Sui/rish is unavailable, the preflight reports `KSU:LKM_VERIFIED` plus `KSU:ROOT_HANDOFF_NOT_PROVEN`; it does not claim `KSU:VERIFIED`.
 
 Full procedures and evidence boundaries:
 - `docs/KERNELSU-POST-DIRTYINIT.md`
 - `docs/ZYGISK-RUNTIME-ACCEPTANCE.md`
+
+## Baseline alpha — manual integrated init (2026-12-25)
+
+After SamsungRootKit and DirtyInit are manually prepared, the supported
+operator entrypoint is `~/init`. Its default `integrated` profile verifies an
+existing KSU `su -M` root shell in check-only mode, or uses the verified
+DirtyInit relay and firmware-matched ensure path if KSU `su` is not available.
+It then invokes `scripts/ksu-services-init.sh` to reconcile OverlayFS, the
+approved SHA-pinned hosts bind, Broccoli ad-block DNS, DISU, and the Kali PRoot
+launcher. No KSU/DirtyInit auto-reattach hook is installed or required; the
+previous `20-dirtyinit-watchdog` launcher was uninstalled, and its `--install`
+mode is disabled. The remaining overlay-backup and Core Automation boot entries
+are separate and do not initialize KSU or this services stack.
+Sui and NeoZygisk remain disabled in the rollback baseline; Shizuku is an
+independent service. See `docs/BASELINE-ALPHA-MANUAL-INIT.md` for the device
+profile, safety gates, and validation evidence.
