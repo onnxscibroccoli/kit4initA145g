@@ -3,6 +3,7 @@ name: Build and Verify SM-A146U KernelSU LKM & libksud.so
 on:
   push:
     branches:
+      - main
       - feat/kernelsu-lkm-a146u
     paths:
       - ".github/workflows/build-kernelsu-a146u.yml"
@@ -54,6 +55,7 @@ on:
       - "tests/kernelsu-preflight.test.sh"
   pull_request:
     branches:
+      - main
       - feat/kernelsu-lkm-a146u
     paths:
       - ".github/workflows/build-kernelsu-a146u.yml"
