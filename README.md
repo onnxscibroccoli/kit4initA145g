@@ -563,3 +563,10 @@ Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemS
 - Existing v2.4-289 active module backup SHA-256: `9ea73fd2fb9f3b4352b93658f062b4fda9932fc0c847dff2b6c91bedc2c1c3c3`.
 - Candidate, Actions artifact, backup, checksum manifest, provenance and device-state record are preserved on external SD at `/storage/3639-6563/Broccoli/Kit4initA145g/NeoZygisk-candidates/2026-12-24`.
 - Current boot ID remains `c88374ad-3507-441b-a3d2-6781bd37913c`; SystemServer PID remains `1532`; SELinux remains Enforcing. No reboot or framework restart was performed. Sui Binder/rish remains NOT_PROVEN; the supervisor still waits for current-SystemServer injection.
+
+
+### Post-staging verification — 2026-12-24
+
+- Device read-only verifier: `pass=14 not_proven=7 fail=0`. It correctly distinguishes the staged v2.4-301 candidate from the still-running v2.4-289 tracer and reports current SystemServer/Sui Binder acceptance as NOT_PROVEN.
+- KernelSU LKM/DEX/libksud/script CI run [#51690252206](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51690252206): **4/4 jobs successful**.
+- No framework restart or reboot. The candidate remains staged for KernelSU-supported activation; external-SD rollback archive is verified.
