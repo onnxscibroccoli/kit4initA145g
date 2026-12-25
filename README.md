@@ -41,7 +41,7 @@ See **[agent.md](agent.md)** for the approved hosts-file source set and updater 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`
 - Historical DISU runtime milestone (2026-12-18): verified Java/Dalvik app_process + JNI transport, Manager UID registration, and host-root bridge. Current-boot broker health must be rechecked after initialization. See [DISU engineering status](disu/README.md).
-- Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on; no normal disable/stock fallback)
+- Approved file-level bind-mount for `/system/etc/hosts` (mandatory default-on in the full integration profile; no stock fallback when selected)
 - Hosts updater source review and safe installation requirements
 - Experimental notes for placing a ksu/ksud binary via the same bind method
 - 2026-12-18 scratch-image recovery, loop-device fix, and verified periodic external-SD backups
@@ -108,7 +108,7 @@ The supported operator workflow is Termux CLI first. DISU is not limited to the 
 
 After reboot, Android does not preserve the DirtyInit relay, mount namespace, bind mounts, OverlayFS mounts, DNS processes/firewall rules, or detached DISU broker. Persistent files and verified artifacts remain on storage, but privileged runtime state must be re-established.
 
-**Default recovery is KSU-only.** After SamsungRootKit / DirtyInit initialization, run:
+**Default recovery is KSU-only.** After reboot (DirtyInit is needed only if KSU su is not yet available), run:
 
     bash "$HOME/init"
 
