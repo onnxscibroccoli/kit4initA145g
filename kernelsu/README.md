@@ -78,7 +78,10 @@ existing KSU `su -M` root shell in check-only mode, or uses the verified
 DirtyInit relay and firmware-matched ensure path if KSU `su` is not available.
 It then invokes `scripts/ksu-services-init.sh` to reconcile OverlayFS, the
 approved SHA-pinned hosts bind, Broccoli ad-block DNS, DISU, and the Kali PRoot
-launcher. No Termux:Boot hook or automatic reattachment is part of this design.
+launcher. No KSU/DirtyInit auto-reattach hook is installed or required; the
+previous `20-dirtyinit-watchdog` launcher was uninstalled. The remaining
+overlay-backup and Core Automation boot entries are separate and do not
+initialize KSU or this services stack.
 Sui and NeoZygisk remain disabled in the rollback baseline; Shizuku is an
 independent service. See `docs/BASELINE-ALPHA-MANUAL-INIT.md` for the device
 profile, safety gates, and validation evidence.

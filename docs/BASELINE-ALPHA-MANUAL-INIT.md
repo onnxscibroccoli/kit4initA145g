@@ -14,8 +14,12 @@ The operator performs the prerequisites manually:
 3. Launch DirtyInit from Termux and verify its relay is live.
 4. In Termux, run `~/init`.
 
-There is **no Termux:Boot hook**, boot receiver, scheduled task, or automatic
-reboot reattachment. `~/init` is the one manual post-prerequisite entrypoint.
+There is **no KSU/DirtyInit auto-reattach hook**, boot receiver, or scheduled
+KSU initialization task. The previously installed `~/.termux/boot/20-dirtyinit-watchdog`
+launcher was uninstalled; no watcher process remains. The separate
+`20-overlay-image-backup` and `core-automation` launchers remain installed, but
+they do not initialize KernelSU, hosts/DNS, DISU, or Kali. `~/init` is the one
+manual post-prerequisite entrypoint.
 
 ## Default profile: `integrated`
 
