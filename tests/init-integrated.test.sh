@@ -6,20 +6,20 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/home" "$TMP/bin"
 cat > "$TMP/ksu-su" <<'SU'
 #!/usr/bin/env bash
-if [ "${1:-}" = "-M" ]; then printf '0\\nu:r:ksu:s0\\n'; exit 0; fi
-if [ "${1:-}" = "-c" ]; then printf '0\\nu:r:ksu:s0\\n'; exit 0; fi
+if [ "${1:-}" = "-M" ]; then printf '0\nu:r:ksu:s0\n'; exit 0; fi
+if [ "${1:-}" = "-c" ]; then printf '0\nu:r:ksu:s0\n'; exit 0; fi
 exit 2
 SU
 cat > "$TMP/check" <<'CHECK'
 #!/usr/bin/env bash
-printf '%s\\n' "$@" > "$TEST_CHECK_ARGS"
-printf '%s\\n' "${KSU_SKIP_SUI_CHECK:-0}" > "$TEST_SKIP_SUI"
+printf '%s\n' "$@" > "$TEST_CHECK_ARGS"
+printf '%s\n' "${KSU_SKIP_SUI_CHECK:-0}" > "$TEST_SKIP_SUI"
 CHECK
 cat > "$TMP/services" <<'SERVICES'
 #!/usr/bin/env bash
-printf '%s\\n' "${KSU_SU_BIN:-}" > "$TEST_SERVICES_SU"
-printf '%s\\n' "${KSU_SKIP_SUI_CHECK:-0}" > "$TEST_SERVICES_SUI"
-printf '%s\\n' "${BROCCOLI_INIT_PROFILE:-}" > "$TEST_SERVICES_PROFILE"
+printf '%s\n' "${KSU_SU_BIN:-}" > "$TEST_SERVICES_SU"
+printf '%s\n' "${KSU_SKIP_SUI_CHECK:-0}" > "$TEST_SERVICES_SUI"
+printf '%s\n' "${BROCCOLI_INIT_PROFILE:-}" > "$TEST_SERVICES_PROFILE"
 touch "$TEST_SERVICES_CALLED"
 SERVICES
 chmod 755 "$TMP/ksu-su" "$TMP/check" "$TMP/services"
