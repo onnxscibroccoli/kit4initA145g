@@ -50,6 +50,17 @@ on:
       - "scripts/kernelsu-a146u-capture.sh"
       - "scripts/verify-kernelsu-kallsyms.py"
       - "tests/kernelsu-preflight.test.sh"
+  pull_request:
+    branches:
+      - feat/kernelsu-lkm-a146u
+    paths:
+      - ".github/workflows/build-kernelsu-a146u.yml"
+      - "init"
+      - "scripts/**"
+      - "tests/**"
+      - "docs/**"
+      - "README.md"
+      - "instructions.md"
   workflow_dispatch:
     inputs:
       ksu_ref:
