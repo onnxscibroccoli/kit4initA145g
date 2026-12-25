@@ -585,3 +585,8 @@ Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemS
 ### Latest NeoZygisk activation record (2026-12-24)
 
 See [late-load activation and persistence record](notes/neozygisk-activation-20261224.md). KernelSU promoted NeoZygisk v2.4-301, the replacement monitor was armed, and the service stage requested an Android userspace Zygote restart. RDC is now offline, so post-restart injection, Sui Binder/rish, and final feature-state readback remain `NOT_PROVEN`. The `kernel_umount=0` value was explicitly saved and reloaded before the restart request; recheck it on reconnect.
+
+
+### Post-boot root bridge status (2026-12-24)
+
+The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
