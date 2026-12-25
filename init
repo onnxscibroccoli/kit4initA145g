@@ -7,7 +7,8 @@ if [ ! -d "$SCRIPT_DIR/scripts" ] && [ -d "$HOME/kit4initA145g/scripts" ]; then
 fi
 
 # Baseline alpha: manually run ~/init only after SamsungRootKit and DirtyInit
-# prerequisites have been completed. No Termux:Boot hook is installed or used.
+# prerequisites have been completed. This entrypoint never installs or uses a
+# KSU/DirtyInit Termux:Boot auto-reattach hook.
 # The integrated profile verifies/loads KernelSU, then delegates the approved
 # hosts + OverlayFS + DISU + DNS attach to the guarded KSU services wrapper.
 # Explicit ksu-only remains available for diagnostics; full is wrapper-internal.
