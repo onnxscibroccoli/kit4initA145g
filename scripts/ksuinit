@@ -68,7 +68,14 @@ resolve_ksu_su() {
   fi
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
-    probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
+    probe_file="$(mktemp "${TMPDIR:-$HOME}/.ksuinit-su-probe.XXXXXX")" || return 1
+    if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+      probe="$(cat "$probe_file" 2>/dev/null || true)"
+    else
+      rm -f "$probe_file"
+      continue
+    fi
+    rm -f "$probe_file"
     if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
        printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
       printf '%s\n' "$candidate"
@@ -81,8 +88,14 @@ resolve_ksu_su() {
 verify_ksu_root() {
   KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
   [ -n "$KSU_SU_BIN" ] || return 1
-  local state uid context self_ns pid1_ns
-  state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  local state state_file uid context self_ns pid1_ns
+  state_file="$(mktemp "${TMPDIR:-$HOME}/.ksuinit-root-state.XXXXXX")" || return 1
+  if ! timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' >"$state_file" 2>&1; then
+    rm -f "$state_file"
+    return 1
+  fi
+  state="$(cat "$state_file" 2>/dev/null || true)"
+  rm -f "$state_file"
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
   context="$(printf '%s\n' "$state" | sed -n '2p')"
   self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
@@ -96,6 +109,10 @@ verify_ksu_root() {
 }
 
 verify_sui_rish() {
+  if [ "${KSU_SKIP_SUI_CHECK:-0}" = "1" ] || [ "${BROCCOLI_INIT_PROFILE:-ksu-only}" = "ksu-only" ]; then
+    log SUI_CHECK_SKIPPED "KSU-only profile; Sui bridge is intentionally not probed"
+    return 1
+  fi
   [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] || return 1
   timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1
 }
@@ -130,10 +147,45 @@ write_ksu_env() {
 }
 
 mkdir -p "$CACHE_DIR"
+lock_process_active() {
+  local proc pid cmd
+  for proc in /proc/[0-9]*; do
+    pid="${proc##*/}"
+    [ "$pid" = "$$" ] && continue
+    [ "$pid" = "$PPID" ] && continue
+    [ -r "$proc/cmdline" ] || continue
+    cmd="$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+    case "$cmd" in
+      *"/scripts/ksuinit"*|*"/home/ksuinit"*) return 0 ;;
+    esac
+  done
+  return 1
+}
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  die "another ksuinit run may be active (lock: $LOCK_DIR); inspect before removing it"
+  LOCK_PID="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  LOCK_BOOT="$(cat "$LOCK_DIR/boot_id" 2>/dev/null || true)"
+  if [ -n "$LOCK_PID" ] && [ "$LOCK_PID" != "$$" ] && [ "$LOCK_PID" != "$PPID" ] &&
+     [ "$LOCK_BOOT" = "$BOOT_ID" ] && kill -0 "$LOCK_PID" 2>/dev/null; then
+    LOCK_CMD="$(tr '\0' ' ' < "/proc/$LOCK_PID/cmdline" 2>/dev/null || true)"
+    case "$LOCK_CMD" in
+      *"/scripts/ksuinit"*|*"/home/ksuinit"*) die "another ksuinit run is active (pid=$LOCK_PID; lock: $LOCK_DIR)" ;;
+    esac
+  fi
+  lock_process_active && die "another ksuinit process is active; refusing stale-lock reclamation"
+  for entry in "$LOCK_DIR"/*; do
+    [ -e "$entry" ] || continue
+    case "${entry##*/}" in
+      pid|boot_id) ;;
+      *) die "unknown content in ksuinit lock; refusing reclamation: $entry" ;;
+    esac
+  done
+  rm -f "$LOCK_DIR/pid" "$LOCK_DIR/boot_id"
+  rmdir "$LOCK_DIR" 2>/dev/null || die "stale ksuinit lock could not be reclaimed"
+  mkdir "$LOCK_DIR" 2>/dev/null || die "ksuinit lock raced with another process"
 fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
+printf '%s\n' "$$" > "$LOCK_DIR/pid"
+printf '%s\n' "$BOOT_ID" > "$LOCK_DIR/boot_id"
+trap 'if [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" = "$$" ] && [ "$(cat "$LOCK_DIR/boot_id" 2>/dev/null || true)" = "$BOOT_ID" ]; then rm -f "$LOCK_DIR/pid" "$LOCK_DIR/boot_id"; rmdir "$LOCK_DIR" 2>/dev/null || true; fi' EXIT HUP INT TERM
 log START "boot_id=$BOOT_ID"
 
 # Fast path: use the actual KSU su implementation only if it proves the

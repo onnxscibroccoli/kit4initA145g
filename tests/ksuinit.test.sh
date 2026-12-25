@@ -13,6 +13,10 @@ echo 'uid=0(root) gid=0(root) context=u:r:init:s0'
 SH
 cat > "$TMP/su" <<'SH'
 #!/bin/sh
+if [ "${KSU_TEST_SU_DAEMON:-0}" = 1 ]; then
+  (sleep 5) &
+  echo "$!" >> "$KSU_TEST_DAEMON_PID_FILE"
+fi
 if [ "${KSU_TEST_SU_FAIL:-0}" = 1 ] && [ ! -f "${KSU_TEST_LKM_LOADED:-/nonexistent}" ]; then exit 1; fi
 cat "$KSU_TEST_SU_OUTPUT"
 SH
@@ -76,8 +80,15 @@ export KSU_LATE_LOAD_MARKER="$TMP/late-load.marker"
 export KSU_POST_FS_DATA_MARKER="$TMP/post-fs-data.marker"
 export KSU_LKM_MARKER="$TMP/lkm-only.marker"
 export KSU_INIT_ENTRYPOINT="$TMP/init-good"
+export BROCCOLI_INIT_PROFILE=full
 export KSUINIT_SU_TIMEOUT_SECONDS=2
 export KSUINIT_RISH_TIMEOUT_SECONDS=1
+
+# A lock left behind by a killed process or prior boot is reclaimed only
+# when its PID/boot metadata is stale and no other ksuinit process is active.
+mkdir -p "$HOME/.cache/ksuinit.lock"
+printf '99999999\n' > "$HOME/.cache/ksuinit.lock/pid"
+printf 'stale-boot-id\n' > "$HOME/.cache/ksuinit.lock/boot_id"
 
 # Full fast path: KSU root, late-load marker, and Sui rish all healthy.
 export KSU_TEST_SU_FAIL=0
@@ -89,6 +100,7 @@ grep -Fq 'KSUINIT:KSU_ROOT_VERIFIED' "$TMP/full.out"
 grep -Fq 'KSUINIT:LATE_LOAD_START' "$TMP/full.out"
 [ -f "$KSU_POST_FS_DATA_MARKER" ]
 grep -Fq 'KSUINIT:COMPLETE' "$TMP/full.out"
+[ ! -e "$HOME/.cache/ksuinit.lock" ]
 [ -f "$HOME/.ksu-env.sh" ]
 grep -Fq 'export KSU_ROOT_VECTOR=kernelsu' "$HOME/.ksu-env.sh"
 grep -Fq "export KSU_DIRTYINIT=$TMP/dirtyinit" "$HOME/.ksu-env.sh"
@@ -183,5 +195,31 @@ grep -Fq 'KSUINIT:DIRTYINIT_SELECTED' "$TMP/lkm-only.out"
 grep -Fq 'KSUINIT:ROOT_SHELL_PENDING' "$TMP/lkm-only.out"
 grep -Fq 'export KSU_ROOT_VECTOR=dirtyinit-init-context' "$HOME/.ksu-env.sh"
 [ -f "$KSU_LKM_MARKER" ]
+
+# KSU su may daemonize and inherit the caller's stdout. The resolver and
+# verifier must capture to files rather than wait for an inherited pipe.
+export KSU_TEST_SU_DAEMON=1
+export KSU_TEST_DAEMON_PID_FILE="$TMP/ksuinit-daemon-pids"
+export KSU_TEST_SU_FAIL=0
+export KSU_SU_BIN="$TMP/su"
+export KSU_SU_CANDIDATES="$TMP/su"
+export KSU_RISH_BIN="$TMP/rish-unavailable"
+touch "$KSU_LATE_LOAD_MARKER"
+daemon_start=$SECONDS
+bash "$ROOT/scripts/ksuinit" > "$TMP/daemon-capture.out" 2>&1
+daemon_elapsed=$((SECONDS-daemon_start))
+[ "$daemon_elapsed" -lt 3 ]
+grep -Fq 'KSUINIT:KSU_ROOT_VERIFIED' "$TMP/daemon-capture.out"
+while read -r daemon_pid; do kill "$daemon_pid" 2>/dev/null || true; done < "$KSU_TEST_DAEMON_PID_FILE"
+export KSU_TEST_SU_DAEMON=0
+
+# The default KSU-only profile must not probe or start the Sui bridge.
+export BROCCOLI_INIT_PROFILE=ksu-only
+export KSU_RISH_BIN="$TMP/rish-hang"
+touch "$KSU_LATE_LOAD_MARKER"
+bash "$ROOT/scripts/ksuinit" > "$TMP/sui-skipped.out" 2>&1
+grep -Fq 'KSUINIT:SUI_CHECK_SKIPPED' "$TMP/sui-skipped.out"
+! grep -Fq 'KSUINIT:SUI_RISH_RESPONDING' "$TMP/sui-skipped.out"
+export BROCCOLI_INIT_PROFILE=full
 
 echo 'KSUINIT_TESTS_PASS: KSU-root fast path, Sui pending, late-load marker, DirtyInit fallback, fail-closed, rish timeout'

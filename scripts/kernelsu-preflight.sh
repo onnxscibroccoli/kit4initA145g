@@ -50,7 +50,14 @@ resolve_ksu_su() {
   fi
   for candidate in "${candidates[@]}"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
-    probe="$(timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' 2>&1)" || continue
+    probe_file="$(mktemp "${TMPDIR:-$HOME}/.ksu-su-probe.XXXXXX")" || return 1
+    if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+      probe="$(cat "$probe_file" 2>/dev/null || true)"
+    else
+      rm -f "$probe_file"
+      continue
+    fi
+    rm -f "$probe_file"
     if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
        printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
       printf '%s\n' "$candidate"
@@ -71,8 +78,14 @@ done
 verify_ksu_root() {
   KSU_SU_BIN="$(resolve_ksu_su 2>/dev/null || true)"
   [ -n "$KSU_SU_BIN" ] || return 1
-  local state uid context self_ns pid1_ns
-  state="$(timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' 2>&1)" || return 1
+  local state state_file uid context self_ns pid1_ns
+  state_file="$(mktemp "${TMPDIR:-$HOME}/.ksu-root-state.XXXXXX")" || return 1
+  if ! timeout "$KSU_SU_TIMEOUT" "$KSU_SU_BIN" -M -c 'id -u; id -Z; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt; grep -E "^kernelsu[[:space:]]" /proc/modules || true; /data/adb/ksud -V; /data/adb/ksud boot-info current-kmi' >"$state_file" 2>&1; then
+    rm -f "$state_file"
+    return 1
+  fi
+  state="$(cat "$state_file" 2>/dev/null || true)"
+  rm -f "$state_file"
   uid="$(printf '%s\n' "$state" | sed -n '1p')"
   context="$(printf '%s\n' "$state" | sed -n '2p')"
   self_ns="$(printf '%s\n' "$state" | sed -n '3p')"
@@ -171,6 +184,10 @@ verify_sui_zygisk() {
 }
 
 verify_sui_rish() {
+  if [ "${KSU_SKIP_SUI_CHECK:-0}" = "1" ]; then
+    log SUI_CHECK_SKIPPED "KSU-only recovery profile; Sui bridge is intentionally not probed"
+    return 0
+  fi
   if [ -n "$RISH_BIN" ] && [ -x "$RISH_BIN" ] &&
      timeout "$RISH_TIMEOUT" "$RISH_BIN" -c 'id -u' >/dev/null 2>&1; then
     log SUI_RISH_RESPONDING "Sui shell/Binder bridge responds to a command"
