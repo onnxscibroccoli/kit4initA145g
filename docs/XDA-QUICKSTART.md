@@ -168,7 +168,21 @@ The project pins the PRoot executable and `libtalloc.so.2` by SHA-256 in `script
 - PRoot: `f25ac0a0258e18671c699154cdc88001fbd1cbe09df75c960a1ee8dad29d88ae`
 - libtalloc: `368262b345120a4e09ae961f4bda92e0cdfc18004145317f923abe403df6facf`
 
-The current guide does not publish replacement binary blobs. Locate the matching binaries from your own trusted package/source, stage them at the paths above, and verify their hashes before use. If either hash differs, **stop**; do not override the expected hash or disable verification. Open an issue with the package version and checksum so the project can document a reviewed artifact source.
+Install the Termux PRoot package, locate the library supplied by your package set, and stage both files:
+
+```bash
+pkg install proot
+mkdir -p /data/local/tmp/kali/bin "$HOME/.local/lib/kali-proot"
+cp "$PREFIX/bin/proot" /data/local/tmp/kali/bin/proot
+LIB_SRC="$(find "$PREFIX" -type f -name 'libtalloc.so.2' -print -quit)"
+test -n "$LIB_SRC" || { echo "libtalloc.so.2 not found under $PREFIX" >&2; exit 1; }
+cp "$LIB_SRC" "$HOME/.local/lib/kali-proot/libtalloc.so.2"
+chmod 755 /data/local/tmp/kali/bin/proot
+chmod 644 "$HOME/.local/lib/kali-proot/libtalloc.so.2"
+sha256sum /data/local/tmp/kali/bin/proot "$HOME/.local/lib/kali-proot/libtalloc.so.2"
+```
+
+Compare the two printed hashes to the exact values above. The current guide does not publish replacement binary blobs. If your package's binaries do not match, **stop**; do not override the expected hash or disable verification. Open an issue with the Termux package version and checksum so the project can document a reviewed artifact source. Do not copy an arbitrary PRoot or shared library into the pinned location just to make the launcher pass.
 
 After the rootfs and pinned PRoot dependencies are present, run the main `~/init` workflow. It synchronizes the supported `~/bin/nh-disu` launcher. Then:
 
