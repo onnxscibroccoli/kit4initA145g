@@ -3,15 +3,27 @@
 DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run **each command separately**.
 
 > **CURRENT RECOVERY NOTICE — 2026-12-25:** The normal Termux entrypoint at
-> ~/init currently defaults to the temporary KSU-only recovery profile. It
-> prefers an already-verified KernelSU su -M root provider and uses
-> stable-v2 DirtyInit only as the pre-LKM fallback. It does not start optional
-> OverlayFS, hosts, DISU, DNS, or Sui integrations, and it does not enable or
-> remove KernelSU modules. The historical full-overlay/default-on instructions
-> below are retained for reference; they are not the current recovery default.
-> The full profile remains opt-in and has not been revalidated on the current
-> current KSU boot.
-
+> ~/init defaults to KSU-only verification when KernelSU root is already
+> active. That path uses check-only mode and does not run ksud late-load or a
+> module lifecycle. Sui and NeoZygisk remain disabled.
+>
+> To reattach the approved OverlayFS, hosts bind, DISU broker, ad-block DNS and
+> Kali PRoot, run:
+>
+>     bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
+>
+> The wrapper verifies KSU root, refuses to proceed if Sui/NeoZygisk disable
+> markers are absent, uses KSU-context DirtyInit/DEXEC wrappers, keeps resolver
+> daemons under UID 10347, and runs the KSU preflight in check-only mode.
+> SELinux must be Permissive for the current hosts bind. If it is Enforcing,
+> the wrapper fails closed; only if explicitly approved, run:
+>
+>     BROCCOLI_SETENFORCE_PERMISSIVE=1 bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
+>
+> Enter Kali with nh-disu. Current-boot service restoration is verified;
+> automatic post-reboot restoration is NOT_PROVEN. The legacy full-profile
+> instructions below are retained as historical maintenance reference and
+> must not be launched with a raw BROCCOLI_INIT_PROFILE=full command.
 
 Historical full-profile commands below assume the DirtyInit init shell (`root@init:/ #`). For the current KSU-only recovery, run the Termux entrypoint at ~/init.
 
@@ -148,17 +160,15 @@ ls -l /system/bin/ksud
 
 This does **not** load the kernel module by itself; it only makes the userspace binary visible. Full KernelSU still requires the correct module and late-load path that SamsungRootKit is designed to handle. Test carefully.
 
-## Persistence — legacy full integration profile
+## Legacy persistence procedure — superseded by ksu-services-init.sh
 
-Bind-mounts and overlays do **not** survive reboot. The repository now includes an idempotent Termux bootstrap script at [init](init).
-
-Install/run it from Termux:
+Bind-mounts and overlays do **not** survive reboot. The current supported post-rollback service attach is:
 
 ```bash
-cp /path/to/kit4initA145g/init ~/init
-chmod 700 ~/init
-~/init
+bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
 ```
+
+That wrapper synchronizes the repository init to ~/init with a timestamped backup, installs the supported nh-disu wrapper with a backup if needed, and then reattaches the verified services. The manual overlay commands in this file remain historical maintenance reference.
 
 The script checks current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` attaches the existing `/data/media/0/overlay_scratch.img` through a free loop device and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`. The bootstrap does not format, replace, or shrink the image; a smaller valid image may be extended to the configured size.
 
