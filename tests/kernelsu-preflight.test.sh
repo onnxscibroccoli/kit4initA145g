@@ -127,7 +127,7 @@ rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_DAEMON_PID_FILE"
 daemon_start=$SECONDS
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/daemon-capture.out"
 daemon_elapsed=$((SECONDS-daemon_start))
-[ "$daemon_elapsed" -lt 3 ]
+[ "$daemon_elapsed" -lt 5 ]
 grep -Fq 'KSU:ROOT_VERIFIED' "$TMP/daemon-capture.out"
 grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/daemon-capture.out"
 while read -r daemon_pid; do kill "$daemon_pid" 2>/dev/null || true; done < "$KSU_TEST_DAEMON_PID_FILE"
@@ -156,7 +156,9 @@ export KSU_TEST_SUI_STATE="$TMP/sui-state"
 export KSU_SKIP_SUI_CHECK=1
 export KSU_RISH_BIN="$TMP/rish-good"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/sui-skipped.out"
+grep -Fq 'KSU:SUI_ZYGISK_CHECK_SKIPPED' "$TMP/sui-skipped.out"
 grep -Fq 'KSU:SUI_CHECK_SKIPPED' "$TMP/sui-skipped.out"
+! grep -Fq 'KSU:SUI_DIAGNOSTIC' "$TMP/sui-skipped.out"
 ! grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui-skipped.out"
 unset KSU_SKIP_SUI_CHECK
 

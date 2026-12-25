@@ -53,7 +53,7 @@ export TEST_KSU_CANDIDATES_CAPTURE="$TMP/ksu-candidates.env"
 export TEST_DNS_CALLED="$TMP/dns.called"
 export FAKE_DIRTYINIT_BAD_IDENTITY=0
 export TEST_PREFLIGHT_RC=0
-bash "$INIT" > "$TMP/success.log"
+BROCCOLI_INIT_PROFILE=ksu-only bash "$INIT" > "$TMP/success.log"
 grep -Fxq -- '--ensure' "$TEST_CAPTURE"
 grep -Fxq '1' "$TEST_SUI_SKIP_CAPTURE"
 [ ! -e "$TEST_DNS_CALLED" ]
@@ -75,13 +75,13 @@ export KSU_DIRTYINIT="$TMP/dirtyinit"
 export BROCCOLI_DEXEC_BIN="$TMP/dirtyinit"
 rm -f "$TEST_CAPTURE"
 set +e
-FAKE_DIRTYINIT_BAD_IDENTITY=1 bash "$INIT" > "$TMP/identity-fail.log" 2>&1
+BROCCOLI_INIT_PROFILE=ksu-only FAKE_DIRTYINIT_BAD_IDENTITY=1 bash "$INIT" > "$TMP/identity-fail.log" 2>&1
 identity_rc=$?
 set -e
 [ "$identity_rc" -ne 0 ]
 [ ! -e "$TEST_CAPTURE" ]
 set +e
-TEST_PREFLIGHT_RC=17 bash "$INIT" > "$TMP/preflight-fail.log" 2>&1
+BROCCOLI_INIT_PROFILE=ksu-only TEST_PREFLIGHT_RC=17 bash "$INIT" > "$TMP/preflight-fail.log" 2>&1
 preflight_rc=$?
 set -e
 [ "$preflight_rc" -ne 0 ]

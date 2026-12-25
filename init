@@ -6,10 +6,80 @@ if [ ! -d "$SCRIPT_DIR/scripts" ] && [ -d "$HOME/kit4initA145g/scripts" ]; then
   SCRIPT_DIR="$HOME/kit4initA145g"
 fi
 
-# Safe recovery profile: initialize KernelSU only. The previous full stack is
-# retained below and is opt-in with BROCCOLI_INIT_PROFILE=full.
-INIT_PROFILE="${BROCCOLI_INIT_PROFILE:-ksu-only}"
+# Baseline alpha: manually run ~/init only after SamsungRootKit and DirtyInit
+# prerequisites have been completed. No Termux:Boot hook is installed or used.
+# The integrated profile verifies/loads KernelSU, then delegates the approved
+# hosts + OverlayFS + DISU + DNS attach to the guarded KSU services wrapper.
+# Explicit ksu-only remains available for diagnostics; full is wrapper-internal.
+INIT_PROFILE="${BROCCOLI_INIT_PROFILE:-integrated}"
 case "$INIT_PROFILE" in
+  integrated)
+    ksu_status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+    ksu_fail() { ksu_status failed-safely "$*"; exit 1; }
+    KSU_ENSURE="${BROCCOLI_KSU_ENSURE:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+    KSU_CHECK="${BROCCOLI_KSU_CHECK:-$SCRIPT_DIR/scripts/kernelsu-preflight-check-only.sh}"
+    SERVICES_INIT="${BROCCOLI_KSU_SERVICES_INIT:-$SCRIPT_DIR/scripts/ksu-services-init.sh}"
+    [ -f "$KSU_ENSURE" ] || ksu_fail "KernelSU initializer missing: $KSU_ENSURE"
+    [ -f "$KSU_CHECK" ] || ksu_fail "KernelSU check-only adapter missing: $KSU_CHECK"
+    [ -x "$SERVICES_INIT" ] || ksu_fail "KSU services initializer missing/not executable: $SERVICES_INIT"
+    export KSU_SKIP_SUI_CHECK=1
+    KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
+    case "$KSU_SU_TIMEOUT" in ''|*[!0-9]*) ksu_fail "invalid KSU_SU_TIMEOUT_SECONDS: $KSU_SU_TIMEOUT" ;; esac
+    [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || ksu_fail "KSU_SU_TIMEOUT_SECONDS must be 1..30"
+    KSU_CANDIDATE_LIST=()
+    if [ -n "${KSU_SU_BIN:-}" ]; then
+      KSU_CANDIDATE_LIST+=("$KSU_SU_BIN")
+    elif [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+      IFS=: read -r -a KSU_CANDIDATE_LIST <<< "$KSU_SU_CANDIDATES"
+    else
+      KSU_CANDIDATE_LIST+=("$(command -v su 2>/dev/null || true)" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+    fi
+    KSU_SU_CANDIDATE=""
+    for candidate in "${KSU_CANDIDATE_LIST[@]}"; do
+      [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+      probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create KSU probe file"
+      if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+        probe="$(cat "$probe_file" 2>/dev/null || true)"
+      else
+        probe=""
+      fi
+      rm -f "$probe_file"
+      if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' && printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+        KSU_SU_CANDIDATE="$candidate"
+        break
+      fi
+    done
+    if [ -n "$KSU_SU_CANDIDATE" ]; then
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE" KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+      bash "$KSU_CHECK" --check-only || ksu_fail "KernelSU LKM/root verification failed"
+    else
+      RELAY="${KSU_DIRTYINIT:-${BROCCOLI_DIRTYINIT_BIN:-$HOME/dirtyinit-stable-v2}}"
+      DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+      [ -x "$RELAY" ] || ksu_fail "KSU su unavailable and DirtyInit relay missing/not executable: $RELAY; run SamsungRootKit and DirtyInit first"
+      [ -x "$DEXEC_BIN" ] || ksu_fail "stable DirtyInit DEXEC missing/not executable: $DEXEC_BIN"
+      IDENTITY="$("$RELAY" id 2>&1)" || ksu_fail "DirtyInit identity check failed: $IDENTITY"
+      printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || ksu_fail "DirtyInit relay is not UID 0"
+      printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || ksu_fail "DirtyInit relay is not u:r:init:s0"
+      export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+      ksu_status relay-verified "DirtyInit UID=0; u:r:init:s0; ensuring KernelSU LKM and root handoff"
+      bash "$KSU_ENSURE" --ensure || ksu_fail "KernelSU initialization failed"
+      KSU_SU_CANDIDATE=""
+      for candidate in "$(command -v su 2>/dev/null || true)" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create post-load KSU probe file"
+        if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then probe="$(cat "$probe_file" 2>/dev/null || true)"; else probe=""; fi
+        rm -f "$probe_file"
+        if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' && printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then KSU_SU_CANDIDATE="$candidate"; break; fi
+      done
+      [ -n "$KSU_SU_CANDIDATE" ] || ksu_fail "KernelSU LKM initialization returned but a working KSU su root shell is not available"
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE" KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "post-load provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+    fi
+    [ -r "$SERVICES_INIT" ] || ksu_fail "KSU services initializer is not readable: $SERVICES_INIT"
+    ksu_status services-starting "initializing approved hosts, ad-block DNS, OverlayFS, DISU and Kali support"
+    exec "$BASH" "$SERVICES_INIT"
+    ;;
   ksu-only)
     ksu_status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
     ksu_fail() { ksu_status failed-safely "$*"; exit 1; }
@@ -77,7 +147,7 @@ case "$INIT_PROFILE" in
     printf 'STATUS:profile full legacy OverlayFS/hosts/DISU/DNS profile explicitly selected\n'
     ;;
   *)
-    printf 'ERROR: invalid BROCCOLI_INIT_PROFILE=%s (expected ksu-only or full)\n' "$INIT_PROFILE" >&2
+    printf 'ERROR: invalid BROCCOLI_INIT_PROFILE=%s (expected integrated, ksu-only or full)\n' "$INIT_PROFILE" >&2
     exit 64
     ;;
 esac

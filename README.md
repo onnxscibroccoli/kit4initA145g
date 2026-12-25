@@ -10,7 +10,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## Current-boot verification — 2026-12-25
 
-**Status: VERIFIED_BY_EXECUTION on the current SM-A146U boot.** The KSU rollback is stable with the Sui and NeoZygisk modules still disabled. KSU root/LKM is live (u:r:ksu:s0, KMI android15-6.6, PID 1 mount namespace match); the default ~/init path is now read-only --check-only when KSU is already active, so it does not invoke ksud late-load or a module lifecycle.
+**Status: VERIFIED_BY_EXECUTION on the current SM-A146U boot.** The KSU rollback is stable with the Sui and NeoZygisk modules still disabled. KSU root/LKM is live (u:r:ksu:s0, KMI android15-6.6, PID 1 mount namespace match). The baseline-alpha `~/init` fast path verifies KSU in read-only check-only mode, then runs the guarded services initializer; it does not invoke `ksud late-load` or a module lifecycle when KSU is already healthy. The full manual `~/init` acceptance run completed on-device with hosts, DNS, OverlayFS and DISU verified.
 
 The approved hosts bind is active with SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954. The IPv6 companion contains 217,912 entries. DNS-over-TLS (dns.google) → dnsproxy 127.0.0.1:5354 → dnsmasq 127.0.0.1:5353 is active under Termux UID 10347; Kali's port-53 listener runs as UID 9999. The netd IPv4 redirect completed with APPLY_EXIT=0 and BRCL_DNS4_ACTIVE. Blocked A/AAAA lookups returned 0.0.0.0 / ::; normal example.com resolution succeeded.
 
@@ -42,11 +42,19 @@ Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n
 - Because upstream `diabl0w/KernelSU` (`samsung-v2.2`, `kernel/core/init.c`) unconditionally flipped SELinux from Permissive (`0`) to Enforcing (`1`) on late-load (confirmed by `SELinux status: Enforcing` in the screenshot), post-load Termux calls to `/data/local/tmp/disu/bin/su` returned `Permission denied` (exit 126).
 - Branch `feat/kernelsu-lkm-a146u` adds an opt-in `preserve_permissive=1` module parameter to `kernelsu-a146u.ko` (default in `scripts/kernelsu-a146u-load.sh`, with `--enforce` to opt into Enforcing) plus in-process `u:r:su:s0` post-load kernel auditing (`nativePostLoadAudit()`) in `libksud.so` without modifying `broccoli-core`, the DISU production broker, or mandatory `/system/etc/hosts` checks. See [`kernelsu/README.md`](kernelsu/README.md) and [Issue #2 `DIRECTIVE-014`](https://github.com/onnxscibroccoli/kit4initA145g/issues/2#issuecomment-8018756858).
 
-## Instructions
+## Baseline alpha — manual integrated `~/init`
 
-See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script defaults to KSU-only, read-only recovery when KSU is already active. To reattach approved OverlayFS/hosts/DISU/DNS without running Sui or module late-load, use bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"; see the current-boot runbook above.
+**The supported operator workflow is manual, not boot-hook driven.** After running SamsungRootKit and starting DirtyInit, open Termux and run:
 
-See **[agent.md](agent.md)** for the approved hosts-file source set and updater workflow. The approved ad-blocking hosts file and Broccoli DNS remain mandatory default-on services in the full integration profile. The temporary KSU-only recovery profile intentionally skips their startup/reconciliation without unmounting or rewriting existing filtering state.
+```bash
+~/init
+```
+
+The default `integrated` profile verifies KernelSU root/LKM first (or uses the already-running DirtyInit relay to initialize KernelSU when the KSU `su` provider is not yet available), then calls `scripts/ksu-services-init.sh`. That guarded service entrypoint restores the approved OverlayFS, SHA-pinned hosts bind, Broccoli ad-block DNS, DISU broker, and Kali PRoot helper. It keeps Sui/NeoZygisk disabled during the rollback baseline and skips Sui runtime probes. No Termux:Boot hook, boot receiver, or automatic reattachment is installed or required.
+
+The SM-A146U's approved ad-block hosts and DNS are the default integrated profile. The exact hosts SHA-256, resolver topology, UID boundaries, and optional SELinux transition are documented in [the baseline-alpha runbook](docs/BASELINE-ALPHA-MANUAL-INIT.md). SELinux Enforcing fails closed unless the operator explicitly opts in with `BROCCOLI_SETENFORCE_PERMISSIVE=1`; this is not silently changed. `BROCCOLI_INIT_PROFILE=ksu-only ~/init` is a diagnostic-only alternative that verifies KSU without starting or changing filtering services. It does not unmount active hosts/DNS state.
+
+See **[instructions.md](instructions.md)** for the short prerequisite and launch sequence, and **[agent.md](agent.md)** for the approved hosts-file source set and updater workflow. Other device owners should review the runbook and select the profile/configuration appropriate to their own device before running the integrated services initializer.
 
 Covers:
 - Working full OverlayFS on `/vendor`, `/system_ext`, `/product`

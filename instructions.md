@@ -2,30 +2,32 @@
 
 DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run **each command separately**.
 
-> **CURRENT RECOVERY NOTICE — 2026-12-25:** The normal Termux entrypoint at
-> ~/init defaults to KSU-only verification when KernelSU root is already
-> active. That path uses check-only mode and does not run ksud late-load or a
-> module lifecycle. Sui and NeoZygisk remain disabled.
+> **BASELINE ALPHA — MANUAL INITIALIZATION (2026-12-25):** Run SamsungRootKit
+> first, then launch DirtyInit from Termux. Once the DirtyInit relay is live,
+> the supported command is simply:
 >
-> To reattach the approved OverlayFS, hosts bind, DISU broker, ad-block DNS and
-> Kali PRoot, run:
+>     ~/init
 >
->     bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
+> The default integrated profile verifies/initializes KernelSU and then invokes
+> `scripts/ksu-services-init.sh` to restore OverlayFS, the approved hosts file,
+> Broccoli ad-block DNS, DISU, and Kali PRoot support. Sui and NeoZygisk remain
+> disabled in this rollback baseline. There is no Termux:Boot hook or automatic
+> reboot reattachment. The command is intentionally manual and idempotent.
 >
-> The wrapper verifies KSU root, refuses to proceed if Sui/NeoZygisk disable
-> markers are absent, uses KSU-context DirtyInit/DEXEC wrappers, keeps resolver
-> daemons under UID 10347, and runs the KSU preflight in check-only mode.
-> SELinux must be Permissive for the current hosts bind. If it is Enforcing,
-> the wrapper fails closed; only if explicitly approved, run:
+> On this SM-A146U profile, approved hosts SHA-256 is
+> `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+> If SELinux is Enforcing, initialization fails closed. Only when the operator
+> explicitly chooses the permissive mode, run:
 >
->     BROCCOLI_SETENFORCE_PERMISSIVE=1 bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
+>     BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init
 >
-> Enter Kali with nh-disu. Current-boot service restoration is verified;
-> automatic post-reboot restoration is NOT_PROVEN. The legacy full-profile
-> instructions below are retained as historical maintenance reference and
-> must not be launched with a raw BROCCOLI_INIT_PROFILE=full command.
+> Use `BROCCOLI_INIT_PROFILE=ksu-only ~/init` for KSU verification without
+> starting/reconciling the optional services. Read
+> [the baseline-alpha runbook](docs/BASELINE-ALPHA-MANUAL-INIT.md) before
+> adapting the integrated profile to another device. Kali is launched after
+> initialization with `nh-disu`.
 
-Historical full-profile commands below assume the DirtyInit init shell (`root@init:/ #`). For the current KSU-only recovery, run the Termux entrypoint at ~/init.
+Historical full-profile commands below assume the DirtyInit init shell (`root@init:/ #`). For the baseline-alpha integrated recovery, run the Termux entrypoint at `~/init`.
 
 ## Prerequisites
 

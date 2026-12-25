@@ -40,6 +40,8 @@ on:
       - "scripts/ksu-services-init.sh"
       - "scripts/nh-disu"
       - "tests/init-ksu-only.test.sh"
+      - "tests/init-integrated.test.sh"
+      - "docs/BASELINE-ALPHA-MANUAL-INIT.md"
       - "tests/dirtyinit-ksu-wrapper.test.sh"
       - "tests/nh-disu-wrapper.test.sh"
       - "tests/ksu-services-init.test.sh"
@@ -108,6 +110,7 @@ jobs:
           bash -n scripts/ksu-services-init.sh
           bash -n scripts/nh-disu
           bash -n tests/init-ksu-only.test.sh
+          bash -n tests/init-integrated.test.sh
           bash -n tests/dirtyinit-ksu-wrapper.test.sh
           bash -n tests/nh-disu-wrapper.test.sh
           bash -n tests/ksu-services-init.test.sh
@@ -122,6 +125,7 @@ jobs:
           bash tests/ksu-auto-enable-modules.test.sh
           bash tests/init-order.test.sh
           bash tests/init-ksu-only.test.sh
+          bash tests/init-integrated.test.sh
           bash tests/dirtyinit-ksu-wrapper.test.sh
           bash tests/nh-disu-wrapper.test.sh
           bash tests/ksu-services-init.test.sh

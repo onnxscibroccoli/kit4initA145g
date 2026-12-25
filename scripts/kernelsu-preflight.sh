@@ -250,7 +250,11 @@ run_late_load() {
 
 if [ "$MODE" = "--check-only" ]; then
   if verify_ksu_root; then
-    verify_sui_zygisk || true
+    if [ "${KSU_SKIP_SUI_CHECK:-0}" = "1" ]; then
+      log SUI_ZYGISK_CHECK_SKIPPED "rollback baseline explicitly suppresses Sui/NeoZygisk runtime probes"
+    else
+      verify_sui_zygisk || true
+    fi
     verify_sui_rish
     exit 0
   fi
@@ -303,7 +307,11 @@ fi
 
 run_late_load
 verify_ksu_root || die "KernelSU root verification failed after ksud late-load"
-verify_sui_zygisk || true
+if [ "${KSU_SKIP_SUI_CHECK:-0}" = "1" ]; then
+  log SUI_ZYGISK_CHECK_SKIPPED "rollback baseline explicitly suppresses Sui/NeoZygisk runtime probes"
+else
+  verify_sui_zygisk || true
+fi
 verify_sui_rish
 log INITIALIZED "KernelSU root and module lifecycle verified; Sui API bridge reported separately"
 exit 0
