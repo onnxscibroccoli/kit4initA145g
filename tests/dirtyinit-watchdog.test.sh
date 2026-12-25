@@ -42,6 +42,17 @@ rc=0
 bash "$ROOT/scripts/dirtyinit-watchdog.sh" --once > "$TMP/noinit.out" 2>&1 || rc=$?
 [ "$rc" -eq 11 ]
 [ "$(wc -l < "$KSUINIT_CALLS")" -eq 1 ]
+# The baseline alpha explicitly forbids installing an automatic reattach hook.
+mkdir -p "$HOME/.termux/boot"
+rc=0
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --install > "$TMP/install.out" 2>&1 || rc=$?
+[ "$rc" -eq 64 ]
+grep -Fq 'AUTO_REATTACH_DISABLED' "$TMP/install.out"
+[ ! -e "$HOME/.termux/boot/20-dirtyinit-watchdog" ]
+# The supported uninstall path removes any previously installed launcher.
+printf '#!/bin/sh\nexit 0\n' > "$HOME/.termux/boot/20-dirtyinit-watchdog"
+bash "$ROOT/scripts/dirtyinit-watchdog.sh" --uninstall > "$TMP/uninstall.out" 2>&1
+[ ! -e "$HOME/.termux/boot/20-dirtyinit-watchdog" ]
 rc=0
 bash "$ROOT/scripts/dirtyinit-watchdog.sh" --not-a-mode >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 64 ]

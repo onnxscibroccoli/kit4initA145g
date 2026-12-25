@@ -1,42 +1,53 @@
-# Optional DirtyInit boot watcher
+# Deprecated DirtyInit boot watcher — automatic install disabled
 
-scripts/dirtyinit-watchdog.sh is an opt-in Termux-side watcher for boots where
-SamsungRootKit/DirtyInit become available after Termux starts.
+`scripts/dirtyinit-watchdog.sh` is retained for one-shot diagnostics and
+historical reference. The baseline-alpha workflow is manual: complete
+SamsungRootKit, start DirtyInit, then run `~/init`. Automatic KSU/DirtyInit
+reattachment is not part of the supported design.
+
+The `--install` mode is now disabled: it returns exit code 64 and never creates
+a Termux:Boot launcher. The previously installed
+`~/.termux/boot/20-dirtyinit-watchdog` launcher was removed from the SM-A146U.
 
 ## Behavior
 
 - Polls ~/dirtyinit id every 30 seconds by default.
 - Accepts the relay only when the command returns UID 0 and
   context=u:r:init:s0; file existence or executable mode is not enough.
-- Waits for readable ~/init and the ~/ksuinit entrypoint; ~/init is invoked through Bash, so it need not have its executable bit set.
-- Writes a boot-ID-scoped attempt marker before dispatching ~/ksuinit.
-  It invokes the entrypoint at most once per boot, even if that attempt fails.
+- Historical behavior: waited for readable `~/init` and `~/ksuinit`, then invoked `~/ksuinit` at most once per boot.
+- This automatic dispatch behavior is deprecated and must not be installed for the baseline alpha.
 - Logs the result to ~/dirtyinit-watch.<boot-id>.log.
 - Uses a single-instance lock. It never kills another process, alters SELinux,
   changes module state, or requests a reboot/soft reboot.
 - Does not replace the existing manual SamsungRootKit/DirtyInit flow.
 
-## Install (opt-in only)
+## Current supported use
 
-Install Termux:Boot from its trusted distribution and grant its normal startup
-permission. Then, after this repository is present under ~/kit4initA145g:
+The automatic `--install` command is intentionally disabled:
 
-    bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --install
+```bash
+bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --install
+# exits 64 with AUTO_REATTACH_DISABLED; no boot launcher is created
+```
 
-This writes ~/.termux/boot/20-dirtyinit-watchdog; it does not start the
-watcher immediately. Termux:Boot must be enabled by the device owner. To remove
-the launcher:
+Remove an old launcher, if present:
 
-    bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --uninstall
+```bash
+bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --uninstall
+```
 
-Run a one-shot readiness check without installing the boot launcher:
+A one-shot readiness diagnostic remains available without installing a boot
+launcher:
 
-    bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --once
+```bash
+bash ~/kit4initA145g/scripts/dirtyinit-watchdog.sh --once
+```
 
-Default interval is 30 seconds. A test can override it with
-DIRTYINIT_WATCH_INTERVAL_SECONDS (5..300). Override the binary or state
-directory only for controlled tests using DIRTYINIT_WATCH_BIN and
-DIRTYINIT_WATCH_STATE_DIR.
+The supported initialization is always manual:
+
+```bash
+~/init
+```
 
 ## Recovery semantics
 
@@ -51,4 +62,4 @@ re-entering the full overlay/DISU/DNS/KSU initialization chain.
     bash -n scripts/dirtyinit-watchdog.sh
     bash tests/dirtyinit-watchdog.test.sh
 
-On-device shell syntax and all watcher tests passed on 2026-12-24. The test verifies identity gating, readable init readiness, one-shot marker behavior (including a failed dispatch), and idempotency. The Termux:Boot package (com.termux.boot) and launcher ~/.termux/boot/20-dirtyinit-watchdog are installed. The daemon was started in the current boot and its log records WAITING_FOR_DIRTYINIT at roughly 32-second intervals while ~/dirtyinit id remains unavailable. The launcher syntax/mode are verified. The Termux:Boot BootActivity was subsequently launched successfully through the authorized root bridge. Next-boot execution remains unverified until an actual reboot.
+The test verifies identity gating, readable init readiness, one-shot marker behavior, idempotency, and that `--install` is disabled while `--uninstall` removes a legacy launcher. On the SM-A146U, `20-dirtyinit-watchdog` was removed using the supported `--uninstall` command; no watcher process remains. The unrelated overlay-image-backup and Core Automation boot entries were left untouched. No reboot was performed.

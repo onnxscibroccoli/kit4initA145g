@@ -16,9 +16,10 @@ The operator performs the prerequisites manually:
 
 There is **no KSU/DirtyInit auto-reattach hook**, boot receiver, or scheduled
 KSU initialization task. The previously installed `~/.termux/boot/20-dirtyinit-watchdog`
-launcher was uninstalled; no watcher process remains. The separate
-`20-overlay-image-backup` and `core-automation` launchers remain installed, but
-they do not initialize KernelSU, hosts/DNS, DISU, or Kali. `~/init` is the one
+launcher was uninstalled; no watcher process remains, and the script's
+`--install` mode is disabled (returns 64 without creating a launcher). The
+separate `20-overlay-image-backup` and `core-automation` launchers remain
+installed, but they do not initialize KernelSU, hosts/DNS, DISU, or Kali. `~/init` is the one
 manual post-prerequisite entrypoint.
 
 ## Default profile: `integrated`

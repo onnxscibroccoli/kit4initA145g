@@ -12,9 +12,10 @@ DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run *
 > `scripts/ksu-services-init.sh` to restore OverlayFS, the approved hosts file,
 > Broccoli ad-block DNS, DISU, and Kali PRoot support. Sui and NeoZygisk remain
 > disabled in this rollback baseline. The KSU/DirtyInit auto-reattach launcher
-> `20-dirtyinit-watchdog` has been uninstalled. The unrelated overlay-image
-> backup and Core Automation boot entries remain; neither initializes KSU or
-> the services stack. There is no automatic KSU reattachment. The command is intentionally manual and idempotent.
+> `20-dirtyinit-watchdog` has been uninstalled, and its `--install` mode is
+> disabled. The unrelated overlay-image backup and Core Automation boot entries
+> remain; neither initializes KSU or the services stack. There is no automatic
+> KSU reattachment. The command is intentionally manual and idempotent.
 >
 > On this SM-A146U profile, approved hosts SHA-256 is
 > `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.

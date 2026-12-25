@@ -13,7 +13,7 @@ LOCK_OWNER="$LOCK_DIR/owner"
 ATTEMPT_MARKER="$STATE_DIR/attempted.$BOOT_ID"
 LOG_FILE="${DIRTYINIT_WATCH_LOG:-$HOME/dirtyinit-watch.$BOOT_ID.log}"
 log() { printf '%s:%s %s\n' "$TAG" "$(date -Iseconds 2>/dev/null || date)" "$*" | tee -a "$LOG_FILE"; }
-usage() { echo "Usage: $0 [--daemon|--once|--install|--uninstall]"; }
+usage() { echo "Usage: $0 [--daemon|--once|--uninstall] (automatic Termux:Boot install is disabled; use ~/init manually)"; }
 valid_identity() {
   local identity
   [ -x "$DIRTYINIT" ] || return 1
@@ -46,18 +46,8 @@ run_once() {
 MODE="${1:---daemon}"
 case "$MODE" in
   --install)
-    BOOT_DIR="$HOME/.termux/boot"
-    mkdir -p "$BOOT_DIR"
-    LAUNCHER="$BOOT_DIR/20-dirtyinit-watchdog"
-    cat > "$LAUNCHER" <<'BOOT'
-#!/data/data/com.termux/files/usr/bin/bash
-WATCHER="$HOME/kit4initA145g/scripts/dirtyinit-watchdog.sh"
-[ -f "$WATCHER" ] || exit 0
-nohup bash "$WATCHER" --daemon >> "$HOME/dirtyinit-watchdog-boot.log" 2>&1 </dev/null &
-BOOT
-    chmod 0700 "$LAUNCHER"
-    log "INSTALLED opt-in Termux:Boot launcher at $LAUNCHER; enable Termux:Boot separately"
-    exit 0
+    log "AUTO_REATTACH_DISABLED baseline alpha uses manual ~/init; no Termux:Boot launcher will be created"
+    exit 64
     ;;
   --uninstall)
     rm -f "$HOME/.termux/boot/20-dirtyinit-watchdog"
