@@ -1,0 +1,13 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Run the stable DirtyInit DEXEC client from the verified KernelSU root context.
+set -euo pipefail
+DEXEC_BIN="${DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+SU_BIN="${KSU_SU_BIN:-$(command -v su)}"
+[ -x "$DEXEC_BIN" ] || { echo "Stable DEXEC binary missing: $DEXEC_BIN" >&2; exit 69; }
+[ -x "$SU_BIN" ] || { echo "KernelSU su binary missing" >&2; exit 69; }
+printf -v command_q '%q' "$DEXEC_BIN"
+for arg in "$@"; do
+  printf -v arg_q '%q' "$arg"
+  command_q+=" $arg_q"
+done
+exec "$SU_BIN" -c "$command_q"

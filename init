@@ -54,8 +54,8 @@ case "$INIT_PROFILE" in
       export KSU_SU_BIN="$KSU_SU_CANDIDATE"
       export KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
       ksu_status root-verified "provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
-      bash "$KSU_PREFLIGHT" --ensure || ksu_fail "KernelSU preflight/late-load failed"
-      ksu_status initialized "KernelSU root and module lifecycle checked; module installation/enablement remain available"
+      bash "$KSU_PREFLIGHT" --check-only || ksu_fail "KernelSU root/LKM verification failed"
+      ksu_status already-healthy "KernelSU root and LKM verified; no module lifecycle invoked; module installation/enablement remain available"
       exit 0
     fi
 
@@ -83,7 +83,7 @@ case "$INIT_PROFILE" in
 esac
 
 # FULL_PROFILE_BEGIN: legacy OverlayFS/hosts/DISU/DNS reconciliation.
-DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}"
+DIRTYINIT="${BROCCOLI_DIRTYINIT_BIN:-${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}}"
 resolve_dns_start() {
   if [ -n "${BROCCOLI_DNS_START:-}" ]; then
     printf '%s\n' "$BROCCOLI_DNS_START"
@@ -105,7 +105,7 @@ OVERLAY_IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
 BACKUP_DIR="${BROCCOLI_BACKUP_DIR:-/storage/3639-6563/overlay-backups}"
 LKG="$BACKUP_DIR/overlay_scratch.img.LKG"
 MANIFEST="$LKG.sha256"
-export BROCCOLI_DEXEC_BIN="$HOME/dirtyinit-stable-v2"
+export BROCCOLI_DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
 export PATH="$HOME/bin:$PATH"
 
 if [ "$#" -gt 0 ]; then
@@ -364,17 +364,13 @@ status_class already-healthy "DNS functional queries passed"
 # Never copy or fsck a scratch image while /dev/.overlay is mounted or its
 # backing loop device is attached. Normal boot keeps it live; retain the previous
 # LKG and defer the snapshot to an offline maintenance window.
-[ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
-[ -d /storage/3639-6563 ] || fail "external SD unavailable"
-command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
-mkdir -p "$BACKUP_DIR"
 MOUNTS="$("$DIRTYINIT" mount 2>&1)" || fail "cannot inspect mounts before offline LKG backup"
 
-# Run KernelSU after all DirtyInit-dependent work, then verify the KSU root
-# handoff and PID 1 mount namespace before finishing the bootstrap.
+# Run KernelSU as a read-only verification after all DirtyInit-dependent work.
+# The services profile deliberately avoids ksud late-load/module lifecycle.
 KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
-[ -f "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit loader missing: $KSU_PREFLIGHT"
-bash "$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit load/verification failed"
+[ -f "$KSU_PREFLIGHT" ] || fail "KernelSU post-DirtyInit verifier missing: $KSU_PREFLIGHT"
+bash "$KSU_PREFLIGHT" --ensure || fail "KernelSU post-DirtyInit verification failed"
 if printf '%s\n' "$MOUNTS" | awk '$5 == "/dev/.overlay" {found=1} END {exit !found}'; then
   status_class skipped "SD LKG backup deferred: /dev/.overlay is mounted; live scratch image was not copied or fscked; previous LKG preserved"
   echo "BOOTSTRAP COMPLETE (SD backup deferred: live mount)"
@@ -388,6 +384,11 @@ for bf in /sys/block/loop*/loop/backing_file; do
     exit 0
   fi
 done
+# Only an offline image reaches the snapshot path below.
+[ -f "$OVERLAY_IMAGE" ] || fail "scratch image missing: $OVERLAY_IMAGE"
+[ -d /storage/3639-6563 ] || fail "external SD unavailable"
+command -v e2fsck >/dev/null 2>&1 || fail "e2fsck unavailable"
+mkdir -p "$BACKUP_DIR"
 # At this point the image is offline and detached; only now is e2fsck/copy safe.
 e2fsck -fn "$OVERLAY_IMAGE" || fail "offline source image failed e2fsck; previous LKG preserved"
 TMP="$BACKUP_DIR/.overlay_scratch.img.LKG.tmp.$$"

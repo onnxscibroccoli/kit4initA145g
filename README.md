@@ -8,6 +8,16 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 - **SamsungRootKit**: https://github.com/shangu2003/SamsungRootKit (forked to https://github.com/onnxscibroccoli/SamsungRootKit)
 - XDA Thread: https://xdaforums.com/t/root-dirtyinit-universal-no-config-u-r-init-s0-root-for-all-samsung-devices.4802242/
 
+## Current-boot verification — 2026-12-25
+
+**Status: VERIFIED_BY_EXECUTION on the current SM-A146U boot.** The KSU rollback is stable with the Sui and NeoZygisk modules still disabled. KSU root/LKM is live (u:r:ksu:s0, KMI android15-6.6, PID 1 mount namespace match); the default ~/init path is now read-only --check-only when KSU is already active, so it does not invoke ksud late-load or a module lifecycle.
+
+The approved hosts bind is active with SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954. The IPv6 companion contains 217,912 entries. DNS-over-TLS (dns.google) → dnsproxy 127.0.0.1:5354 → dnsmasq 127.0.0.1:5353 is active under Termux UID 10347; Kali's port-53 listener runs as UID 9999. The netd IPv4 redirect completed with APPLY_EXIT=0 and BRCL_DNS4_ACTIVE. Blocked A/AAAA lookups returned 0.0.0.0 / ::; normal example.com resolution succeeded.
+
+Kali PRoot 2025.4 attaches through ~/bin/nh-disu; the DISU shim successfully returned host UID 0. Guest UID 0 is emulated and host-root operations remain broker-authorized. Sui and NeoZygisk remain disabled. SELinux is currently Permissive as explicitly requested for this repair; it may revert after reboot. The mounted scratch image was not copied or fscked; the LKG backup was deferred safely.
+
+Use **[the rollback, hosts, DNS and Kali runbook](docs/KERNELSU-ROLLBACK-HOSTS-DNS-KALI.md)** for exact commands, implementation details and reboot acceptance criteria. Post-reboot automatic restoration remains NOT_PROVEN.
+
 ## Historical KernelSU LKM Live Milestone — SM-A146U (2026-12-23; prior boot)
 
 Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n`, `CONFIG_SHADOW_CALL_STACK=n`, exact `vermagic`, live `module_layout=0x93b4d7ac`, 235/235 live `/proc/kallsyms` symbols resolved) loaded live in RAM on **SM-A146U** via the DEFEX SafePlace-compliant `/system/bin/app_process` + `libksud.so` JNI loader (`REPORT-013`, `VERIFIED_BY_EXECUTION`, zero block/boot writes, zero panic).
@@ -34,7 +44,7 @@ Custom ABI-matched `kernelsu-a146u.ko` (`CONFIG_LTO_NONE=y`, `CONFIG_CFI_CLANG=n
 
 ## Instructions
 
-See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script defaults to KSU-only recovery; the previous OverlayFS/hosts/DISU/DNS integration is opt-in with BROCCOLI_INIT_PROFILE=full.
+See **[instructions.md](instructions.md)** for copy-pasteable single-command steps (DirtyInit shell does not accept multi-line paste). The executable [init](init) script defaults to KSU-only, read-only recovery when KSU is already active. To reattach approved OverlayFS/hosts/DISU/DNS without running Sui or module late-load, use bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"; see the current-boot runbook above.
 
 See **[agent.md](agent.md)** for the approved hosts-file source set and updater workflow. The approved ad-blocking hosts file and Broccoli DNS remain mandatory default-on services in the full integration profile. The temporary KSU-only recovery profile intentionally skips their startup/reconciliation without unmounting or rewriting existing filtering state.
 
@@ -112,13 +122,13 @@ After reboot, Android does not preserve the DirtyInit relay, mount namespace, bi
 
     bash "$HOME/init"
 
-The KSU-only profile first accepts an existing KernelSU su -M provider (UID 0 / u:r:ksu:s0). If that is not yet available, it falls back to a verified DirtyInit UID 0 / u:r:init:s0 relay and the stable-v2 DEXEC loader. It does not start OverlayFS, hosts binding, DISU, DNS, or Sui, and does not unmount or rewrite existing overlay/filtering state.
+The KSU-only profile first accepts an existing KernelSU su -M provider (UID 0 / u:r:ksu:s0). When that provider is already active it uses check-only verification and does not invoke ksud late-load or a module lifecycle. If KSU root is absent, it falls back to a verified DirtyInit UID 0 / u:r:init:s0 relay and the firmware-matched bootstrap. It does not start OverlayFS, hosts binding, DISU, DNS, or Sui, and does not alter module enable/disable markers or existing overlay/filtering state.
 
-The previous full integration sequence is now explicit opt-in:
+The supported post-rollback service attach is:
 
-    BROCCOLI_INIT_PROFILE=full bash "$HOME/init"
+    bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
 
-That legacy path restores OverlayFS, approved hosts, DISU, and Broccoli DNS. It requires a working DirtyInit relay and is not part of the KSU-only recovery acceptance.
+This KSU-aware wrapper restores OverlayFS, approved hosts, DISU, and Broccoli DNS while keeping resolver daemons under UID 10347 and KSU verification in check-only mode. Do not invoke the legacy full profile directly from an unprivileged Termux context; use the wrapper so DirtyInit/DEXEC run in the KSU context and netd operations run in u:r:netd:s0.
 
 If neither KSU su nor DirtyInit passes its identity gate, stop. Do not substitute an unprivileged Termux or Shizuku shell for UID 0.
 
@@ -425,7 +435,7 @@ Branch feat/agentic-blocker-resolution uses the exact persistent-grant confirmat
 
 Historical as of the blocker-resolution follow-up: NetHunter execution was intentionally fail-closed because scoped mounts and reverse cleanup had not yet been implemented. That statement is superseded by the RC1 scripts/kit-nethunter root/proot implementation and host dry-run tests. The new direct chroot path is still NOT_PROVEN on the target until the current acceptance runbook is executed; the old device-tested PRoot session does not prove the new launcher.
 
-Historical device-verified Kali update (2026-12-20; prior launcher, not the RC1 code): the existing Kali GNU/Linux Rolling 2025.4 rootfs is at /data/local/tmp/kali/rootfs and PRoot is at /data/local/tmp/kali/bin/proot. Direct PRoot under Termux initially returned Function not implemented because Termux LD_PRELOAD was active; unsetting LD_PRELOAD and supplying a Termux-private libtalloc.so.2 copy resolved it. scripts/kit-nethunter now supports check --mode disu-proot and start --mode disu-proot --execute. This mode runs PRoot as Termux UID with guest UID 0 emulation, binds Android / at /android, and puts the DISU su shim first in guest PATH. Device execution verified id inside Kali as emulated UID 0, command -v su resolving to /android/data/local/tmp/disu/bin/su, and su -c id returning actual UID 0 in u:r:toolbox:s0. /android exposes the Android filesystem view, but ordinary PRoot operations retain Termux permissions; actual Android-root operations must explicitly use su -c. This is not a true chroot or a grant of raw kernel capabilities to the PRoot process. The ~/bin/nh-disu wrapper is installed. The old direct chroot remains killed and PRoot launched under DISU root still returns 137; true disu-root chroot mode remains fail-closed. The DISU broker remains admin UID 10347, Manager UID 10411, allow_all_cli=false, with the previously observed three grants; no grant was added. The protected persistent-grant sidecar remains unavailable to unprivileged inspection. The live ~/init broker-reconcile block was updated with a byte-for-byte backup; no broker, grant, mount, module or Kali rootfs runtime state was changed. The Termux-private libtalloc copy and nh-disu wrapper are user-space support artifacts.
+Historical device-verified Kali update (2026-12-20; prior launcher, not the RC1 code): the existing Kali GNU/Linux Rolling 2025.4 rootfs is at /data/local/tmp/kali/rootfs and PRoot is at /data/local/tmp/kali/bin/proot. Direct PRoot under Termux initially returned Function not implemented because Termux LD_PRELOAD was active; unsetting LD_PRELOAD and supplying a Termux-private libtalloc.so.2 copy resolved it. scripts/kit-nethunter supports check --mode disu-proot and start --mode proot --; the current nh-disu wrapper uses this supported PRoot interface and does not pass the obsolete --execute flag. This mode runs PRoot as Termux UID with guest UID 0 emulation, binds Android / at /android, and puts the DISU su shim first in guest PATH. Device execution verified id inside Kali as emulated UID 0, command -v su resolving to /android/data/local/tmp/disu/bin/su, and su -c id returning actual UID 0 in u:r:toolbox:s0. /android exposes the Android filesystem view, but ordinary PRoot operations retain Termux permissions; actual Android-root operations must explicitly use su -c. This is not a true chroot or a grant of raw kernel capabilities to the PRoot process. The ~/bin/nh-disu wrapper is installed. The old direct chroot remains killed and PRoot launched under DISU root still returns 137; true disu-root chroot mode remains fail-closed. The DISU broker remains admin UID 10347, Manager UID 10411, allow_all_cli=false, with the previously observed three grants; no grant was added. The protected persistent-grant sidecar remains unavailable to unprivileged inspection. The live ~/init broker-reconcile block was updated with a byte-for-byte backup; no broker, grant, mount, module or Kali rootfs runtime state was changed. The Termux-private libtalloc copy and nh-disu wrapper are user-space support artifacts.
 
 
 Historical init implementation before RC1: a read-only DISU health gate ran immediately after manual relay verification. RC1 removes that duplicate early gate and performs a single broker reconciliation after hosts/DNS validation. The new path verifies the staged manifest, copies the DEX/JNI/control client through DirtyInit, and invokes the existing broker-start helper, which keeps the healthy no-op and stale-socket/orphan-process refusal behavior. This new post-reboot path is not yet device-accepted.
@@ -446,12 +456,13 @@ Read-only SM-A146U reconnaissance is recorded in [notes/kernelsu-device-readines
 
 ## KSU-only recovery profile — 2026-12-25
 
-The Termux init entrypoint now defaults to a temporary KSU-only recovery profile: prefer an existing KernelSU su provider (UID 0 / u:r:ksu:s0), then fall back to the DirtyInit UID 0 / u:r:init:s0 relay and firmware-matched KernelSU preflight. It does not start OverlayFS, hosts binding, DISU, Broccoli DNS, Sui, or other optional integrations, and it does not enable or remove KernelSU modules. NeoZygisk and Sui currently retain their on-device disable
-markers.
+The Termux init entrypoint defaults to KSU-only recovery. If an existing KernelSU su provider is active, it uses --check-only and does not invoke ksud late-load or a module lifecycle. If KSU root is absent, it can use the verified DirtyInit fallback to load the firmware-matched KSU LKM. It does not start optional OverlayFS/hosts/DISU/DNS/Sui integrations or change module enable/disable markers. Sui and NeoZygisk remain disabled.
 
-To intentionally run the previous full integration chain:
+To reattach approved services after KSU rollback:
 
-    BROCCOLI_INIT_PROFILE=full bash "$HOME/init"
+    bash "$HOME/kit4initA145g/scripts/ksu-services-init.sh"
+
+This KSU-aware wrapper uses the read-only KSU preflight and preserves the resolver UID boundary. Current-boot service restoration is verified; post-reboot automatic restoration remains NOT_PROVEN.
 
 KernelSU's module manager remains available. Install and explicitly enable
 future modules through KernelSU Manager; do not manually remove disable
