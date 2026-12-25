@@ -451,7 +451,7 @@ Historical helper behavior: the broker-start helper was previously invoked direc
 The Android shell syntax check for the staged broker daemon launcher also passed under toolbox DEXEC; the temporary protected copy was hash-checked and removed. No second broker was launched.
 
 
-Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
+Kali launch shortcut: run `~/nh-disu` for an interactive shell (or `nh-disu` when `~/bin` is on PATH), or `~/nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. `scripts/ksu-services-init.sh` installs or repairs `~/nh-disu` as a symlink to `~/bin/nh-disu`; an unrelated pre-existing path is preserved with a timestamped backup. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
 
 ## KernelSU device-readiness checkpoint — 2026-12-21
 
