@@ -10,7 +10,7 @@ DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run *
 > remove KernelSU modules. The historical full-overlay/default-on instructions
 > below are retained for reference; they are not the current recovery default.
 > The full profile remains opt-in and has not been revalidated on the current
-> SELinux-Enforcing KSU boot.
+> current KSU boot.
 
 
 Historical full-profile commands below assume the DirtyInit init shell (`root@init:/ #`). For the current KSU-only recovery, run the Termux entrypoint at ~/init.

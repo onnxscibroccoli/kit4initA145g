@@ -90,4 +90,6 @@ NOT_PROVEN:
 
 The persisted Sui supervisor log repeatedly reported that it was waiting for Zygisk injection into the current SystemServer; those entries are warnings, not fatal exceptions. The captured Java FATAL EXCEPTION entries were from com.gardockt.termuxterminalwidget and its foreground-service start restriction, not from Sui. The KSU-only path therefore leaves Sui disabled without attributing the widget crash to Sui.
 
-After the LKM load, SELinux was Enforcing and both DirtyInit clients received connect(@dfi_init): Permission denied. The repaired init now prefers verified KernelSU su -M on subsequent runs and only uses DirtyInit as the pre-LKM fallback.
+After the LKM load, both DirtyInit clients returned connect(@dfi_init): Permission denied. SELinux observations differed by caller context: the Shizuku shell earlier reported Enforcing, while the final KSU root context reported Permissive. The cause of the relay denial is therefore NOT_PROVEN; the repaired init now prefers verified KernelSU su -M after LKM activation and uses DirtyInit only as the pre-LKM fallback.
+
+The final built-in KernelSU feature list showed su_compat, sulog, adb_root, and selinux_hide enabled, with kernel_umount disabled. These are KernelSU features, not installed modules; no explicit feature-set command was issued during this recovery.
