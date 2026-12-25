@@ -82,6 +82,28 @@ check_proot() {
   check_broker
 }
 
+# PRoot emulates guest UID 0 but cannot bypass Android DAC on the backing
+# rootfs. Kali commonly ships /root as 0700; because PRoot itself runs as the
+# Termux app UID, bash then cannot read /root/.bash_profile. Repair only the
+# guest home directory and its standard shell startup files through DISU.
+prepare_proot_home() {
+  local guest_home="$1/root" qhome command
+  [ -d "$guest_home" ] || return 0
+  if [ -r "$guest_home" ] && [ -x "$guest_home" ] \
+      && { [ ! -f "$guest_home/.bash_profile" ] || [ -r "$guest_home/.bash_profile" ]; } \
+      && { [ ! -f "$guest_home/.bashrc" ] || [ -r "$guest_home/.bashrc" ]; } \
+      && { [ ! -f "$guest_home/.profile" ] || [ -r "$guest_home/.profile" ]; }; then
+    return 0
+  fi
+  printf -v qhome '%q' "$guest_home"
+  command="home=$qhome; chmod 0755 \"\$home\"; for name in .bash_profile .bashrc .profile; do [ ! -f \"\$home/\$name\" ] || chmod 0644 \"\$home/\$name\"; done"
+  log "repairing Kali /root traversal and shell-profile read permissions through DISU"
+  "$DISU_SU" -u 0 -g 0 -c "$command" >/dev/null \
+    || die "cannot make Kali /root readable to the unprivileged PRoot host process" 77
+  [ -r "$guest_home" ] && [ -x "$guest_home" ] \
+    || die "Kali /root remains inaccessible after DISU permission repair" 77
+}
+
 
 check_root_chroot() {
   local rootfs="$1" command output caphex capvalue probe_rc
@@ -176,6 +198,7 @@ cmd_start() {
       printf 'CMD: %s\n' "$(quote_command "${args[@]}")"
       return 0
     fi
+    prepare_proot_home "$rootfs"
     mkdir -p "$PROOT_TMP_DIR"
     printf 'nameserver %s\n' "$DNS_SERVER" > "$PROOT_RESOLV_CONF"
     if [ "$DNS_SERVER" = 127.0.0.1 ]; then printf 'nameserver ::1\n' >> "$PROOT_RESOLV_CONF"; fi
