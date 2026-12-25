@@ -15,8 +15,8 @@ I added a human-readable quickstart covering:
 
 There is also a separate machine-readable setup contract for coding agents. It defines the required inputs, repository-side validation workflow, path layout, evidence labels, and actions agents must not take without the device owner's approval.
 
-**Start here:** [Human-readable self-service guide](XDA-QUICKSTART.md)  
-**For agents:** [Machine-readable setup contract](AGENT-SETUP.md)
+**Start here:** [Human-readable self-service guide](https://github.com/onnxscibroccoli/kit4initA145g/blob/main/docs/XDA-QUICKSTART.md)  
+**For agents:** [Machine-readable setup contract](https://github.com/onnxscibroccoli/kit4initA145g/blob/main/docs/AGENT-SETUP.md)
 
 The reference device is SM-A146U / Android 15 / A146USQUKEZJ3 / kernel 6.6.127. KernelSU LKM compatibility is device/kernel-specific; this is not a universal A14 binary or a claim that other variants are supported. Current baseline initialization is manual. Automatic post-reboot DirtyInit/KernelSU restoration is not claimed.
 
