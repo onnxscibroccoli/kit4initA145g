@@ -222,3 +222,20 @@ The current installed provider is NeoZygisk v2.4 build 289 / commit `08080ef`. I
 Current live observation: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemServer PID `1532`, SELinux Enforcing, monitor PID `26945`, Sui supervisor PID `26946`. Sui's correct wrapper is `/data/adb/modules/zygisk-sui/rish`; invoking it from the root diagnostic shell currently returns `Unable to acquire the binder of Sui`. This is consistent with the supervisor waiting for current-SystemServer injection. It is not proof that Sui is incompatible with the device. The previous reboot was manual, initiated by the device owner after the PIN was entered but the blurred lock screen did not transition to the home screen.
 
 Do not reboot or restart SystemServer as part of the build workflow. Preserve the installed Sui and NeoZygisk modules until the candidate is built, verified, staged through KernelSU's supported module-update path, and a separate activation window is safe.
+
+## Separate KSU-root and Sui-bridge acceptance gates
+
+The main-branch acceptance criteria are retained here explicitly:
+
+- KSU root: `su -M` returns UID 0 and `u:r:ksu:s0`; `/proc/modules` contains
+  `kernelsu`; `ksud -V` and `boot-info current-kmi` match the target build; and
+  the `su -M` mount namespace matches PID 1.
+- Sui shell bridge: `rish -c 'id -u'` responds within its timeout.
+- A successful KSU root gate does not prove Sui's SystemServer/SystemUI
+  injection, a permission prompt, Binder ping, allow/deny callback, or shell
+  authorization. Report those as separate gates; never infer them from KSU
+  root or from the Broccoli local root bridge.
+
+The current rollback baseline deliberately leaves Sui and NeoZygisk disabled;
+these criteria remain diagnostic/acceptance definitions, not instructions to
+enable either module.

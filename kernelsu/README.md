@@ -69,3 +69,16 @@ The LKM gate and KSU root handoff gate are separate. If Sui/rish is unavailable,
 Full procedures and evidence boundaries:
 - `docs/KERNELSU-POST-DIRTYINIT.md`
 - `docs/ZYGISK-RUNTIME-ACCEPTANCE.md`
+
+## Baseline alpha — manual integrated init (2026-12-25)
+
+After SamsungRootKit and DirtyInit are manually prepared, the supported
+operator entrypoint is `~/init`. Its default `integrated` profile verifies an
+existing KSU `su -M` root shell in check-only mode, or uses the verified
+DirtyInit relay and firmware-matched ensure path if KSU `su` is not available.
+It then invokes `scripts/ksu-services-init.sh` to reconcile OverlayFS, the
+approved SHA-pinned hosts bind, Broccoli ad-block DNS, DISU, and the Kali PRoot
+launcher. No Termux:Boot hook or automatic reattachment is part of this design.
+Sui and NeoZygisk remain disabled in the rollback baseline; Shizuku is an
+independent service. See `docs/BASELINE-ALPHA-MANUAL-INIT.md` for the device
+profile, safety gates, and validation evidence.

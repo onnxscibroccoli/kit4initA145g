@@ -207,3 +207,14 @@ Upstream references:
 - GitHub Actions run #51686349055 completed 4/4 green: Shell/Python regression suite, SM-A146U KernelSU LKM, DEX loader JAR and libksud.so C ABI/JNI.
 - The Shell/Python suite includes the post-fs-data-before-late-load ordering, missing-marker repair, current SystemServer marker checks, and the negative case that rejects Sui readiness while global kernel_umount is enabled.
 - This is complete repository-side validation. It does not substitute for the still-pending live device injection, Binder and rish acceptance.
+
+## Historical pre-rollback observation preserved during main reconciliation
+
+The 2026-12-24 main-branch diagnostic recorded a transient pre-restart state in
+which WindowManager reported `mKeyguardShowing=false` and `inputRestricted=false`,
+while TrustManager reported `deviceLocked=0`. A targeted `ctl.restart zygote`
+request returned 0, but post-restart PID, marker, Binder-service, and keypad
+verification were not captured. This is historical evidence only; it is not a
+current lockscreen acceptance and does not authorize a reboot. The missing PIN
+keypad remains a reboot safety gate until normal credential entry is visibly
+available and confirmed by the device owner.
