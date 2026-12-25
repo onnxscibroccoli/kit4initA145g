@@ -5,6 +5,84 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ ! -d "$SCRIPT_DIR/scripts" ] && [ -d "$HOME/kit4initA145g/scripts" ]; then
   SCRIPT_DIR="$HOME/kit4initA145g"
 fi
+
+# Safe recovery profile: initialize KernelSU only. The previous full stack is
+# retained below and is opt-in with BROCCOLI_INIT_PROFILE=full.
+INIT_PROFILE="${BROCCOLI_INIT_PROFILE:-ksu-only}"
+case "$INIT_PROFILE" in
+  ksu-only)
+    ksu_status() { printf 'STATUS:%s %s\n' "$1" "$2"; }
+    ksu_fail() { ksu_status failed-safely "$*"; exit 1; }
+    KSU_PREFLIGHT="${BROCCOLI_KSU_PREFLIGHT:-$SCRIPT_DIR/scripts/kernelsu-preflight.sh}"
+    [ -f "$KSU_PREFLIGHT" ] || ksu_fail "KernelSU preflight missing: $KSU_PREFLIGHT"
+    KSU_SU_TIMEOUT="${KSU_SU_TIMEOUT_SECONDS:-8}"
+    case "$KSU_SU_TIMEOUT" in ''|*[!0-9]*) ksu_fail "invalid KSU_SU_TIMEOUT_SECONDS: $KSU_SU_TIMEOUT" ;; esac
+    [ "$KSU_SU_TIMEOUT" -ge 1 ] && [ "$KSU_SU_TIMEOUT" -le 30 ] || ksu_fail "KSU_SU_TIMEOUT_SECONDS must be 1..30"
+
+    # Once the LKM is active, SELinux may be Enforcing and the temporary
+    # init-context DirtyInit socket can be denied. Prefer a verified KSU su
+    # provider before requiring the fallback relay.
+    KSU_SU_CANDIDATE=""
+    KSU_CANDIDATES=()
+    if [ -n "${KSU_SU_BIN:-}" ]; then
+      KSU_CANDIDATES+=("$KSU_SU_BIN")
+    elif [ -n "${KSU_SU_CANDIDATES:-}" ]; then
+      IFS=: read -r -a KSU_CANDIDATES <<< "$KSU_SU_CANDIDATES"
+    else
+      KSU_CANDIDATES+=(/data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su)
+    fi
+    for candidate in "${KSU_CANDIDATES[@]}"; do
+      [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+      probe_file="$(mktemp "${TMPDIR:-$HOME}/.init-ksu-probe.XXXXXX")" || ksu_fail "cannot create KSU probe file"
+      if timeout "$KSU_SU_TIMEOUT" "$candidate" -M -c 'id -u; id -Z' >"$probe_file" 2>&1; then
+        probe="$(cat "$probe_file" 2>/dev/null || true)"
+      else
+        probe=""
+      fi
+      rm -f "$probe_file"
+      if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+         printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+        KSU_SU_CANDIDATE="$candidate"
+        break
+      fi
+    done
+
+    export KSU_SKIP_SUI_CHECK=1
+    ksu_status initialized "KSU-only profile; optional OverlayFS, hosts, DISU, DNS and Sui startup/probes bypassed"
+    ksu_status preserved "existing KernelSU module payloads and disable markers are not modified"
+    if [ -n "$KSU_SU_CANDIDATE" ]; then
+      export KSU_SU_BIN="$KSU_SU_CANDIDATE"
+      export KSU_SU_CANDIDATES="$KSU_SU_CANDIDATE"
+      ksu_status root-verified "provider=$KSU_SU_CANDIDATE; UID=0; u:r:ksu:s0"
+      bash "$KSU_PREFLIGHT" --ensure || ksu_fail "KernelSU preflight/late-load failed"
+      ksu_status initialized "KernelSU root and module lifecycle checked; module installation/enablement remain available"
+      exit 0
+    fi
+
+    RELAY="${KSU_DIRTYINIT:-${BROCCOLI_DIRTYINIT_BIN:-${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}}}"
+    DEXEC_BIN="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit-stable-v2}"
+    [ -x "$RELAY" ] || ksu_fail "no verified KSU su provider and DirtyInit relay missing/not executable: $RELAY"
+    [ -x "$DEXEC_BIN" ] || ksu_fail "stable DirtyInit DEXEC missing/not executable: $DEXEC_BIN"
+    IDENTITY="$("$RELAY" id 2>&1)" || ksu_fail "DirtyInit identity check failed: $IDENTITY"
+    printf '%s\n' "$IDENTITY" | grep -Fq 'uid=0(root)' || ksu_fail "DirtyInit relay is not UID 0"
+    printf '%s\n' "$IDENTITY" | grep -Fq 'context=u:r:init:s0' || ksu_fail "DirtyInit relay is not u:r:init:s0"
+    export KSU_DIRTYINIT="$RELAY"
+    export BROCCOLI_DEXEC_BIN="$DEXEC_BIN"
+    ksu_status relay-verified "DirtyInit UID=0; u:r:init:s0; fallback provider selected"
+    bash "$KSU_PREFLIGHT" --ensure || ksu_fail "KernelSU preflight/load failed"
+    ksu_status initialized "KernelSU preflight completed; module installation and enablement remain available through KernelSU"
+    exit 0
+    ;;
+  full)
+    printf 'STATUS:profile full legacy OverlayFS/hosts/DISU/DNS profile explicitly selected\n'
+    ;;
+  *)
+    printf 'ERROR: invalid BROCCOLI_INIT_PROFILE=%s (expected ksu-only or full)\n' "$INIT_PROFILE" >&2
+    exit 64
+    ;;
+esac
+
+# FULL_PROFILE_BEGIN: legacy OverlayFS/hosts/DISU/DNS reconciliation.
 DIRTYINIT="${BROCCOLI_DEXEC_BIN:-$HOME/dirtyinit}"
 resolve_dns_start() {
   if [ -n "${BROCCOLI_DNS_START:-}" ]; then

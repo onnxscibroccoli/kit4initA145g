@@ -2,6 +2,17 @@
 
 DirtyInit shell does **not** accept multi-line paste (segfaults). Copy and run **each command separately**.
 
+> **CURRENT RECOVERY NOTICE — 2026-12-25:** The normal Termux entrypoint at
+> ~/init currently defaults to the temporary KSU-only recovery profile. It
+> prefers an already-verified KernelSU su -M root provider and uses
+> stable-v2 DirtyInit only as the pre-LKM fallback. It does not start optional
+> OverlayFS, hosts, DISU, DNS, or Sui integrations, and it does not enable or
+> remove KernelSU modules. The historical full-overlay/default-on instructions
+> below are retained for reference; they are not the current recovery default.
+> The full profile remains opt-in and has not been revalidated on the current
+> SELinux-Enforcing KSU boot.
+
+
 All commands below are run inside the DirtyInit init shell (`root@init:/ #`).
 
 ## Prerequisites
@@ -10,7 +21,7 @@ All commands below are run inside the DirtyInit init shell (`root@init:/ #`).
 - DirtyInit launched from Termux: `~/dirtyinit`
 - Scratch partition already present at `/dev/.overlay` (loop device).
 
-## Working Overlays (full OverlayFS)
+## Working Overlays (legacy full integration profile; opt-in only)
 
 These succeed:
 
@@ -137,7 +148,7 @@ ls -l /system/bin/ksud
 
 This does **not** load the kernel module by itself; it only makes the userspace binary visible. Full KernelSU still requires the correct module and late-load path that SamsungRootKit is designed to handle. Test carefully.
 
-## Persistence
+## Persistence — legacy full integration profile
 
 Bind-mounts and overlays do **not** survive reboot. The repository now includes an idempotent Termux bootstrap script at [init](init).
 
@@ -151,7 +162,7 @@ chmod 700 ~/init
 
 The script checks current overlay status and skips already-active mounts. If the scratch filesystem is not mounted, the first `overlay setup /vendor` attaches the existing `/data/media/0/overlay_scratch.img` through a free loop device and mounts it at `/dev/.overlay`. It then activates `/vendor`, `/system_ext`, and `/product`. The bootstrap does not format, replace, or shrink the image; a smaller valid image may be extended to the configured size.
 
-The approved staged hosts candidate is mandatory default-on. `~/init` verifies SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954` before file-level binding it to `/system/etc/hosts`. There is no normal opt-out or stock-hosts fallback. A missing candidate or hash mismatch fails closed while preserving any already-active filtering mount.
+In the legacy full profile, the approved staged hosts candidate is mandatory default-on. `~/init` verifies SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954` before file-level binding it to `/system/etc/hosts`. There is no normal opt-out or stock-hosts fallback. A missing candidate or hash mismatch fails closed while preserving any already-active filtering mount.
 
 A periodic Termux runsv backup service maintains one verified last-known-good image at `/storage/3639-6563/overlay-backups/overlay_scratch.img.LKG` plus its `.sha256` manifest. It freezes `/dev/.overlay` through the already-running manual relay, copies, compares SHA-256, runs offline `e2fsck -fn` on the copy, thaws, and atomically replaces the LKG. The older timestamped recovery image is retained. The Termux:Boot hook only starts the unprivileged supervisor and requests a backup; it does not create root or start DirtyInit. For restore, `~/bin/overlay-image-restore --confirm I_ACCEPT_OVERLAY_RESTORE` refuses while mounted. See [the recovery and backup log](notes/overlay-image-recovery-backup-20261218.md).
 
@@ -159,7 +170,7 @@ The bootstrap assumes the DirtyInit CLI is available at `$HOME/dirtyinit`, Samsu
 
 ## Cleanup (historical only — do not use in normal operation)
 
-Do not unmount `/system/etc/hosts` or `/system/etc` as a cleanup step. The approved hosts bind and Broccoli DNS are required default-on services. Any emergency maintenance exception must be separately authorized, audited, and followed by restoration and verification of the required defaults.
+Do not unmount `/system/etc/hosts` or `/system/etc` as a cleanup step. The approved hosts bind and Broccoli DNS are required default-on services in the full integration profile. Any emergency maintenance exception must be separately authorized, audited, and followed by restoration and verification of the required defaults.
 
 ```bash
 overlay teardown /vendor
@@ -203,13 +214,13 @@ Device: SM-A146U, Android 15 / A146USQUKEZJ3, kernel 6.6.127.
 **Disclaimer**: Research / educational use only. Temporary root. Use at your own risk.
 
 
-## Current default-on behavior — 2026-12-18
+## Historical full-profile default-on behavior — 2026-12-18 (temporarily bypassed by KSU-only recovery)
 
 Run `~/init` from Termux only after the manual DirtyInit relay is live. It verifies the relay identity, checks/recoveries the unmounted scratch image from the manifest-verified SD LKG when needed, verifies the three OverlayFS targets, activates the approved hosts file as a mandatory default, starts the complete existing DNS stack, and tests blocked and upstream DNS answers. It then attempts a frozen, verified single-LKG backup. If freezing `/dev/.overlay` fails, the bootstrap reports the backup as deferred, retains the previous LKG, and still completes the already-verified filtering startup; it never copies a live mounted image. There is no `--disable-hosts` option. Do not run `e2fsck` against the mounted source image.
 
 Recovery regression tests: `scripts/test-overlay-image-recover`. The helper uses isolated temporary ext4 fixtures and covers missing/corrupt recovery, mounted-image refusal, and invalid-manifest failure.
 
 
-## Normative default-on policy — 2026-12-19
+## Normative full-profile default-on policy — 2026-12-19
 
-This section supersedes historical reconciliation entries that describe stock hosts as current or permitted normal state. The approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) must be bound at `/system/etc/hosts` on every successful normal bootstrap, and Broccoli DNS must start and pass its listener/query checks. Do not remove the bind, fall back to stock hosts, disable the DNS orchestrator, or introduce a `--disable-hosts` switch. If the approved candidate or resolver is unavailable, report failure/degraded status and preserve the existing filtering state; never silently downgrade. See [the normative policy and companion roadmap](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).
+This policy applies when the full integration profile is intentionally selected. The temporary KSU-only recovery profile bypasses service startup/reconciliation while preserving any already-active filtering state. The approved hosts candidate (SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`) must be bound at `/system/etc/hosts` on every successful normal bootstrap, and Broccoli DNS must start and pass its listener/query checks. Do not remove the bind, fall back to stock hosts, disable the DNS orchestrator, or introduce a `--disable-hosts` switch. If the approved candidate or resolver is unavailable, report failure/degraded status and preserve the existing filtering state; never silently downgrade. See [the normative policy and companion roadmap](docs/CORE-DEFAULTS-AND-COMPANION-MODULE-MANAGER.md).

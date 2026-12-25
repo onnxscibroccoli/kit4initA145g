@@ -35,6 +35,10 @@ cat > "$TMP/su" <<'SH'
 case "$*" in
   *late-load*) echo 'KSUD_LATE_LOAD_TEST_OK'; exit 0 ;;
 esac
+if [ "${KSU_TEST_SU_DAEMON:-0}" = 1 ]; then
+  (sleep 5) &
+  echo "$!" >> "$KSU_TEST_DAEMON_PID_FILE"
+fi
 if [ "${KSU_TEST_SU_FAIL:-0}" = 1 ] && [ ! -f "${KSU_TEST_LKM_LOADED:-/nonexistent}" ]; then exit 1; fi
 cat "$KSU_TEST_SU_OUTPUT"
 SH
@@ -88,10 +92,32 @@ grep -Fq 'KSU:SUI_HANDOFF_NOT_PROVEN' "$TMP/fast.out"
 [ -f "$KSU_LATE_LOAD_MARKER" ]
 grep -Fq 'KSUD_LATE_LOAD_TEST_OK' "$KSU_LATE_LOAD_LOG"
 
+# A su helper may leave a background child holding stdout open. Capture
+# output to a file so command substitution cannot hang waiting for pipe EOF.
+export KSU_TEST_SU_DAEMON=1
+export KSU_TEST_DAEMON_PID_FILE="$TMP/daemon-pids"
+rm -f "$KSU_LATE_LOAD_MARKER" "$KSU_TEST_DAEMON_PID_FILE"
+daemon_start=$SECONDS
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/daemon-capture.out"
+daemon_elapsed=$((SECONDS-daemon_start))
+[ "$daemon_elapsed" -lt 3 ]
+grep -Fq 'KSU:ROOT_VERIFIED' "$TMP/daemon-capture.out"
+grep -Fq 'KSU:LATE_LOAD_VERIFIED' "$TMP/daemon-capture.out"
+while read -r daemon_pid; do kill "$daemon_pid" 2>/dev/null || true; done < "$KSU_TEST_DAEMON_PID_FILE"
+export KSU_TEST_SU_DAEMON=0
+
 # A responsive Sui rish endpoint is reported separately from KSU root.
 export KSU_RISH_BIN="$TMP/rish-good"
 bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/sui.out"
 grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui.out"
+
+# KSU-only recovery explicitly skips the Sui/rish probe without changing KSU.
+export KSU_SKIP_SUI_CHECK=1
+export KSU_RISH_BIN="$TMP/rish-good"
+bash "$ROOT/scripts/kernelsu-preflight.sh" --ensure > "$TMP/sui-skipped.out"
+grep -Fq 'KSU:SUI_CHECK_SKIPPED' "$TMP/sui-skipped.out"
+! grep -Fq 'KSU:SUI_RISH_RESPONDING' "$TMP/sui-skipped.out"
+unset KSU_SKIP_SUI_CHECK
 
 # If KSU root is not yet available, the native loader runs only after the
 # DirtyInit init-context gate; the resulting su root is then verified.
