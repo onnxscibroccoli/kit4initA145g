@@ -80,7 +80,7 @@ The desktop restart completed and the following checks passed:
 - Relay: `127.0.0.1:21117`
 - VNC: `127.0.0.1:5901`
 
-The X11 window tree now contains `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `Thunar`, and the RustDesk tray. `xfconf-query` reads back `Adwaita` for both the GTK theme and icon theme. Display :1 remains 1280x720.
+The X11 window tree now contains `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `Thunar`, and the RustDesk tray. `xfconf-query` reads back `Adwaita` for both the GTK theme and icon theme. Display :1 remains 1280x720. A fresh `xwd -root` capture from the live :1 display produced a 1280x720 framebuffer (3,689,472 pixel bytes); 504,215 bytes were nonzero and all 256 byte values were present. This verifies that the XFCE session is drawing pixels in the X server, independently of RustDesk's failing capture backend.
 
 No SELinux mode change was made. The RustDesk password, peer trust state, hbbs/hbbr keys, rendezvous/relay configuration, and loopback-only firewall policy were not changed.
 
@@ -104,6 +104,7 @@ The workflows were YAML-parsed and the static patch/deployment guard suite passe
 | XFCE startup script selects XFCE instead of TWM | `VERIFIED_BY_EXECUTION` |
 | Required supporting XFCE/icon/Thunar/Polkit packages installed | `VERIFIED_BY_EXECUTION` |
 | XFCE session, panel, desktop manager, WM, Thunar and RustDesk tray visible in X11 tree | `VERIFIED_BY_EXECUTION` |
+| XWD 1280x720 framebuffer contains nonzero pixel data | `VERIFIED_BY_EXECUTION` |
 | Adwaita GTK/icon theme selected | `VERIFIED_BY_EXECUTION` |
 | VNC :1 / X11 1280x720 | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
