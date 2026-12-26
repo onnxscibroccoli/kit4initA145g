@@ -73,8 +73,12 @@ jobs:
       - name: Verify vendored OpenSSL feature selection
         working-directory: upstream/rustdesk-server
         run: |
+          cargo update -p ed25519 --precise 1.5.3
           cargo tree --target "$TARGET" -e features -i openssl | tee "$RUNNER_TEMP/openssl-features.txt"
           grep -Fq 'feature "vendored"' "$RUNNER_TEMP/openssl-features.txt"
+          cargo tree --target "$TARGET" -i ed25519 | tee "$RUNNER_TEMP/ed25519-tree.txt"
+          grep -Fq 'ed25519 v1.5.3' "$RUNNER_TEMP/ed25519-tree.txt"
+          grep -Fq 'signature v1.6.4' "$RUNNER_TEMP/ed25519-tree.txt"
 
       - name: Build static ARM64 hbbs and hbbr
         working-directory: upstream/rustdesk-server
@@ -86,7 +90,7 @@ jobs:
         run: |
           rustc --version
           cargo --version
-          cargo build --release --target "$TARGET" --bin hbbs --bin hbbr
+          cargo build --release --locked --target "$TARGET" --bin hbbs --bin hbbr
 
       - name: Run hbb_common KX unit tests
         working-directory: upstream/rustdesk-server
@@ -95,7 +99,7 @@ jobs:
           CC_aarch64_unknown_linux_musl: musl-gcc
           CARGO_BUILD_JOBS: 4
         run: |
-          cargo test --target "$TARGET" -p hbb_common --lib tcp::tests:: -- --nocapture
+          cargo test --locked --target "$TARGET" -p hbb_common --lib tcp::tests:: -- --nocapture
 
       - name: Verify ABI, static linkage, versions and hashes
         working-directory: upstream/rustdesk-server
@@ -132,6 +136,8 @@ jobs:
             echo "IMPORT_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" | awk '{print $1}')"
             echo "OPENSSL_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch" | awk '{print $1}')"
             echo "OPENSSL=VENDORED_STATIC"
+            echo "ED25519=1.5.3"
+            echo "SIGNATURE=1.6.4"
             echo "LINKAGE=STATIC_NO_INTERP_NO_DT_NEEDED"
           } > dist/build-manifest.txt
           (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch rustdesk-server-kxv1-vendored-openssl.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
