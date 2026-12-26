@@ -2,6 +2,10 @@
 
 Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 temporary root) on Samsung Galaxy A14 series, focused on **SM-A146U** (Galaxy A14 5G Verizon) and related **A145G** variants.
 
+## NetHunter RustDesk local feature
+
+The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. The 2026-12-26 checkpoint verifies the server daemon, GUI, IPC, permanent-password configuration, and loopback rendezvous/relay; Android-client authentication and interactive input/rendering remain pending. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for the evidence and remaining acceptance test.
+
 ## Upstream
 
 - **DirtyInit**: https://github.com/combeng6th/DirtyInit (forked to https://github.com/onnxscibroccoli/DirtyInit)

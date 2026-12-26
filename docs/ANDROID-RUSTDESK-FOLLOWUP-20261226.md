@@ -314,3 +314,14 @@ bash -n for the new supervisor, password helper, and start wrapper; sh -n for xs
 - Stop: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh stop
 
 Keep PR #10 draft until a successful authenticated Android session and the reconnect/soak acceptance checks are recorded.
+
+
+## RustDesk authentication checkpoint — 2026-12-26
+
+**Authentication configuration: VERIFIED_BY_EXECUTION. End-to-end Android client login: NOT_YET_VERIFIED.**
+
+After the RustDesk IPC daemon was confirmed ready, the permanent-password helper completed its configuration path. A fresh read-only status check returned `RUSTDESK_PASSWORD_CONFIGURED=YES`, `RUSTDESK_APPROVE_MODE=password`, and `RUSTDESK_VERIFICATION_METHOD=use-permanent-password`; the helper exited 0. The supervisor status independently confirmed the RustDesk server daemon and GUI running, IPC ready, KSU UID 0 verified for PRoot host operations, and TigerVNC display `:1` / RFB port `5901` running. Rendezvous and relay remain loopback-only at `127.0.0.1:21116` and `127.0.0.1:21117`.
+
+The Android screenshots showing `Wrong password` were captured before this successful password-configuration verification. Retry the existing Android RustDesk peer connection and enter the operator-selected temporary password in the RustDesk password dialog. Do not place the password in shell history, logs, Git, or this document. A successful server-side configuration check does not prove that the Android app has authenticated; that final interactive test and remote keyboard/mouse/rendering test remain pending operator confirmation.
+
+No RustDesk keys, rendezvous/relay settings, firewall policy, Android app data, or unrelated working-tree changes were modified by this authentication checkpoint. Existing unrelated modified scripts and generated files on `feat/nethunter-rustdesk-local` were left untouched.
