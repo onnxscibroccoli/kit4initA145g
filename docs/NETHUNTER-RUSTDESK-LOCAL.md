@@ -80,7 +80,7 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 - Initial detached-process smoke test started hbbs/hbbr and TCP loopback checks passed on 21116 and 21117; a later status check found those detached processes had exited. The versioned manager was therefore changed to use the device's existing runit supervisor rather than relying on detached shells.
 - The device has `termux-services` 0.13-1 installed and an active `runsvdir`.
 - The versioned runit manager was downloaded from immutable Git commit `0198f643e8f8ca8b1a6c3e07e2710ac836affd24`; its Git blob SHA-1 was checked against the repository before installation.
-- `rustdesk-hbbs` and `rustdesk-hbbr` are now supervised by runit. `sv status` reported both as `run`; loopback TCP checks passed on 21116 and 21117 after the manager command exited.
+- `rustdesk-hbbs` and `rustdesk-hbbr` are now supervised by runit. A follow-up check 258 seconds after startup reported both as `run`; loopback TCP checks passed on 21116 and 21117 after the manager command exited.
 - The manager verified hbbs relay target `127.0.0.1:21117` and verified the hbbr process command line includes `-k` with the exact server public key.
 - IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed root verification: six INPUT hooks per address family, with loopback ACCEPT followed by DROP for all other ingress to RustDesk ports.
 - RustDesk server identity is persisted locally; private key remains under the phone's local server directory.
