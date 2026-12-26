@@ -5,12 +5,15 @@ set -eu
 
 HOME_TERMUX="/data/data/com.termux/files/home"
 PREFIX="/data/data/com.termux/files/usr"
+PATH="/system/bin:/system/xbin:$PREFIX/bin:$PATH"
+export PATH
 BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
 SERVER_DIR="$BASE/server"
 LOG_DIR="$BASE/logs"
 STATE_DIR="$BASE/state"
 BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
 DISU_SU="/data/local/tmp/disu/bin/su"
+KSU_SU="${KIT_KSU_SU_BIN:-$(command -v su 2>/dev/null || true)}"
 SCRIPT_PATH="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
 SVDIR="$PREFIX/var/service"
 HBBS_SERVICE="$SVDIR/rustdesk-hbbs"
@@ -80,7 +83,16 @@ mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 
 root_fw() {
-  [ -x "$DISU_SU" ] || { echo "DISU root bridge unavailable" >&2; return 69; }
+  if [ "$(id -u)" = 0 ]; then
+    sh "$SCRIPT_PATH" firewall "$1"
+    return $?
+  fi
+  if [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] &&
+     [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ]; then
+    "$KSU_SU" -M -c "sh '$SCRIPT_PATH' firewall '$1'"
+    return $?
+  fi
+  [ -x "$DISU_SU" ] || { echo "KSU and DISU root bridges unavailable" >&2; return 69; }
   "$DISU_SU" -u 0 -g 0 -c "sh '$SCRIPT_PATH' firewall '$1'"
 }
 resource_guard() {
@@ -90,8 +102,10 @@ resource_guard() {
     echo "RUSTDESK_SERVER_START=BLOCKED_RESOURCE_METRICS_UNAVAILABLE" >&2
     return 78
   }
-  if [ "$mem_available" -lt 512000 ] || [ "$swap_free" -lt 1228800 ]; then
-    echo "RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY MemAvailable_kB=$mem_available SwapFree_kB=$swap_free"
+  min_mem="${RUSTDESK_SERVER_MIN_MEM_AVAILABLE_KB:-262144}"
+  min_swap="${RUSTDESK_SERVER_MIN_SWAP_FREE_KB:-524288}"
+  if [ "$mem_available" -lt "$min_mem" ] || [ "$swap_free" -lt "$min_swap" ]; then
+    echo "RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY MemAvailable_kB=$mem_available SwapFree_kB=$swap_free required_mem_kB=$min_mem required_swap_kB=$min_swap"
     return 75
   fi
   echo "RUSTDESK_SERVER_RESOURCE_GUARD=PASS MemAvailable_kB=$mem_available SwapFree_kB=$swap_free"
@@ -125,7 +139,7 @@ service_up() {
   svc="$1"
   out="$(sv status "$svc" 2>&1 || :)"
   printf '%s\n' "$out"
-  case "$out" in run:*) return 0 ;; *) return 1 ;; esac
+  case "$out" in *"normally down"*) return 1 ;; run:*) return 0 ;; *) return 1 ;; esac
 }
 install_services() {
   command -v sv >/dev/null 2>&1 || { echo "termux-services/sv is missing" >&2; return 69; }
@@ -189,6 +203,12 @@ status() {
   echo "=== LOCAL RUSTDESK STATUS (runit) ==="
   service_up "$HBBS_SERVICE" || rc=1
   service_up "$HBBR_SERVICE" || rc=1
+  if [ -e "$HBBS_SERVICE/down" ] || [ -e "$HBBR_SERVICE/down" ]; then
+    echo "RUSTDESK_RUNIT_AUTORESTART=DISABLED"
+    rc=1
+  else
+    echo "RUSTDESK_RUNIT_AUTORESTART=ENABLED"
+  fi
   root_fw check || rc=1
   tcp_up 21116 && echo HBBS_TCP_21116=PASS || { echo HBBS_TCP_21116=FAIL; rc=1; }
   tcp_up 21117 && echo HBBR_TCP_21117=PASS || { echo HBBR_TCP_21117=FAIL; rc=1; }
@@ -202,9 +222,11 @@ start_server() {
   if status >/dev/null 2>&1; then status; return 0; fi
   install_services
   root_fw apply
+  rm -f "$HBBS_SERVICE/down" "$HBBR_SERVICE/down"
   sv up "$HBBS_SERVICE"
   if ! wait_port_state 21116 up || [ ! -s "$SERVER_DIR/id_ed25519.pub" ]; then
     echo "hbbs failed to become ready; inspect logs/hbbs.log" >&2
+    touch "$HBBS_SERVICE/down" "$HBBR_SERVICE/down"
     sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
     root_fw remove || :
     exit 1
@@ -214,6 +236,7 @@ start_server() {
   sv up "$HBBR_SERVICE"
   if ! wait_port_state 21117 up; then
     echo "hbbr failed to become ready; inspect logs/hbbr.log" >&2
+    touch "$HBBS_SERVICE/down" "$HBBR_SERVICE/down"
     sv down "$HBBR_SERVICE" >/dev/null 2>&1 || :
     sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
     root_fw remove || :
@@ -223,6 +246,8 @@ start_server() {
   status
 }
 stop_server() {
+  [ ! -d "$HBBS_SERVICE" ] || touch "$HBBS_SERVICE/down"
+  [ ! -d "$HBBR_SERVICE" ] || touch "$HBBR_SERVICE/down"
   [ ! -d "$HBBS_SERVICE" ] || sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
   [ ! -d "$HBBR_SERVICE" ] || sv down "$HBBR_SERVICE" >/dev/null 2>&1 || :
   wait_port_state 21116 down || { echo "hbbs listener remains; keeping firewall" >&2; exit 1; }

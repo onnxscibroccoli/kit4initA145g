@@ -11,9 +11,16 @@ IPC_HOST="$ROOTFS/tmp/RustDesk-0/ipc"
 SERVER_LOG="$ROOTFS/root/rd-chroot-server.log"
 GUI_LOG="$ROOTFS/root/rd-chroot-gui.log"
 
-server_pid() { ps -A -o pid,comm,args | awk '$2=="rustdesk" && $0 ~ /--server/ {print $1; exit}'; }
-gui_pid() { ps -A -o pid,comm,args | awk '$2=="rustdesk" && $0 !~ /--server/ {print $1; exit}'; }
+server_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--server/ {print $1; exit}'; }
+# RustDesk's --server process can own the long-lived --tray child. Once the
+# Ayatana AppIndicator runtime is installed, that non-zombie tray is a valid
+# GUI endpoint; do not misclassify it as absent and restart the VNC session.
+gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server/ {print $1; exit}'; }
 ipc_ready() { [ -S "$IPC_HOST" ] && grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; }
+display_ready() {
+  [ -S "$ROOTFS/tmp/.X11-unix/X1" ] || return 1
+  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 3s /usr/bin/xdpyinfo >/dev/null 2>&1
+}
 ensure_proc() {
   mkdir -p "$ROOTFS/proc"
   if ! grep -Fq " $ROOTFS/proc " /proc/mounts; then mount --bind /proc "$ROOTFS/proc"; fi
@@ -41,23 +48,44 @@ start_server() {
   done
 }
 start_gui() {
-  local pid
+  local pid n
+  if ! chroot "$ROOTFS" /usr/sbin/ldconfig -p 2>/dev/null | grep -Eq 'libayatana-appindicator3.so.1|libappindicator3.so.1'; then
+    echo "RUSTDESK_APPINDICATOR=NOT_INSTALLED"
+    return 1
+  fi
+  echo "RUSTDESK_APPINDICATOR=READY"
+  display_ready || { echo "RUSTDESK_GUI=BLOCKED_DISPLAY_NOT_READY"; return 1; }
   pid="$(gui_pid || true)"
   if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; return 0; fi
-  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib /usr/bin/dbus-run-session -- "$RD_BIN" >"$GUI_LOG" 2>&1 </dev/null &
-  sleep 4
-  pid="$(gui_pid || true)"
-  if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; else echo "RUSTDESK_GUI=NOT_RUNNING (tray warning may be nonfatal)"; tail -20 "$GUI_LOG" || true; fi
+  mkdir -p "$ROOTFS/tmp/runtime-root-rustdesk"
+  chmod 700 "$ROOTFS/tmp/runtime-root-rustdesk"
+  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk XDG_DATA_DIRS=/usr/local/share:/usr/share GDK_BACKEND=x11 GTK_USE_PORTAL=0 LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib RUST_LOG=info /usr/bin/dbus-run-session -- "$RD_BIN" >"$GUI_LOG" 2>&1 </dev/null &
+  n=0
+  while [ "$n" -lt 48 ]; do
+    pid="$(gui_pid || true)"
+    if [ -n "$pid" ]; then
+      sleep 1
+      pid="$(gui_pid || true)"
+      if [ -n "$pid" ]; then echo "RUSTDESK_GUI=STARTED pid=$pid"; return 0; fi
+    fi
+    n=$((n+1))
+    sleep 0.25
+  done
+  echo "RUSTDESK_GUI=NOT_RUNNING"
+  tail -60 "$GUI_LOG" || true
+  return 1
 }
 status_root() {
-  local pid
+  local pid rc=0
   pid="$(server_pid || true)"
-  if [ -n "$pid" ]; then echo "RUSTDESK_SERVER=RUNNING pid=$pid"; else echo "RUSTDESK_SERVER=STOPPED"; fi
-  if ipc_ready; then echo "RUSTDESK_MAIN_IPC=READY"; else echo "RUSTDESK_MAIN_IPC=NOT_READY"; fi
+  if [ -n "$pid" ]; then echo "RUSTDESK_SERVER=RUNNING pid=$pid"; else echo "RUSTDESK_SERVER=STOPPED"; rc=1; fi
+  if ipc_ready; then echo "RUSTDESK_MAIN_IPC=READY"; else echo "RUSTDESK_MAIN_IPC=NOT_READY"; rc=1; fi
+  if chroot "$ROOTFS" /usr/sbin/ldconfig -p 2>/dev/null | grep -Eq 'libayatana-appindicator3.so.1|libappindicator3.so.1'; then echo "RUSTDESK_APPINDICATOR=READY"; else echo "RUSTDESK_APPINDICATOR=NOT_READY"; rc=1; fi
+  if display_ready; then echo "RUSTDESK_DISPLAY=READY"; else echo "RUSTDESK_DISPLAY=NOT_READY"; rc=1; fi
   pid="$(gui_pid || true)"
-  if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; else echo "RUSTDESK_GUI=NOT_RUNNING"; fi
+  if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; else echo "RUSTDESK_GUI=NOT_RUNNING"; rc=1; fi
   chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin /usr/bin/python3 -c 'import pathlib,tomllib; r=pathlib.Path("/root/.config/rustdesk"); a=tomllib.loads((r/"RustDesk.toml").read_text()); b=tomllib.loads((r/("RustDesk"+"2.toml")).read_text()).get("options",{}); print("RUSTDESK_PASSWORD_CONFIGURED="+("YES" if a.get("password") else "NO")); print("RUSTDESK_APPROVE_MODE="+str(b.get("approve-mode"))); print("RUSTDESK_VERIFICATION_METHOD="+str(b.get("verification-method"))); print("RUSTDESK_RENDEZVOUS="+str(b.get("custom-rendezvous-server"))); print("RUSTDESK_RELAY="+str(b.get("relay-server")))'
-  [ -n "$(server_pid || true)" ] && ipc_ready
+  return "$rc"
 }
 stop_root() {
   local p

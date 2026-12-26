@@ -4,7 +4,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## NetHunter RustDesk local feature
 
-The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. The 2026-12-26 checkpoint verifies the server daemon, GUI, IPC, permanent-password configuration, and loopback rendezvous/relay; Android-client authentication and interactive input/rendering remain pending. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for the evidence and remaining acceptance test.
+The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. Current-boot checks verify the runit supervisor, RustDesk daemon/IPC, password-mode configuration, loopback rendezvous/relay, and a live TigerVNC/X11 desktop. The Android controller is user-reported as `Connected, waiting for image...`; RustDesk video-frame delivery, remote input, reconnect/soak, and reboot persistence remain `NOT_PROVEN`. Keep PR #10 in draft. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for the evidence and acceptance gates.
 
 ## Upstream
 

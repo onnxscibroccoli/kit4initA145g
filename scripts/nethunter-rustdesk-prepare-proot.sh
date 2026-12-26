@@ -3,6 +3,7 @@
 set -eu
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
+KSU_SU="${KIT_NH_KSU_SU:-${PREFIX:-/data/data/com.termux/files/usr}/bin/su}"
 DISU_SU="${KIT_NH_DISU_SU:-/data/local/tmp/disu/bin/su}"
 PYTHON="${PREFIX:-/data/data/com.termux/files/usr}/bin/python3"
 HELPER="$SCRIPT_DIR/nethunter-rustdesk-prepare-proot.py"
@@ -26,20 +27,22 @@ esac
   exit 69
 }
 
-check_writable() {
-  failed=0
-  for rel in var/lib/apt/lists var/lib/dpkg var/cache/apt usr/bin usr/lib etc; do
-    if [ ! -d "$ROOTFS/$rel" ] || [ ! -w "$ROOTFS/$rel" ]; then
-      echo "NOT_WRITABLE=$ROOTFS/$rel"
-      failed=1
-    fi
-  done
-  if [ "$failed" -eq 0 ]; then
-    echo "KALI_PROOT_ROOTFS_WRITABLE=PASS"
-    return 0
+root_exec() {
+  command="$1"
+  if [ "$(id -u)" = 0 ]; then
+    /system/bin/sh -c "$command"
+  elif [ -x "$KSU_SU" ] && [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ]; then
+    "$KSU_SU" -M -c "$command"
+  elif [ -x "$DISU_SU" ]; then
+    "$DISU_SU" -u 0 -g 0 -c "$command"
+  else
+    echo "KSU and DISU root bridges unavailable" >&2
+    return 69
   fi
-  echo "KALI_PROOT_ROOTFS_WRITABLE=FAIL"
-  return 77
+}
+
+check_writable() {
+  root_exec "$PYTHON '$HELPER' check '$ROOTFS' 0 0 '$MANIFEST'"
 }
 
 case "$ACTION" in
@@ -47,20 +50,16 @@ case "$ACTION" in
     check_writable
     ;;
   --apply)
-    [ -x "$DISU_SU" ] || { echo "DISU root bridge unavailable: $DISU_SU" >&2; exit 69; }
     mkdir -p "$STATE"
     chmod 700 "$STATE"
     APP_UID="$(id -u)"
     APP_GID="$(id -g)"
-    "$DISU_SU" -u 0 -g 0 -c "$PYTHON '$HELPER' apply '$ROOTFS' '$APP_UID' '$APP_GID' '$MANIFEST'"
+    root_exec "$PYTHON '$HELPER' apply '$ROOTFS' '$APP_UID' '$APP_GID' '$MANIFEST'"
     check_writable
     ;;
   --restore)
-    [ -x "$DISU_SU" ] && [ -f "$MANIFEST" ] || {
-      echo "DISU bridge or restore manifest unavailable" >&2
-      exit 69
-    }
-    "$DISU_SU" -u 0 -g 0 -c "$PYTHON '$HELPER' restore '$ROOTFS' '$(id -u)' '$(id -g)' '$MANIFEST'"
+    [ -f "$MANIFEST" ] || { echo "restore manifest unavailable: $MANIFEST" >&2; exit 69; }
+    root_exec "$PYTHON '$HELPER' restore '$ROOTFS' '$(id -u)' '$(id -g)' '$MANIFEST'"
     echo "KALI_PROOT_ROOTFS_RESTORED=PASS"
     ;;
   -h|--help)

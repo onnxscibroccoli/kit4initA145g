@@ -325,3 +325,43 @@ After the RustDesk IPC daemon was confirmed ready, the permanent-password helper
 The Android screenshots showing `Wrong password` were captured before this successful password-configuration verification. Retry the existing Android RustDesk peer connection and enter the operator-selected temporary password in the RustDesk password dialog. Do not place the password in shell history, logs, Git, or this document. A successful server-side configuration check does not prove that the Android app has authenticated; that final interactive test and remote keyboard/mouse/rendering test remain pending operator confirmation.
 
 No RustDesk keys, rendezvous/relay settings, firewall policy, Android app data, or unrelated working-tree changes were modified by this authentication checkpoint. Existing unrelated modified scripts and generated files on `feat/nethunter-rustdesk-local` were left untouched.
+
+
+## Live desktop / Android image-delivery checkpoint — 2026-12-26 13:45 EST
+
+**Host stack: VERIFIED_BY_EXECUTION. Android live-frame delivery: USER_REPORTED_CONNECTED / NOT_PROVEN.** This section supersedes earlier stale statements in this report that the permanent password was unset or that the service was stopped.
+
+### Current host evidence
+
+- `~/rust-init status` exits 0 and reports `RUSTDESK_AUTHORIZED_THIS_BOOT=YES`; Termux runit reports the `rustdesk-desktop` service running.
+- The supervised startup path exits 0 with `RUSTDESK_INIT=READY`.
+- The chroot RustDesk daemon is running; `/tmp/RustDesk-0/ipc` is present and verified in `/proc/net/unix`.
+- TigerVNC display `:1` is listening on loopback port `5901`; `xdpyinfo` succeeds against the display.
+- `xwininfo -root -tree` confirms the X11 root window and live TWM/xterm desktop windows, plus RustDesk tray windows. This proves that the X server has a desktop/window tree; it does **not** prove that RustDesk has delivered a video frame to the Android controller.
+- RustDesk configuration readback reports `RUSTDESK_PASSWORD_CONFIGURED=YES`, `RUSTDESK_APPROVE_MODE=password`, and `RUSTDESK_VERIFICATION_METHOD=use-permanent-password`. The password itself is intentionally excluded from logs and repository artifacts.
+- Rendezvous and relay remain `127.0.0.1:21116` and `127.0.0.1:21117`; the host services and desktop ports are loopback-only.
+
+### Android observation and remaining gate
+
+The operator reports the Android RustDesk client displays `Connected, waiting for image...` and then hangs. Treat this as evidence that the client reached a connected/waiting state, not as proof that the first framebuffer update or authenticated interactive session completed. No Android screenshot or RustDesk client-side frame telemetry was available to this RDC session. Therefore:
+
+| Acceptance gate | Status |
+|---|---|
+| Current-boot KSU authorization and runit supervision | `VERIFIED_BY_EXECUTION` |
+| RustDesk daemon and main IPC | `VERIFIED_BY_EXECUTION` |
+| Password-mode configuration | `VERIFIED_BY_EXECUTION` |
+| TigerVNC listener and X11 display/window tree | `VERIFIED_BY_EXECUTION` |
+| Android client reports connected / waiting for image | `USER_REPORTED` |
+| First remote video frame rendered on Android | `NOT_PROVEN` |
+| Mouse/keyboard input round-trip | `NOT_PROVEN` |
+| Disconnect/reconnect | `NOT_PROVEN` |
+| Five-minute soak | `NOT_PROVEN` |
+| Reboot persistence | `NOT_PROVEN` |
+
+### Regression checks
+
+The following all passed on-device at this checkpoint: `tests/rust-init-static.sh`, `tests/nethunter-rustdesk-session-static.sh`, `tests/nethunter-rustdesk-static.sh`, `tests/nethunter-rustdesk-proot-permissions.test.py`, Bash syntax checks for the chroot supervisor, desktop start wrapper, `rust-init`, and runit service launcher, plus `git diff --check`. Both `~/rust-init status` and `scripts/nethunter-rustdesk-start.sh status` exited 0.
+
+### Next engineering target
+
+Investigate the capture/first-frame path without changing the working rendezvous, relay, password, or Android trust configuration. Correlate RustDesk server/GUI logs with X11 capture initialization and Android client logs; verify a framebuffer update arrives before attempting input tests. Do not disable authentication, expose listeners beyond loopback, rewrite app trust state, or mark the PR ready until Android visibly renders the desktop and the reconnect/soak checks pass.

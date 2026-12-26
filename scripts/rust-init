@@ -1,0 +1,97 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+HOME_TERMUX="$HOME"
+PREFIX=/data/data/com.termux/files/usr
+REPO="$HOME_TERMUX/kit4initA145g-rustdesk"
+START="$REPO/scripts/nethunter-rustdesk-start.sh"
+RUN_SOURCE="$REPO/scripts/termux-services/rustdesk-desktop/run"
+SERVICE_DIR="$PREFIX/var/service/rustdesk-desktop"
+STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
+AUTH_FILE="$STATE_DIR/authorized_boot_id"
+LOG_FILE="$STATE_DIR/supervisor.log"
+KSU_SU="$(command -v su 2>/dev/null || true)"
+ACTION=start
+[ "$#" -eq 0 ] || ACTION="$1"
+current_boot() { cat /proc/sys/kernel/random/boot_id; }
+require_root() {
+  [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] || { echo "KSU_SU=UNAVAILABLE; run ~/init first"; return 69; }
+  [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ] || { echo "KSU_ROOT=UNAVAILABLE; run ~/init first"; return 77; }
+}
+install_service() {
+  [ -x "$START" ] || { echo "RUSTDESK_START_SCRIPT=MISSING"; return 69; }
+  [ -f "$RUN_SOURCE" ] || { echo "RUSTDESK_SERVICE_SOURCE=MISSING"; return 69; }
+  command -v sv >/dev/null 2>&1 || { echo "TERMUX_SERVICES=UNAVAILABLE"; return 69; }
+  sv status "$PREFIX/var/service/commander" >/dev/null 2>&1 || { echo "RUNSVDIR=NOT_RUNNING; open Termux and start termux-services"; return 69; }
+  mkdir -p "$SERVICE_DIR" "$STATE_DIR"
+  if [ ! -f "$SERVICE_DIR/run" ]; then
+    touch "$SERVICE_DIR/down"
+    cp "$RUN_SOURCE" "$SERVICE_DIR/run"
+    chmod 700 "$SERVICE_DIR/run"
+    echo "RUSTDESK_RUNIT_SERVICE=INSTALLED_DISABLED"
+  elif ! cmp -s "$RUN_SOURCE" "$SERVICE_DIR/run"; then
+    local was_enabled=0
+    [ -e "$SERVICE_DIR/down" ] || was_enabled=1
+    touch "$SERVICE_DIR/down"
+    sv down "$SERVICE_DIR" >/dev/null 2>&1 || true
+    cp "$RUN_SOURCE" "$SERVICE_DIR/run"
+    chmod 700 "$SERVICE_DIR/run"
+    if [ "$was_enabled" -eq 1 ]; then rm -f "$SERVICE_DIR/down"; sv up "$SERVICE_DIR"; fi
+    echo "RUSTDESK_RUNIT_SERVICE=UPDATED"
+  fi
+  local n=0
+  while [ ! -d "$SERVICE_DIR/supervise" ]; do
+    n=$((n+1))
+    [ "$n" -lt 40 ] || { echo "RUSTDESK_RUNIT_SUPERVISE=NOT_READY"; return 1; }
+    sleep 0.2
+  done
+}
+start_service() {
+  require_root
+  install_service
+  local boot tmp n state
+  boot="$(current_boot)"
+  tmp="$AUTH_FILE.tmp.$$"
+  printf '%s\n' "$boot" > "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$AUTH_FILE"
+  rm -f "$SERVICE_DIR/down"
+  sv up "$SERVICE_DIR"
+  n=0
+  while [ "$n" -lt 30 ]; do
+    state="$(sv status "$SERVICE_DIR" 2>&1 || true)"
+    if [[ "$state" == run:* ]] && "$START" status; then echo "RUSTDESK_INIT=READY"; return 0; fi
+    n=$((n+1))
+    sleep 2
+  done
+  echo "RUSTDESK_INIT=START_PENDING; service remains supervised; inspect: ~/rust-init logs"
+  return 1
+}
+status_service() {
+  local boot auth state rc=0
+  mkdir -p "$STATE_DIR"
+  boot="$(current_boot)"
+  auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
+  if [ "$auth" = "$boot" ]; then echo "RUSTDESK_AUTHORIZED_THIS_BOOT=YES"; else echo "RUSTDESK_AUTHORIZED_THIS_BOOT=NO"; rc=1; fi
+  state="$(sv status "$SERVICE_DIR" 2>&1 || true)"
+  echo "RUSTDESK_RUNIT_STATUS=$state"
+  [[ "$state" == run:* ]] || rc=1
+  "$START" status || rc=1
+  return "$rc"
+}
+stop_service() {
+  mkdir -p "$STATE_DIR" "$SERVICE_DIR"
+  rm -f "$AUTH_FILE"
+  touch "$SERVICE_DIR/down"
+  sv down "$SERVICE_DIR" >/dev/null 2>&1 || true
+  "$START" stop
+  echo "RUSTDESK_INIT=STOPPED"
+}
+case "$ACTION" in
+  start) start_service ;;
+  status) status_service ;;
+  stop) stop_service ;;
+  restart) stop_service; start_service ;;
+  install) install_service ;;
+  logs) tail -120 "$LOG_FILE" 2>/dev/null || echo "RUSTDESK_LOG=EMPTY" ;;
+  *) echo "usage: ~/rust-init {start|status|stop|restart|install|logs}"; exit 64 ;;
+esac

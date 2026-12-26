@@ -5,6 +5,7 @@ sh -n "$ROOT/scripts/nethunter-rustdesk-local.sh"
 sh -n "$ROOT/scripts/nethunter-rustdesk-install-server.sh"
 sh -n "$ROOT/scripts/nethunter-rustdesk-install-client.sh"
 sh -n "$ROOT/scripts/nethunter-rustdesk-prepare-proot.sh"
+sh -n "$ROOT/scripts/start-kali-dns-listener.sh"
 python3 "$ROOT/tests/nethunter-rustdesk-proot-permissions.test.py"
 grep -F 'BROCCOLI_RD_LOCAL' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'id_ed25519.pub' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
@@ -14,10 +15,28 @@ grep -F 'runit supervise sockets did not appear' "$ROOT/scripts/nethunter-rustde
 if grep -F 'setsid' "$ROOT/scripts/nethunter-rustdesk-local.sh"; then echo 'Detached-process launcher must not be used' >&2; exit 1; fi
 grep -F -- '-k "$PUB"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
-grep -F '1228800' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F '524288' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F 'RUSTDESK_SERVER_MIN_MEM_AVAILABLE_KB:-262144' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F 'RUSTDESK_CLIENT_MIN_MEM_AVAILABLE_KB:-262144' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'KSU_SU' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F 'BROCCOLI_KALI_DNSMASQ_BIN' "$ROOT/scripts/start-kali-dns-listener.sh" >/dev/null
+grep -F '2.51' "$ROOT/scripts/start-kali-dns-listener.sh" >/dev/null
 grep -F '3d9e5f106b7844a306f6b7041075c47510693b62b3aff3b37d69edb99e5d2520' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'RUSTDESK_CLIENT_INSTALL=BLOCKED_LOW_MEMORY' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'RUSTDESK_CLIENT_INSTALL=BLOCKED_APT_BUSY' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'PROOT_ISCHROOT_MISSING=TEMPORARY_SHIM_CREATED' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'PROOT_ISCHROOT_TEMP_SHIM_REMOVED=PASS' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'KIT_NH_DNS_SERVER=' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F -- '--with-desktop-deps' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'libgdk-pixbuf2.0-bin' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'test -e' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'pgrep -x "$name"' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'rm -f' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F '/var/lib/dpkg/lock-frontend' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F '/var/lib/dpkg/triggers/Lock' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'KALI_PROOT_DIRECTORY_GROUP_ACCESS=APPLIED' "$ROOT/scripts/nethunter-rustdesk-prepare-proot.py" >/dev/null
+grep -F 'KIT_NH_KSU_SU' "$ROOT/scripts/nethunter-rustdesk-prepare-proot.sh" >/dev/null
+grep -F 'KALI_PROOT_ROOTFS_WRITABLE=PASS (KSU/DISU root context)' "$ROOT/scripts/nethunter-rustdesk-prepare-proot.py" >/dev/null
 if grep -E 'chown -R|chmod -R' "$ROOT/scripts/nethunter-rustdesk-prepare-proot."*; then
   echo 'Recursive file ownership/mode changes are forbidden' >&2
   exit 1

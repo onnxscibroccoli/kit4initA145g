@@ -40,6 +40,28 @@ def under_root(root, path):
         return False
 
 
+def check_writable(root):
+    required = (
+        "var/lib/apt/lists",
+        "var/lib/dpkg",
+        "var/cache/apt",
+        "usr/bin",
+        "usr/lib",
+        "etc",
+    )
+    missing = []
+    for rel in required:
+        path = os.path.join(root, rel)
+        if not os.path.isdir(path) or not os.access(path, os.W_OK | os.X_OK):
+            missing.append(path)
+    if missing:
+        for path in missing:
+            print(f"NOT_WRITABLE={path}")
+        print("KALI_PROOT_ROOTFS_WRITABLE=FAIL")
+        return 77
+    print("KALI_PROOT_ROOTFS_WRITABLE=PASS (KSU/DISU root context)")
+    return 0
+
 def apply(root, target_uid, target_gid, manifest):
     if os.path.exists(manifest):
         raise FileExistsError(f"refusing to overwrite recovery manifest: {manifest}")
@@ -103,11 +125,13 @@ def restore(root, manifest):
 
 
 def main():
-    if len(sys.argv) != 6 or sys.argv[1] not in ("apply", "restore"):
-        print("usage: prepare-kali-proot.py {apply|restore} ROOTFS APP_UID APP_GID MANIFEST", file=sys.stderr)
+    if len(sys.argv) != 6 or sys.argv[1] not in ("check", "apply", "restore"):
+        print("usage: prepare-kali-proot.py {check|apply|restore} ROOTFS APP_UID APP_GID MANIFEST", file=sys.stderr)
         return 64
     action, root_value, uid_value, gid_value, manifest = sys.argv[1:]
     root = checked_root(root_value)
+    if action == "check":
+        return check_writable(root)
     if action == "apply":
         apply(root, int(uid_value), int(gid_value), manifest)
     else:

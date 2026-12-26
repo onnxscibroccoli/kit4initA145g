@@ -51,6 +51,10 @@ def main():
             check=True, capture_output=True, text=True,
         )
         assert manifest.is_file()
+        subprocess.run(
+            args + ["check", str(rootfs), "0", "0", str(manifest)],
+            check=True, capture_output=True, text=True,
+        )
         for path in dirs:
             st = os.lstat(path)
             assert st.st_gid == os.getgid(), path
