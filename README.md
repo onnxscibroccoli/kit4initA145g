@@ -622,3 +622,7 @@ See [late-load activation and persistence record](notes/neozygisk-activation-202
 ### Post-boot root bridge status (2026-12-24)
 
 The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
+
+## Local NetHunter RustDesk (feature branch)
+
+The local-only RustDesk Server OSS implementation for the SM-A146U is developed on [`feat/nethunter-rustdesk-local`](https://github.com/onnxscibroccoli/kit4initA145g/tree/feat/nethunter-rustdesk-local). See [the deployment runbook](docs/NETHUNTER-RUSTDESK-LOCAL.md), [Termux service manager](scripts/nethunter-rustdesk-local.sh), and [checksum-verified ARM64 installer](scripts/nethunter-rustdesk-install-server.sh). This feature is isolated from the baseline `~/init` and does not enable external RustDesk access.
