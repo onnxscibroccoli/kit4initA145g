@@ -78,10 +78,12 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 - RustDesk Server OSS 1.1.16 ARM64 archive SHA-256 verified:
   `6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c`.
 - Initial detached-process smoke test started hbbs/hbbr and TCP loopback checks passed on 21116 and 21117; a later status check found those detached processes had exited. The versioned manager was therefore changed to use the device's existing runit supervisor rather than relying on detached shells.
-- The device has `termux-services` 0.13-1 installed and an active `runsvdir`; the dedicated RustDesk runit services have not yet been installed/started.
-- Server logs from the smoke test reported hbbs TCP/UDP 21116, TCP 21115, WebSocket 21118, and hbbr TCP 21117/WebSocket 21119.
-- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed their structural check on the latest root preflight.
-- RustDesk server identity is persisted locally.
+- The device has `termux-services` 0.13-1 installed and an active `runsvdir`.
+- The versioned runit manager was downloaded from immutable Git commit `0198f643e8f8ca8b1a6c3e07e2710ac836affd24`; its Git blob SHA-1 was checked against the repository before installation.
+- `rustdesk-hbbs` and `rustdesk-hbbr` are now supervised by runit. `sv status` reported both as `run`; loopback TCP checks passed on 21116 and 21117 after the manager command exited.
+- The manager verified hbbs relay target `127.0.0.1:21117` and verified the hbbr process command line includes `-k` with the exact server public key.
+- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed root verification: six INPUT hooks per address family, with loopback ACCEPT followed by DROP for all other ingress to RustDesk ports.
+- RustDesk server identity is persisted locally; private key remains under the phone's local server directory.
 
 ### NOT_PROVEN / REMAINING GATES
 
