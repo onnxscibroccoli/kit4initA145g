@@ -122,6 +122,10 @@ for symbol in xcb_get_image xcb_get_image_reply xcb_get_image_data xcb_get_image
   fi
 done
 
+# Capture the pre-swap server PID so the post-start check can prove a new process loaded the candidate.
+pre_status="$("$SUPERVISOR" status 2>&1 || true)"
+old_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' <<<"$pre_status" | head -n 1)"
+
 # Stop RustDesk before replacing the mapped library. Never report success if the old process survived.
 if ! "$SUPERVISOR" stop; then
   echo "FAIL: could not stop RustDesk cleanly; candidate was not installed."
@@ -129,17 +133,23 @@ if ! "$SUPERVISOR" stop; then
 fi
 
 # Atomic replacement; stock backup remains outside the application directory.
-run_root "cp '$ARTIFACT' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
+run_root "cp '$CANDIDATE' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
 installed_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
 if [[ "$installed_sha" != "$EXPECTED_SHA256" ]]; then
-  rollback_stock
+  if ! rollback_stock; then
+    echo "FAIL: installed hash mismatch; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
   echo "FAIL: installed hash mismatch; stock library restored."
   exit 27
 fi
 
 # Restart only the RustDesk chroot supervisor; VNC/X11 and loopback rendezvous stay up.
 if ! "$SUPERVISOR" start; then
-  rollback_stock
+  if ! rollback_stock; then
+    echo "FAIL: supervisor start failed; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
   echo "FAIL: RustDesk supervisor did not start; stock library restored."
   exit 28
 fi
@@ -153,11 +163,35 @@ for required in \
   'RUSTDESK_DISPLAY=READY' \
   'RUSTDESK_APPINDICATOR=READY'; do
   if ! grep -qF "$required" <<<"$status"; then
-    rollback_stock
+    if ! rollback_stock; then
+      echo "FAIL: health marker missing: $required; automatic stock rollback INCOMPLETE."
+      exit 30
+    fi
     echo "FAIL: required RustDesk health marker missing: $required; stock library restored."
     exit 29
   fi
 done
+
+# Verify that a fresh server process mapped the exact installed library (not a stale/deleted mapping).
+new_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\\([0-9][0-9]*\\)$/\\1/p' <<<"$status" | head -n 1)"
+if [[ -z "$new_server_pid" || -z "$old_server_pid" || "$new_server_pid" == "$old_server_pid" ]]; then
+  if ! rollback_stock; then
+    echo "FAIL: server PID did not change; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
+  echo "FAIL: server PID did not change; stock library restored."
+  exit 29
+fi
+mapped_library="/proc/$new_server_pid/maps"
+if [[ ! -r "$mapped_library" ]] || ! grep -Fq '/usr/share/rustdesk/lib/librustdesk.so' "$mapped_library" || grep -F '/usr/share/rustdesk/lib/librustdesk.so' "$mapped_library" | grep -q '(deleted)'; then
+  if ! rollback_stock; then
+    echo "FAIL: candidate library mapping not verified; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
+  echo "FAIL: candidate library mapping not verified; stock library restored."
+  exit 29
+fi
+echo "RUSTDESK_LIBRARY_MAPPING=VERIFIED pid=$new_server_pid"
 
 echo "RUSTDESK_LIBRARY_INSTALL=PASS"
 echo "INSTALLED_SHA256=$installed_sha"
