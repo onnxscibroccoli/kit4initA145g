@@ -1,0 +1,43 @@
+name: RustDesk install and rollback guard validation
+
+on:
+  push:
+    branches:
+      - feat/nethunter-rustdesk-local
+    paths:
+      - scripts/install-rustdesk-no-sysv-library.sh
+      - scripts/rollback-rustdesk-stock-library.sh
+      - scripts/nethunter-rustdesk-chroot-supervisor.sh
+      - tests/rustdesk-no-sysv-patch-static.sh
+      - .github/workflows/rustdesk-install-guard-static.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rustdesk-install-guard-static-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shell-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Validate shell syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/install-rustdesk-no-sysv-library.sh
+          bash -n scripts/rollback-rustdesk-stock-library.sh
+          bash -n scripts/nethunter-rustdesk-chroot-supervisor.sh
+          bash -n tests/rustdesk-no-sysv-patch-static.sh
+
+      - name: Run RustDesk static acceptance checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/rustdesk-no-sysv-patch-static.sh
