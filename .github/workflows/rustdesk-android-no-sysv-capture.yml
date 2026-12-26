@@ -93,6 +93,18 @@ jobs:
           git -C rustdesk-src checkout --detach c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
           git -C rustdesk-src submodule update --init --recursive
           git -C rustdesk-src apply --unidiff-zero "$GITHUB_WORKSPACE/patches/rustdesk-1.5.5-android-no-sysv-shm.patch"
+          # This host is a TigerVNC/X11 desktop. Disable the unused scrap Wayland
+          # capture backend so the ARM64 build does not pull in GStreamer/PipeWire.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("rustdesk-src/Cargo.toml")
+          s = p.read_text()
+          old = 'scrap = { path = "libs/scrap", features = ["wayland"] }'
+          new = 'scrap = { path = "libs/scrap" }'
+          if old not in s:
+              raise SystemExit("expected RustDesk 1.5.5 scrap dependency not found")
+          p.write_text(s.replace(old, new, 1))
+          PY
           git -C rustdesk-src diff --check
 
       - name: Download generated bridge files
@@ -101,17 +113,15 @@ jobs:
           name: rustdesk-1.5.5-bridge
           path: rustdesk-src
 
-      - name: Install ARM64 native build dependencies
+      - name: Install ARM64 X11 build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang cmake curl git g++ libasound2-dev libayatana-appindicator3-dev \
-            libclang-dev libdbus-1-dev libdrm-dev libegl1-mesa-dev libgles2-mesa-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libopus-dev \
-            libpipewire-0.3-dev libpulse-dev libssl-dev libva-dev libx11-dev libxcb1-dev \
-            libxcb-randr0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-xfixes0-dev \
-            libxdo-dev libxext-dev libxfixes-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libxrandr-dev llvm-dev nasm ninja-build pkg-config
+            libclang-dev libdbus-1-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev \
+            libwayland-dev libx11-dev libxcb1-dev libxcb-randr0-dev libxcb-shape0-dev \
+            libxcb-shm0-dev libxcb-xfixes0-dev libxdo-dev libxext-dev libxfixes-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev llvm-dev nasm ninja-build pkg-config
 
       - name: Install Rust 1.75
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
