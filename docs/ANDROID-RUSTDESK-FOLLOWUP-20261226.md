@@ -377,6 +377,7 @@ The Android client message `Connected, waiting for image...` is caused by host-s
 2. The pinned RustDesk 1.5.5 `libs/scrap/src/x11/capturer.rs` unconditionally calls `libc::shmget(IPC_PRIVATE, size, IPC_CREAT | 0o777)` and then `shmat` before attaching the segment to XCB.
 3. A direct `shmget` probe executed as UID 0 inside the Kali chroot returned `shmget=-1`, `errno=38`, `ENOSYS` (`Function not implemented`). The live RustDesk process and the root probe both report `Seccomp=0` and `Seccomp_filters=0`, ruling out a seccomp denial. SysV shared memory is unavailable to this Android kernel process context.
 4. X11 itself is healthy: `xdpyinfo`, `xrandr`, and the RustDesk XCB display enumeration report the live `:1` / `VNC-0` 1280×720 display. The relevant X11 extensions are present. This isolates the failure to the RustDesk MIT-SHM capturer allocation path.
+5. The Android RustDesk app was brought to the foreground and the saved peer was opened. A device screenshot reproduced the exact `Successful` / `Connected, waiting for image...` dialog over a blank canvas. The stuck attempt was canceled after capture to stop repeated retries and log growth.
 
 ### Targeted workaround added to this branch
 
@@ -396,6 +397,7 @@ The custom `.so` has **not** yet been built, downloaded, installed, or executed.
 | Host runit, RustDesk daemon/IPC, password mode, rendezvous/relay | `VERIFIED_BY_EXECUTION` |
 | X11 display and window tree | `VERIFIED_BY_EXECUTION` |
 | Android-kernel SysV `shmget` failure (`ENOSYS`) | `VERIFIED_BY_EXECUTION` |
+| Android app waiting dialog and blank canvas reproduced by screenshot | `VERIFIED_BY_EXECUTION` |
 | RustDesk 1.5.5 capture failure correlated to `scrap` | `VERIFIED_BY_EXECUTION` |
 | XCB GetImage fallback patch applies to pinned 1.5.5 source | `VERIFIED_BY_EXECUTION` |
 | Patched ARM64 library build | `NOT_PROVEN` |

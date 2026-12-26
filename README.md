@@ -4,7 +4,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## NetHunter RustDesk local feature
 
-The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. Current-boot checks verify the runit supervisor, RustDesk daemon/IPC, password-mode configuration, loopback rendezvous/relay, and a live TigerVNC/X11 desktop. The Android `Connected, waiting for image...` hang now has a confirmed capture-layer cause: RustDesk 1.5.5 uses SysV shared memory in its X11 capturer, while this Android kernel returns `ENOSYS` from `shmget`. A pinned XCB `GetImage` fallback patch and ARM64 library build workflow are staged; the custom library is not yet built or deployed. Keep PR #10 in draft. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for evidence and acceptance gates.
+The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. Current-boot checks verify the runit supervisor, RustDesk daemon/IPC, password-mode configuration, loopback rendezvous/relay, and a live TigerVNC/X11 desktop. The Android `Connected, waiting for image...` state was reproduced from the Android app screenshot (blank canvas), and its confirmed capture-layer cause is: RustDesk 1.5.5 uses SysV shared memory in its X11 capturer, while this Android kernel returns `ENOSYS` from `shmget`. A pinned XCB `GetImage` fallback patch and ARM64 library build workflow are staged; the custom library is not yet built or deployed. Keep PR #10 in draft. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for evidence and acceptance gates.
 
 ## Upstream
 
