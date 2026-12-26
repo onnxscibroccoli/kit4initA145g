@@ -173,6 +173,39 @@ is_protected() {
   return 1
 }
 
+process_present() {
+  local want="$1"
+  ps -A -o comm=,args= 2>/dev/null | awk -v want="$want" '
+    $1 == want { found=1 }
+    {
+      for (i = 1; i <= NF; i++) {
+        n = $i
+        sub(".*/", "", n)
+        if (n == want) found=1
+      }
+    }
+    END { exit found ? 0 : 1 }
+  '
+}
+
+restore_desktop_component() {
+  local comm="$1" args="$2"
+  if [[ -n "${RUSTDESK_LOW_MEM_RESTORE_CMD:-}" ]]; then
+    "${RUSTDESK_LOW_MEM_RESTORE_CMD}" "$comm" "$args" </dev/null >/dev/null 2>&1 || true
+    return 0
+  fi
+  # Restore inside the Kali PRoot desktop context so DISPLAY, XAUTHORITY and D-Bus match the session.
+  local display="${DISPLAY:-:1}"
+  local xauth="${XAUTHORITY:-$ROOTFS/root/.Xauthority}"
+  if command -v proot >/dev/null 2>&1; then
+    nohup proot -r "$ROOTFS" /usr/bin/env DISPLAY="$display" XAUTHORITY="$xauth" HOME=/root "$comm" </dev/null >/dev/null 2>&1 &
+  elif [[ -x "$ROOTFS/usr/bin/$comm" ]]; then
+    nohup chroot "$ROOTFS" /usr/bin/env DISPLAY="$display" XAUTHORITY="$xauth" HOME=/root "/usr/bin/$comm" </dev/null >/dev/null 2>&1 &
+  else
+    nohup env DISPLAY="$display" XAUTHORITY="$xauth" "$comm" </dev/null >/dev/null 2>&1 &
+  fi
+}
+
 low_memory_mode() {
   local mode="$1"
   echo "=== SECTION 3 LOW MEMORY MODE $mode ==="
@@ -197,9 +230,37 @@ low_memory_mode() {
           continue
         fi
         if [[ "$comm" =~ $ALLOW_RE ]]; then
-          printf '%s\t%s\t%s\n' "$pid" "$comm" "$args" >> "$WORK/stopped.txt"
-          kill -TERM "$pid" 2>/dev/null || true
-          echo "STOPPED pid=$pid comm=$comm"
+          live_comm=""
+          if [[ -r "/proc/$pid/comm" ]]; then
+            live_comm="$(tr -d '\n' < "/proc/$pid/comm" 2>/dev/null || true)"
+          fi
+          live_args=""
+          if [[ -r "/proc/$pid/cmdline" ]]; then
+            live_args="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+          fi
+          if [[ -z "$live_comm" ]]; then
+            echo "STOP_FAILED pid=$pid comm=$comm reason=not_running"
+            continue
+          fi
+          if [[ "$live_comm" != "$comm" && "$live_args" != *"$comm"* && "$args" != *"$comm"* ]]; then
+            echo "STOP_FAILED pid=$pid comm=$comm reason=pid_comm_mismatch"
+            continue
+          fi
+          if [[ "$live_comm" != "$comm" && "$live_args" != *"$comm"* ]]; then
+            echo "STOP_FAILED pid=$pid comm=$comm reason=pid_comm_mismatch"
+            continue
+          fi
+          if kill -TERM "$pid" 2>/dev/null; then
+            sleep 0.2
+            if kill -0 "$pid" 2>/dev/null; then
+              echo "STOP_FAILED pid=$pid comm=$comm reason=still_running"
+            else
+              printf '%s\t%s\t%s\n' "$pid" "$comm" "$args" >> "$WORK/stopped.txt"
+              echo "STOPPED pid=$pid comm=$comm"
+            fi
+          else
+            echo "STOP_FAILED pid=$pid comm=$comm reason=kill_failed"
+          fi
         fi
       done < "$WORK/ps.txt"
       cp "$WORK/stopped.txt" "$STATE_FILE"
@@ -216,8 +277,13 @@ low_memory_mode() {
       while IFS=$'\t' read -r pid comm args; do
         [[ -n "$comm" ]] || continue
         if [[ "$comm" =~ $ALLOW_RE ]]; then
-          nohup bash -c "$args" </dev/null >/dev/null 2>&1 &
-          echo "RESTORED comm=$comm"
+          restore_desktop_component "$comm" "$args"
+          sleep 0.4
+          if process_present "$comm"; then
+            echo "RESTORED comm=$comm"
+          else
+            echo "RESTORE_FAILED comm=$comm"
+          fi
         fi
       done < "$STATE_FILE"
       rm -f "$STATE_FILE" "$ROOTFS/root/.config/rustdesk-low-mem"
@@ -500,6 +566,21 @@ safe_mount_target() {
   return 0
 }
 
+check_plain_dir() {
+  local label="$1" target="$2"
+  if [[ -d "$target" ]]; then
+    echo "DIR $label=OK target=$target"
+    return 0
+  fi
+  echo "DIR $label=MISSING target=$target"
+  if [[ "$REMEDIATE" -eq 1 ]]; then
+    mkdir -p "$target"
+    if [[ -d "$target" ]]; then
+      echo "DIR $label=OK target=$target"
+    fi
+  fi
+}
+
 check_mount() {
   local label="$1" target="$2"
   shift 2
@@ -553,8 +634,8 @@ section_health() {
   check_mount dev "$ROOTFS/dev" mount --bind /dev "$ROOTFS/dev"
   check_mount devpts "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts"
   check_mount shm "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m,mode=1777 tmpfs "$ROOTFS/dev/shm"
-  check_mount run "$ROOTFS/run" mount -t tmpfs -o mode=755 tmpfs "$ROOTFS/run"
-  check_mount tmp "$ROOTFS/tmp" mount -t tmpfs tmpfs "$ROOTFS/tmp"
+  check_plain_dir run "$ROOTFS/run"
+  check_plain_dir tmp "$ROOTFS/tmp"
 
   if [[ -S "$ROOTFS/run/dbus/system_bus_socket" || -S "$ROOTFS/var/run/dbus/system_bus_socket" ]]; then
     echo "DBUS=OK"

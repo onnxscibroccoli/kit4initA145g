@@ -284,4 +284,123 @@ fi
 echo "PASS desktop commander node reported and never killed"
 kill "$node_pid" 2>/dev/null || true
 
+
+# Case A/B: ensure_proc is non-fatal for /dev/pts and does not bind whole /dev
+SUP="$ROOT/scripts/nethunter-rustdesk-chroot-supervisor.sh"
+mkdir -p "$FIX/suproot/proc" "$FIX/suproot/sys" "$FIX/suproot/dev/pts" "$FIX/suproot/dev/shm" "$FIX/bin"
+cat > "$FIX/bin/mount" <<'EOF'
+#!/usr/bin/env bash
+printf 'mount' >> "$MOUNT_LOG"
+for a in "$@"; do printf ' <%s>' "$a" >> "$MOUNT_LOG"; done
+printf '\n' >> "$MOUNT_LOG"
+exit 0
+EOF
+chmod 755 "$FIX/bin/mount"
+export MOUNT_LOG="$TMP/mount.log"
+: > "$MOUNT_LOG"
+printf 'proc %s/proc proc rw 0 0\n' "$FIX/suproot" > "$FIX/sup-mounts"
+set +e
+outA="$(KIT_NH_ROOTFS="$FIX/suproot" SUPERVISOR_MOUNTS="$FIX/sup-mounts" PATH="$FIX/bin:$PATH" bash "$SUP" --ensure-mounts 2>&1)"
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || grep -Fq 'MOUNT_GUARD=REFUSED_ANDROID_DEV' <<< "$outA" || grep -Eq 'mount .*--bind </dev>' "$MOUNT_LOG"; then
+  echo "FAIL case A rc=$rc" >&2
+  printf '%s\n' "$outA" >&2
+  cat "$MOUNT_LOG" >&2
+  exit 1
+fi
+if ! grep -Fq 'MOUNT_STATUS=/dev:skipped_no_bind' <<< "$outA"; then
+  echo "FAIL case A missing dev skip" >&2
+  printf '%s\n' "$outA" >&2
+  exit 1
+fi
+echo "PASS case A ensure_proc succeeds without binding /dev"
+
+set +e
+outB="$(KIT_NH_ROOTFS="$FIX/suproot" SUPERVISOR_MOUNTS="$FIX/sup-mounts" PATH="$FIX/bin:$PATH" bash "$SUP" --ensure-mounts 2>&1)"
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]]; then
+  echo "FAIL case B rc=$rc" >&2
+  printf '%s\n' "$outB" >&2
+  exit 1
+fi
+echo "PASS case B repeat ensure_proc is idempotent"
+
+# Case C: remediate must not mount over tmp/run and must keep sockets
+mkdir -p "$FIX/rootfs/tmp/.X11-unix" "$FIX/rootfs/tmp/RustDesk-0" "$FIX/rootfs/run/RustDesk-0"
+python3 - "$FIX/rootfs/tmp/.X11-unix/X1" "$FIX/rootfs/run/RustDesk-0/ipc" <<'PY'
+import socket, sys
+for path in sys.argv[1:]:
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    s.close()
+PY
+: > "$MOUNT_LOG"
+OUTC="$TMP/casec.txt"
+set +e
+PATH="$FIX/bin:$PATH" bash "$HC" --remediate \
+  --rootfs "$FIX/rootfs" --proc-dir "$FIX/proc" --mounts "$FIX/mounts" --meminfo "$FIX/meminfo" \
+  --ps-file "$FIX/mockps.txt" --data-dir "$TMP" --state-file "$TMP/casec.state" > "$OUTC" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || [[ ! -S "$FIX/rootfs/tmp/.X11-unix/X1" ]] || [[ ! -S "$FIX/rootfs/run/RustDesk-0/ipc" ]]; then
+  echo "FAIL case C sockets rc=$rc" >&2
+  cat "$OUTC" >&2
+  exit 1
+fi
+if grep -Eq '<.+/tmp>|<.+tmpfs>' "$MOUNT_LOG" && grep -Eq 'tmp>|/run>' "$MOUNT_LOG"; then
+  echo "FAIL case C mount called on tmp or run" >&2
+  cat "$MOUNT_LOG" >&2
+  exit 1
+fi
+if grep -Eq '<[^>]+/rootfs/(tmp|run)>' "$MOUNT_LOG"; then
+  echo "FAIL case C mount log mentions tmp or run" >&2
+  cat "$MOUNT_LOG" >&2
+  exit 1
+fi
+if ! grep -Fq 'DIR tmp=OK' "$OUTC" || ! grep -Fq 'DIR run=OK' "$OUTC"; then
+  echo "FAIL case C plain dirs not OK" >&2
+  cat "$OUTC" >&2
+  exit 1
+fi
+echo "PASS case C remediate keeps tmp and run sockets"
+
+# Case D: failed kill / missing pid must be STOP_FAILED
+printf '%s\n' '999991 100 xfdesktop xfdesktop' > "$FIX/deadps.txt"
+OUTD2="$TMP/cased.txt"
+set +e
+PATH="$FIX/bin:$PATH" bash "$HC" --low-memory-mode enable \
+  --rootfs "$FIX/rootfs" --proc-dir "$FIX/proc" --mounts "$FIX/mounts" --meminfo "$FIX/meminfo" \
+  --ps-file "$FIX/deadps.txt" --data-dir "$TMP" --state-file "$TMP/cased.state" > "$OUTD2" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'STOP_FAILED' "$OUTD2" || grep -Fq 'STOPPED pid=999991' "$OUTD2"; then
+  echo "FAIL case D rc=$rc" >&2
+  cat "$OUTD2" >&2
+  exit 1
+fi
+echo "PASS case D failed stop is STOP_FAILED"
+
+# Case E: restore hook that does not bring process back
+printf '%s\t%s\t%s\n' '999992' 'tumblerd' 'tumblerd' > "$TMP/casee.state"
+cat > "$FIX/bin/restore-noop" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod 755 "$FIX/bin/restore-noop"
+OUTE="$TMP/casee.txt"
+set +e
+RUSTDESK_LOW_MEM_RESTORE_CMD="$FIX/bin/restore-noop" PATH="$FIX/bin:$PATH" bash "$HC" --low-memory-mode disable \
+  --rootfs "$FIX/rootfs" --proc-dir "$FIX/proc" --mounts "$FIX/mounts" --meminfo "$FIX/meminfo" \
+  --ps-file "$FIX/deadps.txt" --data-dir "$TMP" --state-file "$TMP/casee.state" > "$OUTE" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'RESTORE_FAILED comm=tumblerd' "$OUTE" || grep -Fq 'RESTORED comm=tumblerd' "$OUTE"; then
+  echo "FAIL case E rc=$rc" >&2
+  cat "$OUTE" >&2
+  exit 1
+fi
+echo "PASS case E failed restore is RESTORE_FAILED"
+
 echo "KALI_CHROOT_HEALTHCHECK_REMEDIATE_BIST=PASS"

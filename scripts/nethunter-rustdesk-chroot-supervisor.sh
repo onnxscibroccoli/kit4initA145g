@@ -23,7 +23,7 @@ display_ready() {
   chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 3s /usr/bin/xdpyinfo >/dev/null 2>&1
 }
 mounted_at() {
-  grep -Fq " $1 " /proc/mounts
+  grep -Fq " $1 " "${SUPERVISOR_MOUNTS:-/proc/mounts}"
 }
 inside_proot() {
   local pid="$$" cmd
@@ -88,15 +88,42 @@ ensure_one_mount() {
   fi
   mounted_at "$target"
 }
-# Idempotent virtual mounts for the Kali chroot. Never unmounts an active mount.
-ensure_proc() {
-  ensure_one_mount "$ROOTFS/proc" mount --bind /proc "$ROOTFS/proc" || return 1
-  ensure_one_mount "$ROOTFS/sys" mount --bind /sys "$ROOTFS/sys" || return 1
-  ensure_one_mount "$ROOTFS/dev" mount --bind /dev "$ROOTFS/dev" || return 1
-  ensure_one_mount "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts" || return 1
-  if ! ensure_one_mount "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m,mode=1777 tmpfs "$ROOTFS/dev/shm"; then
-    echo "DEV_SHM=INFORMATIONAL_MISSING xcb_fallback_avoids_sysv_shm"
+# Optional mounts never fail ensure_proc. Never bind-mount the whole of /dev.
+optional_mount() {
+  local label="$1" target="$2"
+  shift 2
+  if mounted_at "$target"; then
+    echo "MOUNT_STATUS=$label:already_mounted"
+    return 0
   fi
+  if ! safe_mount_target "$target"; then
+    echo "MOUNT_STATUS=$label:skipped"
+    return 0
+  fi
+  mkdir -p "$target" 2>/dev/null || true
+  if "$@" >/dev/null 2>&1 && mounted_at "$target"; then
+    echo "MOUNT_STATUS=$label:mounted"
+  else
+    echo "MOUNT_STATUS=$label:skipped"
+  fi
+  return 0
+}
+# Idempotent virtual mounts for the Kali chroot. Never unmounts an active mount.
+# /proc is the only fatal mount. /sys, /dev/pts, and /dev/shm are informational.
+ensure_proc() {
+  if mounted_at "$ROOTFS/proc"; then
+    echo "MOUNT_STATUS=/proc:already_mounted"
+  elif ensure_one_mount "$ROOTFS/proc" mount --bind /proc "$ROOTFS/proc"; then
+    echo "MOUNT_STATUS=/proc:mounted"
+  else
+    echo "MOUNT_STATUS=/proc:failed"
+    return 1
+  fi
+  optional_mount /sys "$ROOTFS/sys" mount --bind /sys "$ROOTFS/sys" || true
+  optional_mount /dev/pts "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts" || true
+  optional_mount /dev/shm "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m,mode=1777 tmpfs "$ROOTFS/dev/shm" || true
+  echo "MOUNT_STATUS=/dev:skipped_no_bind"
+  return 0
 }
 start_server() {
   local pid n
@@ -179,6 +206,10 @@ stop_root() {
   [ ! -S "$IPC_HOST" ] || rm -f "$IPC_HOST"
   echo "RUSTDESK_STOP=PASS"
 }
+if [ "${1:-}" = "--ensure-mounts" ]; then
+  ensure_proc
+  exit $?
+fi
 if [ "${1:-}" = "--root-start" ]; then
   start_server
   if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then
