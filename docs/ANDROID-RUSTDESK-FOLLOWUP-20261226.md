@@ -365,3 +365,39 @@ The following all passed on-device at this checkpoint: `tests/rust-init-static.s
 ### Next engineering target
 
 Investigate the capture/first-frame path without changing the working rendezvous, relay, password, or Android trust configuration. Correlate RustDesk server/GUI logs with X11 capture initialization and Android client logs; verify a framebuffer update arrives before attempting input tests. Do not disable authentication, expose listeners beyond loopback, rewrite app trust state, or mark the PR ready until Android visibly renders the desktop and the reconnect/soak checks pass.
+
+
+## Confirmed first-frame failure root cause — 2026-12-26
+
+**Root cause: VERIFIED_BY_EXECUTION. Workaround build: PROPOSED / NOT_YET_BUILT.**
+
+The Android client message `Connected, waiting for image...` is caused by host-side screen capture initialization, not by the rendezvous, relay, password, or X11 display startup:
+
+1. The RustDesk 1.5.5 server log records `Create capturer from scrap` followed by `Failed to create capturer` for the active display. The upstream 1.5.5 video service calls `Capturer::new(display)` for the non-Windows capture path.
+2. The pinned RustDesk 1.5.5 `libs/scrap/src/x11/capturer.rs` unconditionally calls `libc::shmget(IPC_PRIVATE, size, IPC_CREAT | 0o777)` and then `shmat` before attaching the segment to XCB.
+3. A direct `shmget`/`shmat` probe executed under KernelSU root on this device returned `shmget=-1`, `errno=38`, `ENOSYS` (`Function not implemented`). The kernel does not provide the SysV shared-memory syscall required by this capture implementation.
+4. X11 itself is healthy: `xdpyinfo`, `xrandr`, and the RustDesk XCB display enumeration report the live `:1` / `VNC-0` 1280×720 display. The relevant X11 extensions are present. This isolates the failure to the RustDesk MIT-SHM capturer allocation path.
+
+### Targeted workaround added to this branch
+
+- `patches/rustdesk-1.5.5-android-no-sysv-shm.patch` adds a fallback to the XCB core `GetImage` request when SysV `shmget` or `shmat` fails. The existing MIT-SHM fast path remains unchanged on kernels where allocation succeeds.
+- The fallback copies each returned X11 scanline using the server-reported row stride, preserving pixel layout where scanline padding exists.
+- `.github/workflows/rustdesk-android-no-sysv-capture.yml` pins upstream RustDesk 1.5.5 at commit `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`, generates the matching Flutter Rust bridge, and builds only the ARM64 `liblibrustdesk.so`. It does not rebuild or replace the Flutter runner, Dart assets, server keys, password, or rendezvous configuration.
+- `tests/rustdesk-no-sysv-patch-static.sh` verifies the patch and build workflow declarations. A local `git apply --check` against the pinned original source files passes.
+
+### Deployment safety gate
+
+The custom `.so` has **not** yet been built, downloaded, installed, or executed. The current installed `/usr/share/rustdesk/lib/librustdesk.so` baseline is 49,014,064 bytes, ELF64 AArch64, SHA-256 `53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c`. Before replacing it, make a byte-for-byte backup outside the app directory and verify that backup against this hash. Install only after the ARM64 build completes and its ELF machine type and SHA-256 are verified. Restart the supervised RustDesk server, then require a new log without `Failed to create capturer` and a visibly rendered first frame in the Android app. Do not alter the permanent password, trust state, hbbs/hbbr keys, or loopback-only ports during this test.
+
+### Updated acceptance status
+
+| Gate | Status |
+|---|---|
+| Host runit, RustDesk daemon/IPC, password mode, rendezvous/relay | `VERIFIED_BY_EXECUTION` |
+| X11 display and window tree | `VERIFIED_BY_EXECUTION` |
+| Android-kernel SysV `shmget` failure (`ENOSYS`) | `VERIFIED_BY_EXECUTION` |
+| RustDesk 1.5.5 capture failure correlated to `scrap` | `VERIFIED_BY_EXECUTION` |
+| XCB GetImage fallback patch applies to pinned 1.5.5 source | `VERIFIED_BY_EXECUTION` |
+| Patched ARM64 library build | `NOT_PROVEN` |
+| Patched library deployment / runtime capture | `NOT_PROVEN` |
+| Android first frame, input, reconnect, soak, reboot persistence | `NOT_PROVEN` |

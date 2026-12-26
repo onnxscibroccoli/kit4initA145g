@@ -29,6 +29,7 @@ ensure_proc() {
 start_server() {
   local pid n
   ensure_proc
+  display_ready || { echo "RUSTDESK_SERVER=BLOCKED_DISPLAY_NOT_READY"; return 1; }
   mkdir -p "$ROOTFS/tmp/RustDesk-0" "$ROOTFS/root" "$ROOTFS/tmp/runtime-root-rustdesk"
   chmod 700 "$ROOTFS/tmp/runtime-root-rustdesk"
   pid="$(server_pid || true)"
@@ -38,7 +39,7 @@ start_server() {
   elif [ -e "$IPC_HOST" ] && ! [ -S "$IPC_HOST" ]; then
     echo "RUSTDESK_IPC_PATH=BLOCKED_NOT_SOCKET"; return 1
   fi
-  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib "$RD_BIN" --server >"$SERVER_LOG" 2>&1 </dev/null &
+  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib RUST_LOG=info "$RD_BIN" --server >"$SERVER_LOG" 2>&1 </dev/null &
   n=0
   while :; do
     pid="$(server_pid || true)"
@@ -59,7 +60,7 @@ start_gui() {
   if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; return 0; fi
   mkdir -p "$ROOTFS/tmp/runtime-root-rustdesk"
   chmod 700 "$ROOTFS/tmp/runtime-root-rustdesk"
-  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk XDG_DATA_DIRS=/usr/local/share:/usr/share GDK_BACKEND=x11 GTK_USE_PORTAL=0 LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib RUST_LOG=info /usr/bin/dbus-run-session -- "$RD_BIN" >"$GUI_LOG" 2>&1 </dev/null &
+  nohup chroot "$ROOTFS" /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk XDG_DATA_DIRS=/usr/local/share:/usr/share GDK_BACKEND=x11 GTK_USE_PORTAL=0 LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib RUST_LOG=info /usr/bin/dbus-run-session -- "$RD_BIN" >"$GUI_LOG" 2>&1 </dev/null &
   n=0
   while [ "$n" -lt 48 ]; do
     pid="$(gui_pid || true)"
@@ -84,7 +85,7 @@ status_root() {
   if display_ready; then echo "RUSTDESK_DISPLAY=READY"; else echo "RUSTDESK_DISPLAY=NOT_READY"; rc=1; fi
   pid="$(gui_pid || true)"
   if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; else echo "RUSTDESK_GUI=NOT_RUNNING"; rc=1; fi
-  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin /usr/bin/python3 -c 'import pathlib,tomllib; r=pathlib.Path("/root/.config/rustdesk"); a=tomllib.loads((r/"RustDesk.toml").read_text()); b=tomllib.loads((r/("RustDesk"+"2.toml")).read_text()).get("options",{}); print("RUSTDESK_PASSWORD_CONFIGURED="+("YES" if a.get("password") else "NO")); print("RUSTDESK_APPROVE_MODE="+str(b.get("approve-mode"))); print("RUSTDESK_VERIFICATION_METHOD="+str(b.get("verification-method"))); print("RUSTDESK_RENDEZVOUS="+str(b.get("custom-rendezvous-server"))); print("RUSTDESK_RELAY="+str(b.get("relay-server")))'
+  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin /usr/bin/python3 -c 'import pathlib,tomllib; r=pathlib.Path("/root/.config/rustdesk"); a=tomllib.loads((r/"RustDesk.toml").read_text()); b=tomllib.loads((r/("RustDesk"+"2.toml")).read_text()).get("options",{}); print("RUSTDESK_PASSWORD_CONFIGURED="+("YES" if a.get("password") else "NO")); print("RUSTDESK_APPROVE_MODE="+str(b.get("approve-mode"))); print("RUSTDESK_VERIFICATION_METHOD="+str(b.get("verification-method"))); print("RUSTDESK_HWCODEC="+str(b.get("enable-hwcodec","<default>"))); print("RUSTDESK_AV1_TEST="+str(b.get("av1-test","<default>"))); print("RUSTDESK_RENDEZVOUS="+str(b.get("custom-rendezvous-server"))); print("RUSTDESK_RELAY="+str(b.get("relay-server")))'
   return "$rc"
 }
 stop_root() {
