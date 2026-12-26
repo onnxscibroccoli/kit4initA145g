@@ -155,14 +155,25 @@ jobs:
           sed -i 's/\["cdylib", "staticlib", "rlib"\]/["cdylib"]/g' Cargo.toml
           cargo build --locked --lib --release --jobs 3 \
             --features flutter,unix-file-copy-paste,linux-pkg-config
+          mkdir -p ../rustdesk-artifact
           test -s target/release/liblibrustdesk.so
-          readelf -h target/release/liblibrustdesk.so | grep -q 'AArch64'
-          sha256sum target/release/liblibrustdesk.so
+          cp target/release/liblibrustdesk.so ../rustdesk-artifact/librustdesk.so
+          readelf -h ../rustdesk-artifact/librustdesk.so | grep -q 'AArch64'
+          (cd ../rustdesk-artifact && sha256sum librustdesk.so > librustdesk.so.sha256)
+          {
+            echo "RUSTDESK_VERSION=1.5.5"
+            echo "RUSTDESK_SOURCE_COMMIT=c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
+            echo "TARGET=aarch64-unknown-linux-gnu"
+            echo "FEATURES=default,flutter,unix-file-copy-paste,linux-pkg-config"
+            echo "PATCH=XCB-GetImage-fallback"
+            echo "BUILD_RUST=$(rustc --version)"
+          } > ../rustdesk-artifact/build-manifest.txt
+          cat ../rustdesk-artifact/librustdesk.so.sha256
 
       - name: Upload patched ARM64 library
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: rustdesk-1.5.5-aarch64-no-sysv-shm
-          path: rustdesk-src/target/release/liblibrustdesk.so
+          path: rustdesk-artifact/
           if-no-files-found: error
           retention-days: 7

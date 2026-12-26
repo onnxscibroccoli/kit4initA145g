@@ -27,3 +27,5 @@ rc=$?
 set -e
 test "$rc" -eq 20
 echo "RUSTDESK_INSTALL_GUARD_STATIC=PASS"
+grep -q 'librustdesk.so.sha256' "$WF"
+grep -q 'path: rustdesk-artifact/' "$WF"
