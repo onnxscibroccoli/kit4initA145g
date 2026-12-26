@@ -3,7 +3,7 @@
 # This script is intentionally POSIX sh so DISU can invoke its firewall subcommand.
 set -eu
 
-HOME_TERMUX="${HOME:-/data/data/com.termux/files/home}"
+HOME_TERMUX="/data/data/com.termux/files/home"
 BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
 SERVER_DIR="$BASE/server"
 LOG_DIR="$BASE/logs"
@@ -11,8 +11,10 @@ STATE_DIR="$BASE/state"
 BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
 DISU_SU="/data/local/tmp/disu/bin/su"
 SCRIPT_PATH="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
-mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
-chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+if [ "${1:-}" != "firewall" ]; then
+  mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+  chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+fi
 
 fw_one() {
   tool="$1"
