@@ -82,7 +82,7 @@ if grep -q 'not found' <<<"$deps"; then
   echo "BLOCKED: candidate has unresolved runtime libraries."
   exit 26
 fi
-if ! grep -Eq 'libxcb\\.so\\.1 => /' <<<"$deps"; then
+if ! grep -Fq 'libxcb.so.1 => ' <<<"$deps"; then
   echo "BLOCKED: libxcb.so.1 did not resolve inside the Kali rootfs."
   exit 26
 fi
