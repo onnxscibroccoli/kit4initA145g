@@ -1,13 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Set/verify Kali RustDesk permanent password through the live PRoot IPC server.
-# Password input is read from the local Termux TTY and piped into Kali stdin.
+# Set/verify Kali RustDesk permanent password through the live chroot IPC server.
+# Password input is read from the local Termux TTY and piped to the chroot CLI.
 set -Eeuo pipefail
 
 HOME_TERMUX=/data/data/com.termux/files/home
 PREFIX=/data/data/com.termux/files/usr
 ROOTFS=/data/local/tmp/kali/rootfs
-KIT="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/kit-nethunter"
-GUEST_SCRIPT=/android/data/data/com.termux/files/home/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-set-password.sh
+GUEST_SCRIPT=/root/.local/bin/nethunter-rustdesk-set-password.sh
+SCRIPT_PATH="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-set-password.sh"
 KSU_SU="${KIT_KSU_SU_BIN:-$(command -v su 2>/dev/null || true)}"
 
 guest_main() {
@@ -108,7 +108,6 @@ if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   exit 0
 fi
 
-[ -x "$KIT" ] || { echo "ERROR: kit-nethunter launcher missing: $KIT" >&2; exit 69; }
 [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] || { echo "ERROR: KernelSU su bridge missing" >&2; exit 69; }
 [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ] || {
   echo "ERROR: KernelSU root verification failed"
@@ -118,7 +117,7 @@ fi
 run_guest() {
   local mode="$1"
   local host_cmd
-  host_cmd="export HOME='$HOME_TERMUX' PREFIX='$PREFIX' PATH='$PREFIX/bin:/system/bin:/system/xbin' KIT_NH_ROOTFS='$ROOTFS' KIT_NH_PROOT_LIB_DIR='$HOME_TERMUX/.local/lib/kali-proot' KIT_NH_PROOT_TMP='$HOME_TERMUX/.cache/kali-proot'; exec '$PREFIX/bin/bash' '$KIT' start --mode proot -- /bin/bash '$GUEST_SCRIPT' '$mode'"
+  host_cmd="mkdir -p '$ROOTFS/root/.local/bin' '$ROOTFS/proc'; if ! grep -Fq ' $ROOTFS/proc ' /proc/mounts; then mount --bind /proc '$ROOTFS/proc'; fi; cp '$SCRIPT_PATH' '$ROOTFS$GUEST_SCRIPT'; chmod 700 '$ROOTFS$GUEST_SCRIPT'; chroot '$ROOTFS' /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib /bin/bash '$GUEST_SCRIPT' '$mode'"
   "$KSU_SU" -M -c "$host_cmd"
 }
 

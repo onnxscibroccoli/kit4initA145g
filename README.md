@@ -629,3 +629,16 @@ Fresh SM-A146U verification, RustDesk server state, Android consent gates, Kali 
 ### RustDesk PRoot IPC/password correction — 2026-12-26
 
 The first password command did not persist: Kali PRoot had no discoverable RustDesk per-user `--server` IPC process, and the earlier helper failed to check RustDesk's acknowledgement. The feature branch now starts the `--server` process before the GUI, validates the IPC socket via `/proc/net/unix`, and includes a hidden-input Termux password helper that requires RustDesk's `Done!` acknowledgement and persisted-config verification. Current device status: daemon and IPC are running; password is still unset; Android app server-key confirmation and the authenticated Android-to-Kali session remain pending. See [the updated acceptance checkpoint](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md#13-proot-ipc-daemon-and-permanent-password-correction--2026-12-26-1800-local).
+
+## NetHunter RustDesk chroot supervisor (2026-12-26)
+
+RustDesk's Linux root-management CLI compares canonical /proc/<pid>/exe paths when routing password changes to the active --server IPC process. Under this PRoot setup, /proc/<pid>/exe resolves to the PRoot launcher (prooted-*), so the CLI reports that no matching --server process exists. The fix is to run only the RustDesk daemon and GUI through the KernelSU-backed Kali chroot, with the rootfs /proc bind-mounted; keep the VNC desktop itself in PRoot.
+
+- Start desktop + chroot daemon + GUI: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh start
+- Inspect state: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh status
+- Set/verify a permanent password (hidden local prompt): ~/set-rustdesk-password.sh
+- Stop RustDesk processes and the VNC display: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh stop
+
+The VNC display is :1, bound to localhost only. The hbbs/hbbr rendezvous and relay services remain separate Termux runit services and loopback-firewalled. Do not run rustdesk --server from the PRoot xstartup script; it is desktop-only now.
+
+Current runtime evidence: chroot daemon and main IPC are running; RustDesk CLI --option reads for rendezvous, relay, approval mode, and verification method succeed. Permanent password is still not configured and an authenticated Android-controller-to-Kali session is NOT_PROVEN until the Android app completes authentication and displays the live desktop.

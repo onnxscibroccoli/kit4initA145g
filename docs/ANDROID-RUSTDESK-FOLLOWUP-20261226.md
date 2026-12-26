@@ -278,3 +278,39 @@ This checkpoint supersedes the earlier password-setup claim and the earlier stat
 ### Architecture reference
 
 Grasshopper's `IMPLEMENTATION_SEED.md`, control-plane/store/executor modules, and concurrency baseline were reviewed as a reference for desired-versus-observed state, explicit transition markers, fail-closed cleanup, and evidence-backed completion. No Grasshopper code was copied and no direct runtime dependency was introduced. Broccoli Core remains the accessibility/event-bus owner; this RustDesk desktop transport remains isolated in kit4initA145g.
+
+## 14. PRoot executable-identity blocker resolved with chroot supervisor (2026-12-26)
+
+### Root cause
+
+The RustDesk root CLI's Linux IPC routing compares the canonical executable path of the CLI with each running --server process. In this PRoot environment, /proc/<pid>/exe for the RustDesk guest process resolves to the PRoot launcher wrapper (prooted-*), not the guest RustDesk executable. This explains the repeatable "No --server process found for user main IPC" even though the guest daemon and IPC socket were present. RustDesk's current IPC implementation documents this process executable-path comparison; see the upstream RustDesk IPC implementation: https://github.com/rustdesk/rustdesk/blob/master/src/ipc.rs
+
+### Corrected process architecture
+
+- TigerVNC remains in the Kali PRoot guest; nethunter-rustdesk-xstartup.sh now starts only TWM and xterm.
+- nethunter-rustdesk-chroot-supervisor.sh starts/stops/status-checks RustDesk through KernelSU and a real chroot, after binding host /proc into the Kali rootfs.
+- The chroot daemon and root CLI resolve to the same /usr/share/rustdesk/rustdesk executable identity, restoring RustDesk's intended IPC selection.
+- nethunter-rustdesk-set-password.sh now copies its guest-side helper into the rootfs and executes it through the same chroot path; it still reads the password from a hidden Termux prompt, checks the exact Done! acknowledgement, and verifies persisted nonempty config without printing the password.
+- nethunter-rustdesk-start.sh coordinates VNC display startup and the chroot supervisor.
+
+### Runtime evidence
+
+- RUSTDESK_SERVER=RUNNING (chroot PID 9742 at last check).
+- RUSTDESK_MAIN_IPC=READY.
+- RUSTDESK_GUI=RUNNING (chroot PID 9782 at last check; tray child reports missing Ayatana AppIndicator libraries, which is not yet proven to block sessions).
+- RustDesk CLI IPC reads succeeded for custom-rendezvous-server=127.0.0.1:21116, relay-server=127.0.0.1:21117, approve-mode=password, and verification-method=use-permanent-password.
+- Android RustDesk reached the peer's Password required dialog, showing that the rendezvous path reached the peer. This is not authentication evidence.
+- Permanent password remains unconfigured; authenticated Android-to-Kali desktop session, input, reconnect, soak, and reboot persistence remain NOT_PROVEN.
+
+### Validation
+
+bash -n for the new supervisor, password helper, and start wrapper; sh -n for xstartup; tests/nethunter-rustdesk-session-static.sh; tests/nethunter-rustdesk-static.sh; and git diff --check all pass locally.
+
+### Operator commands
+
+- Start: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh start
+- Status: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh status
+- Password: ~/set-rustdesk-password.sh (hidden local prompt; never share the password in chat)
+- Stop: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh stop
+
+Keep PR #10 draft until a successful authenticated Android session and the reconnect/soak acceptance checks are recorded.
