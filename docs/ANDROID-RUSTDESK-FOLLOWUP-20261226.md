@@ -387,7 +387,7 @@ The Android client message `Connected, waiting for image...` is caused by host-s
 
 ### Deployment safety gate
 
-The custom `.so` has **not** yet been built, downloaded, installed, or executed. The current installed `/usr/share/rustdesk/lib/librustdesk.so` baseline is 49,014,064 bytes, ELF64 AArch64, SHA-256 `53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c`. Before replacing it, make a byte-for-byte backup outside the app directory and verify that backup against this hash. Install only after the ARM64 build completes and its ELF machine type and SHA-256 are verified. Restart the supervised RustDesk server, then require a new log without `Failed to create capturer` and a visibly rendered first frame in the Android app. Do not alter the permanent password, trust state, hbbs/hbbr keys, or loopback-only ports during this test.
+The custom `.so` has **not** yet been built, downloaded, installed, or executed. The current installed `/usr/share/rustdesk/lib/librustdesk.so` baseline is 49,014,064 bytes, ELF64 AArch64, SHA-256 `53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c`. A byte-for-byte stock backup is now verified at `~/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226`; `cmp` and SHA-256 both match the installed library. The live app library remains untouched. Install only after the ARM64 build completes and its ELF machine type and SHA-256 are verified. Restart the supervised RustDesk server, then require a new log without `Failed to create capturer` and a visibly rendered first frame in the Android app. Do not alter the permanent password, trust state, hbbs/hbbr keys, or loopback-only ports during this test.
 
 ### Updated acceptance status
 
