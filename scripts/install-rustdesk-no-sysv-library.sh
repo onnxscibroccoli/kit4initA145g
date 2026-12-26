@@ -47,11 +47,11 @@ fi
 if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
   status="$("$SUPERVISOR" status 2>&1 || true)"
   printf '%s\n' "$status"
-  for required in \\
-    'RUSTDESK_SERVER=RUNNING' \\
-    'RUSTDESK_MAIN_IPC=READY' \\
-    'RUSTDESK_GUI=RUNNING' \\
-    'RUSTDESK_DISPLAY=READY' \\
+  for required in \
+    'RUSTDESK_SERVER=RUNNING' \
+    'RUSTDESK_MAIN_IPC=READY' \
+    'RUSTDESK_GUI=RUNNING' \
+    'RUSTDESK_DISPLAY=READY' \
     'RUSTDESK_APPINDICATOR=READY'; do
     if ! grep -qF "$required" <<<"$status"; then
       echo "BLOCKED: candidate is already installed but health marker is missing: $required"
