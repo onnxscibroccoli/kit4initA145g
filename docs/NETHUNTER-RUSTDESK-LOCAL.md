@@ -73,8 +73,8 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 
 - Phone identity: SM-A146U / Android 15 / ARM64.
 - RustDesk Android package `com.carriez.flutter_hbb`, version 1.5.0, launched successfully.
-- App displayed its existing RustDesk ID locally (not published here).
-- The app's ID/Relay dialog displayed ID server `127.0.0.1:21116`; its key field matched the server's `id_ed25519.pub`. The app config file contains relay server `127.0.0.1:21117`.
+- The Connection page's `Remote ID` field showed a previously saved Grasshopper peer ID; this is **not** the phone's own RustDesk ID. The Android host ID has not yet been read from the Share screen tab.
+- The app's ID/Relay dialog displayed ID server `127.0.0.1:21116`; its key field matched the server's `id_ed25519.pub`. The app config file contains relay server `127.0.0.1:21117`. The final Save/relaunch state is still NOT_PROVEN.
 - RustDesk Server OSS 1.1.16 ARM64 archive SHA-256 verified:
   `6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c`.
 - `hbbs` and `hbbr` started as detached Termux processes. TCP loopback checks passed on 21116 and 21117.
