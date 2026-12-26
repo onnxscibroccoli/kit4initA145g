@@ -3,7 +3,7 @@
 **Repository:** `onnxscibroccoli/kit4initA145g`
 **Branch:** `feat/nethunter-rustdesk-local`
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64
-**Status (latest checkpoint 2026-12-26 15:00 EST):** Kali XFCE is live on localhost-only TigerVNC display :1. GdkPixbuf SVG loader/cache, Adwaita theme, panel configuration, XFCE window manager/panel/desktop/Thunar, and an xfce4-terminal window are verified. Runit VNC supervision now tracks one PRoot launcher and passes a controlled stop/start; the five-minute XFCE/VNC host-process soak passed 30/30 samples with zero failures. RustDesk server, main IPC, password mode, loopback rendezvous/relay, and VNC are ready. The Android app's reported “Connected, waiting for image...” state remains a separate capture blocker: the SysV shmget ENOSYS defect requires the patched ARM64 library to build and deploy. Grok Bot commit 8cb3fda has corrected static codec staging; fast/full native builds #51999396288 and #51999396334 are running, and static validation #51999401274 passed. The custom library is not deployed; first-frame delivery remains NOT_PROVEN. PR #10 remains draft.
+**Status (latest checkpoint 2026-12-26 15:00 EST):** Kali XFCE is live on localhost-only TigerVNC display :1. GdkPixbuf SVG loader/cache, Adwaita theme, panel configuration, XFCE window manager/panel/desktop/Thunar, and an xfce4-terminal window are verified. Runit VNC supervision now tracks one PRoot launcher and passes a controlled stop/start; the five-minute XFCE/VNC host-process soak passed 30/30 samples with zero failures. RustDesk server, main IPC, password mode, loopback rendezvous/relay, and VNC are ready. The Android app's reported “Connected, waiting for image...” state remains a separate capture blocker: the SysV shmget ENOSYS defect requires the patched ARM64 library to build and deploy. Grok Bot commit 8cb3fda corrected static codec staging, but first native builds #51999396288 and #51999396334 failed because the workflow removed the upstream-required scrap/wayland feature (28 E0433/E0432 errors). The next workflow revision restores that feature, installs GStreamer/Wayland development headers, and moves ARM64 compilation to Ubuntu 24.04. Static validations #51999401274 and #52000941715 passed. The custom library is not deployed; first-frame delivery remains NOT_PROVEN. PR #10 remains draft.
 
 ## 1. Live device and root
 
@@ -507,3 +507,27 @@ Fast run 51999396288 and full run 51999396334 have passed source checkout, captu
 | Mouse/keyboard, reconnect, RustDesk video soak, reboot persistence | NOT_PROVEN |
 
 Next: complete CI, inspect artifact checksum, AArch64 ELF, DT_NEEDED and XCB GetImage linkage, then use the existing guarded library-only installer and stock rollback. Keep PR #10 draft until the Android app visibly renders the Kali desktop. Do not change transport, password, peer trust, server keys, firewall exposure or SELinux mode to work around the capture defect.
+
+
+## Second-stage native-build diagnosis — 2026-12-26
+
+### Why the codec-corrected build still failed
+
+Both first native ARM64 builds failed at Rust compilation, not at transport, X11, or codec linking. The workflow removed the scrap dependency's wayland feature to avoid GStreamer/PipeWire build dependencies. In RustDesk 1.5.5 this is not a valid compile-time optimization: multiple Linux modules unconditionally reference scrap::wayland, even when the active runtime display is X11. The compiler reported 28 E0433/E0432 errors including unresolved scrap::wayland and scrap::set_map_err.
+
+The feature is restored in the corrected workflow. The ARM64 job now installs libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, libdbus-1-dev, libwayland-dev, libxkbcommon-dev and libunwind-dev, then verifies pkg-config metadata before Cargo. The artifact step also runs ldd and rejects unresolved dependencies. On-device ldd of the untouched stock library confirms the Kali rootfs already contains GStreamer, gstapp, gstvideo, gstallocators, DBus and Wayland runtime libraries.
+
+### Runner correction
+
+The Jammy ARM64 runner reproduced the libunwind-dev dependency conflict seen in other GitHub-hosted Ubuntu 22.04 runner reports. The native build jobs now use ubuntu-24.04-arm and explicitly install libunwind-dev. The x86_64 bridge-generation job remains on ubuntu-22.04 because it does not build the Linux capture library. Related runner issue: https://github.com/openframeworks/openFrameworks/issues/8543.
+
+### Current gate
+
+- First fast native build #51999396288: FAILED — 28 Wayland feature-gating compile errors.
+- First full native build #51999396334: FAILED — same compile-time feature-gating errors.
+- Static validation #51999401274: success.
+- Follow-up static validation #52000941715: success.
+- Corrected native build: pending commit-triggered Actions run.
+- Installed library: still stock SHA-256 53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c.
+
+The Android app's Connected, waiting for image state remains a capture failure after peer connection. Do not change rendezvous/relay, password, peer trust, server keys, firewall policy or SELinux mode. Next gate is a successful corrected ARM64 build, artifact inspection, guarded library-only deployment, and a visible Android first frame.

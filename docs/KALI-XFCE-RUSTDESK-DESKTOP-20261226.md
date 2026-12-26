@@ -104,8 +104,8 @@ The corrected fast and full workflows stage position-independent static codec ar
 
 Current GitHub evidence:
 
-- Fast ARM64 build [#51999396288](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999396288): `NOT_PROVEN` (Actions still running).
-- Full ARM64 build [#51999396334](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999396334): `NOT_PROVEN` (Actions still running).
+- Fast ARM64 build #51999396288: FAILED (28 E0433/E0432 errors after scrap/wayland was disabled).
+- Full ARM64 build #51999396334: FAILED (same upstream-required scrap/wayland feature-gating errors).
 - Static validation [#51999401274](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999401274): `VERIFIED_BY_EXECUTION` (success).
 
 The custom ARM64 library is not yet built, downloaded, installed, or executed. Keep its build/deployment status `NOT_PROVEN` until both native compilation and artifact SHA-256, AArch64 ELF, `DT_NEEDED`, and XCB GetImage linkage checks pass.
@@ -139,3 +139,14 @@ The custom ARM64 library is not yet built, downloaded, installed, or executed. K
 4. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
 5. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence.
 6. Keep PR #10 in draft until all end-to-end acceptance gates pass.
+
+
+## Second-stage CI correction — 2026-12-26
+
+The first fast and full native builds both reached Rust compilation and failed with 28 E0433/E0432 errors because the workflow removed the upstream scrap/wayland feature. RustDesk 1.5.5's Linux source unconditionally references scrap/wayland from flutter_ffi.rs, server/wayland.rs, ipc.rs, display_service.rs, uinput.rs, rdp_input.rs and input_service.rs. X11 remains the runtime display backend, but the Wayland module is still part of the upstream compile surface.
+
+The revised workflow preserves scrap's upstream wayland feature, installs GStreamer and Wayland development dependencies, verifies pkg-config metadata, and checks the built library with ldd. The stock library's on-device DT_NEEDED list confirms the Kali rootfs already provides GStreamer, gstapp, gstvideo, gstallocators, DBus and Wayland runtime libraries.
+
+The native build runner also moves from ubuntu-22.04-arm to ubuntu-24.04-arm and explicitly installs libunwind-dev. The Jammy runner's libunwind dependency conflict is independently documented in openFrameworks issue #8543: https://github.com/openframeworks/openFrameworks/issues/8543. The x86_64 bridge-generation job remains unchanged.
+
+The first native builds #51999396288 and #51999396334 failed. Static validation #51999401274 and follow-up static validation #52000941715 passed. The corrected native builds have not yet run. The stock RustDesk library remains unchanged; no deployment has been attempted. First-frame delivery remains NOT_PROVEN.

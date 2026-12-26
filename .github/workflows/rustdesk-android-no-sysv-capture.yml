@@ -80,7 +80,7 @@ jobs:
 
   build-arm64:
     needs: generate-bridge
-    runs-on: ubuntu-22.04-arm
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 55
     steps:
       - name: Checkout Broccoli kit
@@ -95,18 +95,8 @@ jobs:
           git -C rustdesk-src checkout --detach c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
           git -C rustdesk-src submodule update --init --recursive
           git -C rustdesk-src apply --unidiff-zero "$GITHUB_WORKSPACE/patches/rustdesk-1.5.5-android-no-sysv-shm.patch"
-          # This host is a TigerVNC/X11 desktop. Disable the unused scrap Wayland
-          # capture backend so the ARM64 build does not pull in GStreamer/PipeWire.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("rustdesk-src/Cargo.toml")
-          s = p.read_text()
-          old = 'scrap = { path = "libs/scrap", features = ["wayland"] }'
-          new = 'scrap = { path = "libs/scrap" }'
-          if old not in s:
-              raise SystemExit("expected RustDesk 1.5.5 scrap dependency not found")
-          p.write_text(s.replace(old, new, 1))
-          PY
+          # Keep upstream scrap Wayland enabled: RustDesk 1.5.5 unconditionally references this module.
+          grep -Fq 'scrap = { path = "libs/scrap", features = ["wayland"] }' rustdesk-src/Cargo.toml
           git -C rustdesk-src diff --check
 
       - name: Download generated bridge files
@@ -133,18 +123,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang cmake curl git g++ libaom-dev libasound2-dev libayatana-appindicator3-dev \
-            libclang-dev libdbus-1-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev libudev-dev \
+            libclang-dev libdbus-1-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev libudev-dev \
             libvpx-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
             libxcb-shape0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcomposite-dev \
             libxdamage-dev libxdo-dev libxext-dev libxfixes-dev libxinerama-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libyuv-dev libxrandr-dev libxss-dev libxtst-dev \
             llvm-dev nasm ninja-build pkg-config
 
+      - name: Verify Wayland/GStreamer compile-time dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg-config --modversion gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0
+          pkg-config --modversion dbus-1 wayland-client xkbcommon
+
       - name: Provide libyuv pkg-config metadata
         shell: bash
         run: |
           set -euo pipefail
-          # Ubuntu Jammy's libyuv-dev ships libyuv.a without libyuv.pc, and pkg-config
+          # Ubuntu 24.04's libyuv-dev ships libyuv.a without libyuv.pc, and pkg-config
           # refuses static= linkage for libraries under system /usr/lib paths. Stage
           # static codec archives in a non-system prefix so liblibrustdesk.so does not
           # acquire Ubuntu-specific dynamic sonames (libvpx/libaom/libyuv/libopus)
@@ -244,6 +241,11 @@ jobs:
           cp target/release/liblibrustdesk.so ../rustdesk-artifact/librustdesk.so
           readelf -h ../rustdesk-artifact/librustdesk.so | grep -q 'AArch64'
           readelf -d ../rustdesk-artifact/librustdesk.so | grep NEEDED | tee ../rustdesk-artifact/dt-needed.txt
+          ldd ../rustdesk-artifact/librustdesk.so | tee ../rustdesk-artifact/ldd.txt
+          if grep -q "not found" ../rustdesk-artifact/ldd.txt; then
+            echo "ERROR: unresolved build-runner runtime dependency"
+            exit 1
+          fi
           if grep -Eq 'lib(vpx|aom|yuv|opus)\.so' ../rustdesk-artifact/dt-needed.txt; then
             echo "ERROR: unintended dynamic codec dependency detected"
             exit 1
@@ -255,7 +257,12 @@ jobs:
             echo "TARGET=aarch64-unknown-linux-gnu"
             echo "FEATURES=default,flutter,unix-file-copy-paste,linux-pkg-config"
             echo "PATCH=XCB-GetImage-fallback"
+            echo "SCRAP_WAYLAND_FEATURE=enabled (upstream-required compile surface; X11 remains runtime display)"
             echo "LIBYUV_LINKAGE=${LIBYUV_LINKAGE:-dynamic}"
+            echo "VPX_LINKAGE=static"
+            echo "AOM_LINKAGE=static"
+            echo "OPUS_LINKAGE=static"
+            echo "DT_NEEDED=$(tr '\n' ';' < ../rustdesk-artifact/dt-needed.txt)"
             echo "BUILD_RUST=$(rustc --version)"
           } > ../rustdesk-artifact/build-manifest.txt
           cat ../rustdesk-artifact/librustdesk.so.sha256
