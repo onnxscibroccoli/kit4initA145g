@@ -2,6 +2,13 @@
 
 Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 temporary root) on Samsung Galaxy A14 series, focused on **SM-A146U** (Galaxy A14 5G Verizon) and related **A145G** variants.
 
+## Start here
+
+- **[Human-readable XDA self-service quickstart](docs/XDA-QUICKSTART.md)** — prerequisites, install paths, manual initialization, optional NetHunter Rootless + DISU/PRoot setup, reboot expectations.
+- **[Machine-readable agent setup contract](docs/AGENT-SETUP.md)** — structured setup inputs, path contract, validation workflow and agent safety boundaries.
+- **[XDA thread update draft](docs/XDA-THREAD-UPDATE.md)** — concise post for the existing DirtyInit discussion.
+- **[Contributing](CONTRIBUTING.md)** · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md)
+
 ## Upstream
 
 - **DirtyInit**: https://github.com/combeng6th/DirtyInit (forked to https://github.com/onnxscibroccoli/DirtyInit)

@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a reproducible problem in a project component
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include credentials, private keys, personal data, or proprietary firmware. For vulnerabilities, use SECURITY.md instead."
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      description: "DirtyInit, KernelSU, DISU, OverlayFS, hosts/DNS, NetHunter/PRoot, docs, or other"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Exact device model and CSC
+      placeholder: "e.g. SM-A146U / CSC"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build, baseband and Android version
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: uname -r, architecture and KMI
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Component versions and checksums
+      description: "Include versions/commits and SHA-256 where relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      description: "List exact commands and the expected/actual result."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs and exit codes
+      description: "Remove secrets, account identifiers and personal data."
+    validations:
+      required: true
+  - type: dropdown
+    id: evidence_age
+    attributes:
+      label: Evidence timing
+      options:
+        - Current boot
+        - Previous boot / historical
+        - Host-side CI only
+        - Not yet verified
+    validations:
+      required: true
