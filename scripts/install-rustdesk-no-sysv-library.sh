@@ -45,6 +45,19 @@ if [[ "$backup_sha" != "$STOCK_SHA256" ]]; then
   exit 23
 fi
 if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
+  status="$("$SUPERVISOR" status 2>&1 || true)"
+  printf '%s\\n' "$status"
+  for required in \\
+    'RUSTDESK_SERVER=RUNNING' \\
+    'RUSTDESK_MAIN_IPC=READY' \\
+    'RUSTDESK_GUI=RUNNING' \\
+    'RUSTDESK_DISPLAY=READY' \\
+    'RUSTDESK_APPINDICATOR=READY'; do
+    if ! grep -qF "$required" <<<"$status"; then
+      echo "BLOCKED: candidate is already installed but health marker is missing: $required"
+      exit 30
+    fi
+  done
   echo "RUSTDESK_LIBRARY_ALREADY_INSTALLED=YES"
   exit 0
 fi
@@ -94,6 +107,12 @@ for symbol in xcb_get_image xcb_get_image_reply xcb_get_image_data xcb_get_image
   fi
 done
 
+# Stop RustDesk before replacing the mapped library. Never report success if the old process survived.
+if ! "$SUPERVISOR" stop; then
+  echo "FAIL: could not stop RustDesk cleanly; candidate was not installed."
+  exit 28
+fi
+
 # Atomic replacement; stock backup remains outside the application directory.
 run_root "cp '$ARTIFACT' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
 installed_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
@@ -104,8 +123,6 @@ if [[ "$installed_sha" != "$EXPECTED_SHA256" ]]; then
 fi
 
 # Restart only the RustDesk chroot supervisor; VNC/X11 and loopback rendezvous stay up.
-"$SUPERVISOR" stop >/dev/null 2>&1 || true
-sleep 1
 if ! "$SUPERVISOR" start; then
   rollback_stock
   echo "FAIL: RustDesk supervisor did not start; stock library restored."
