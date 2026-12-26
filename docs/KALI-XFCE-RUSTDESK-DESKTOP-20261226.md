@@ -5,7 +5,7 @@
 - Kali XFCE desktop and core applications: `VERIFIED_BY_EXECUTION`.
 - GdkPixbuf SVG loader, Adwaita theme, and clean XFCE panel: `VERIFIED_BY_EXECUTION`.
 - Single-instance VNC PRoot supervision and clean stop/start: `VERIFIED_BY_EXECUTION`.
-- Five-minute desktop/RustDesk soak: `VERIFIED_BY_EXECUTION` (30/30 samples, zero failures).
+- Five-minute XFCE/VNC and host-process soak: `VERIFIED_BY_EXECUTION` (30/30 samples, zero failures).
 - RustDesk server, main IPC, password mode, loopback rendezvous/relay, and VNC listener: `VERIFIED_BY_EXECUTION`.
 - RustDesk Android first video frame: `NOT_PROVEN`.
 - Patched RustDesk ARM64 library build and deployment: `NOT_PROVEN`.
@@ -98,12 +98,17 @@ No SELinux mode change was made. The RustDesk password, peer trust state, hbbs/h
 
 ## Capture-build correction
 
-Two subsequent ARM64 Actions failures exposed separate build-workflow dependency errors:
+The initial build attempts exposed two separate workflow problems: a hard-coded ARM64 libyuv path in the amd64 bridge-generation job and missing libvpx pkg-config metadata. Grok Bot addressed these in pushed commit `8cb3fda6fdd089d3ed77ad974695896324ff7c60`.
 
-- Full workflow run [#51997816228](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51997816228) failed in `generate-bridge`: that job ran on an amd64 `ubuntu-22.04` runner but a misplaced libyuv metadata step hard-coded `/usr/lib/aarch64-linux-gnu`. The bridge-generation job does not build the native capture library, so the step was removed from it and moved to the actual ARM64 build job.
-- Fast workflow run [#51997816354](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51997816354) passed libyuv discovery but failed because `vpx.pc` was missing. The ARM64 build dependency lists now include `libvpx-dev`.
+The corrected fast and full workflows stage position-independent static codec archives for `libyuv`, `libvpx`, `libaom`, and `libopus` under `/opt/rustdesk-static-codecs`, provide pkg-config metadata from that prefix, set the corresponding static-link environment flags, and reject unintended dynamic codec sonames in `DT_NEEDED`. The ARM64 codec setup now runs in the actual `build-arm64` job rather than the x86_64 bridge-generation job.
 
-Both workflow files now use `gcc -print-multiarch` to derive the correct library/pkg-config directory, create the minimal `libyuv.pc`, validate both `libyuv` and `vpx` with pkg-config, and record static/dynamic linkage for both libraries. Static archives set `LIBYUV_STATIC=1` and `VPX_STATIC=1` when present. The workflow YAML files parse successfully locally. These corrections are in the working tree and have not yet been pushed or re-run; the patched ARM64 library remains `NOT_PROVEN` until Actions succeeds and the artifact passes SHA-256, ELF, and runtime-dependency checks.
+Current GitHub evidence:
+
+- Fast ARM64 build [#51999396288](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999396288): `NOT_PROVEN` (Actions still running).
+- Full ARM64 build [#51999396334](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999396334): `NOT_PROVEN` (Actions still running).
+- Static validation [#51999401274](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999401274): `VERIFIED_BY_EXECUTION` (success).
+
+The custom ARM64 library is not yet built, downloaded, installed, or executed. Keep its build/deployment status `NOT_PROVEN` until both native compilation and artifact SHA-256, AArch64 ELF, `DT_NEEDED`, and XCB GetImage linkage checks pass.
 
 ## Acceptance matrix
 
@@ -117,9 +122,10 @@ Both workflow files now use `gcc -print-multiarch` to derive the correct library
 | XFCE session, panel, desktop manager, WM, Thunar, terminal, and RustDesk tray | `VERIFIED_BY_EXECUTION` |
 | Actual XFCE XWD framebuffer, 1280x720x24 | `VERIFIED_BY_EXECUTION` |
 | Single VNC PRoot, status-first runit supervision, clean stop/start | `VERIFIED_BY_EXECUTION` |
-| Five-minute desktop/RustDesk soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
+| Five-minute XFCE/VNC host-process soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
-| Corrected ARM64 CI build with libyuv + libvpx | `NOT_PROVEN` (workflow edits pending push/rerun) |
+| Static codec validation | `VERIFIED_BY_EXECUTION` (Actions run #51999401274) |
+| Fast/full ARM64 native library builds | `NOT_PROVEN` (Actions runs #51999396288 and #51999396334 still running) |
 | Patched ARM64 `librustdesk.so` build | `NOT_PROVEN` |
 | Guarded library deployment and Android first frame | `NOT_PROVEN` |
 | Mouse/keyboard round-trip and reconnect | `NOT_PROVEN` |
@@ -127,9 +133,9 @@ Both workflow files now use `gcc -print-multiarch` to derive the correct library
 
 ## Next engineering steps
 
-1. Commit and push the verified XFCE/supervisor changes plus the corrected ARM64 workflows to `feat/nethunter-rustdesk-local`.
-2. Monitor the new fast and full Actions runs; inspect the artifact manifest, SHA-256, AArch64 ELF header, and `ldd` output, including any dynamic libyuv/libvpx dependencies.
-3. Use `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback to deploy only the verified `librustdesk.so`.
-4. Restart only the RustDesk chroot supervisor and inspect the server log for successful X11 capture with no `shmget ENOSYS` failure.
-5. Open the saved peer in the Android RustDesk app and require a visible first frame; then test input, reconnect, and a full end-to-end soak.
-6. Keep PR #10 in draft until first-frame, input, reconnect, and reboot-persistence acceptance passes.
+1. Monitor fast ARM64 build #51999396288 and full ARM64 build #51999396334; inspect any new failing step without changing the already-verified desktop/runtime configuration.
+2. Inspect the completed artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, and XCB GetImage linkage; confirm no unintended dynamic codec sonames.
+3. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
+4. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
+5. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence.
+6. Keep PR #10 in draft until all end-to-end acceptance gates pass.

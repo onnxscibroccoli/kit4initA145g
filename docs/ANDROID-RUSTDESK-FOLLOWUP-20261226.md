@@ -3,7 +3,7 @@
 **Repository:** `onnxscibroccoli/kit4initA145g`
 **Branch:** `feat/nethunter-rustdesk-local`
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64
-**Status (latest checkpoint 2026-12-26 17:02 local):** RustDesk Server OSS is running and its IPv4/IPv6 local-only firewall passes. Kali RustDesk 1.5.5 is running in localhost-only TigerVNC display :1 under a minimal TWM + xterm session; one Kali peer is registered with hbbs. The Android app is foregrounded, its loopback rendezvous/relay settings and server public key match, and key_confirmed=false remains unchanged. The Android-to-Kali connection has not yet been initiated; the UI action is awaiting explicit user approval. XFCE was replaced by TWM because GdkPixbuf/GTK image loading remains broken.
+**Status (latest checkpoint 2026-12-26 15:00 EST):** Kali XFCE is live on localhost-only TigerVNC display :1. GdkPixbuf SVG loader/cache, Adwaita theme, panel configuration, XFCE window manager/panel/desktop/Thunar, and an xfce4-terminal window are verified. Runit VNC supervision now tracks one PRoot launcher and passes a controlled stop/start; the five-minute XFCE/VNC host-process soak passed 30/30 samples with zero failures. RustDesk server, main IPC, password mode, loopback rendezvous/relay, and VNC are ready. The Android app's reported “Connected, waiting for image...” state remains a separate capture blocker: the SysV shmget ENOSYS defect requires the patched ARM64 library to build and deploy. Grok Bot commit 8cb3fda has corrected static codec staging; fast/full native builds #51999396288 and #51999396334 are running, and static validation #51999401274 passed. The custom library is not deployed; first-frame delivery remains NOT_PROVEN. PR #10 remains draft.
 
 ## 1. Live device and root
 
@@ -470,6 +470,15 @@ RUSTDESK_XFCE_SOAK_RESULT=PASS
 RUSTDESK_XFCE_SOAK_END=2026-12-26T14:57:28-05:00
 
 Three sampled XWD root-window captures each produced 3,689,579 bytes. This proves the XFCE desktop is drawing and that the VNC/X11 service remained stable; it is not a RustDesk video-session soak and does not prove a frame was transmitted to the Android client.
+
+
+### Additional XFCE and lifecycle verification
+
+The live panel configuration had a dangling plugin ID 6 without a corresponding plugin definition. The managed xstartup removes that stale reference; the “Plugin loading failure” dialog is absent. The GdkPixbuf loader cache, MIME database, and GTK icon caches are regenerated at startup; an SVG thumbnail smoke test passes and Adwaita is selected for GTK and icon themes. The rootfs default session did not launch its core clients, so the xstartup explicitly starts xfwm4, xfsettingsd, xfce4-panel, xfdesktop, and Thunar inside the private D-Bus session. A separate xfce4-terminal smoke window rendered on display :1.
+
+A fresh actual-XFCE XWD capture measured 1280x720 at depth 24: 3,689,579 total bytes, 3,689,472 pixel bytes, and 2,747,795 nonzero pixel bytes across 256 byte values. The earlier 504,215-nonzero-byte capture was from the TWM fallback and is superseded.
+
+Controlled runit lifecycle verification passed: `sv down` reached `down:`, VNC port 5901 refused connections, the VNC PRoot count reached zero, and XFCE session processes exited. `sv up` restored the VNC display, XFCE components, RustDesk server, main IPC, GUI/tray, and loopback ports with exactly one VNC PRoot launcher.
 
 ### Transport versus capture diagnosis
 

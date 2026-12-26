@@ -647,7 +647,7 @@ Current runtime evidence: chroot daemon and main IPC are running; RustDesk CLI -
 
 ## Kali XFCE desktop restoration — 2026-12-26
 
-The configured VNC xstartup previously ran only TWM + xterm even though the X11 server was healthy. Supporting XFCE packages and icon assets were restored, and the managed startup now launches a D-Bus-backed XFCE session. On-device X11 window-tree checks show xfce4-session, xfwm4, xfce4-panel, xfdesktop, Thunar, and the RustDesk tray. The desktop is live; RustDesk Android video delivery remains blocked by the independent SysV shared-memory capture defect until the patched ARM64 library is built and deployed. See [the full XFCE/RustDesk restoration report](docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md).
+The managed VNC xstartup now refreshes GdkPixbuf/MIME/icon caches, selects Adwaita, removes the stale panel plugin reference, and launches a D-Bus-backed XFCE session plus its core clients. X11 checks show xfce4-session, xfwm4, xfce4-panel, xfdesktop, xfsettingsd, Thunar, and the RustDesk tray; an xfce4-terminal smoke window rendered. The five-minute XFCE/VNC host-process soak passed 30/30 samples, and a controlled runit stop/start restored the full desktop with exactly one VNC PRoot launcher. RustDesk Android first-frame delivery remains NOT_PROVEN until the separate SysV shared-memory capture patch builds and is deployed. See [the full XFCE/RustDesk restoration report](docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md).
 
 
 ## Current RustDesk first-frame continuation — 2026-12-26 14:57 EST
