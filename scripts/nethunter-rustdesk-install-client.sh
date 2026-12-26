@@ -132,11 +132,12 @@ done
 
 GUEST_DEB="/android$DEB"
 GUEST_ROOT="/"
-EXTRA_PACKAGES=""
+# xdg-user-dirs provides xdg-user-dir, which RustDesk needs to resolve the documents directory.
+EXTRA_PACKAGES="xdg-user-dirs"
 if [ "$WITH_DESKTOP_DEPS" -eq 1 ]; then
-  EXTRA_PACKAGES="thunar adwaita-icon-theme hicolor-icon-theme librsvg2-common shared-mime-info libgdk-pixbuf2.0-bin xfonts-base desktop-base"
+  EXTRA_PACKAGES="$EXTRA_PACKAGES thunar adwaita-icon-theme hicolor-icon-theme librsvg2-common shared-mime-info libgdk-pixbuf2.0-bin xfonts-base desktop-base"
 fi
-GUEST_CMD="set -e; export DEBIAN_FRONTEND=noninteractive DPKG_ROOT=$GUEST_ROOT SYSTEMD_OFFLINE=1; apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=20; apt-get install -y --no-install-recommends --no-upgrade \"$GUEST_DEB\" $EXTRA_PACKAGES; dpkg --configure -a; rustdesk --version"
+GUEST_CMD="set -e; export DEBIAN_FRONTEND=noninteractive DPKG_ROOT=$GUEST_ROOT SYSTEMD_OFFLINE=1; apt-get update -o Acquire::Retries=1 -o Acquire::http::Timeout=20; apt-get install -y --no-install-recommends --no-upgrade \"$GUEST_DEB\" $EXTRA_PACKAGES; dpkg --configure -a; rustdesk --version; command -v xdg-user-dir >/dev/null"
 DNS_SERVER="${KIT_NH_DNS_SERVER:-127.0.0.1}"
 HOST_CMD="export HOME='$HOME' PREFIX='$PREFIX' PATH='$PREFIX/bin:/system/bin:/system/xbin' KIT_NH_ROOTFS='$ROOTFS' KIT_NH_DNS_SERVER='$DNS_SERVER'; exec '$PREFIX/bin/bash' '$KIT' start --mode proot -- /bin/bash -lc '$GUEST_CMD'"
 echo "KALI_PROOT_EXECUTION=KSU_ROOT DPKG_ROOT=$GUEST_ROOT desktop_deps=$WITH_DESKTOP_DEPS"

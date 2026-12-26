@@ -29,6 +29,8 @@ grep -F 'PROOT_ISCHROOT_TEMP_SHIM_REMOVED=PASS' "$ROOT/scripts/nethunter-rustdes
 grep -F 'KIT_NH_DNS_SERVER=' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F -- '--with-desktop-deps' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'libgdk-pixbuf2.0-bin' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'EXTRA_PACKAGES="xdg-user-dirs"' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
+grep -F 'command -v xdg-user-dir' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'test -e' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'pgrep -x "$name"' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
 grep -F 'rm -f' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
