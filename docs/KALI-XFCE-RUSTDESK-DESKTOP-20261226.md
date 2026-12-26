@@ -106,7 +106,7 @@ The first native ARM64 runs then exposed a second compile issue: the workflow ha
 - Full build #51999396334: failed at Cargo compilation.
 - Static validation #51999401274 and follow-up #52000941715: `VERIFIED_BY_EXECUTION`.
 
-The committed workflow correction (commit 0332ee5) restores the upstream Wayland feature, adds GStreamer/Wayland development headers and pkg-config preflight checks, moves the ARM64 native jobs to `ubuntu-24.04-arm` with `libunwind-dev`, records `ldd` and `DT_NEEDED`, and records all static codec linkage modes. The Kali rootfs already has the matching GStreamer, gstapp, gstvideo, DBus, Wayland, and xkbcommon runtime packages. Fresh fast/full native runs are pending. The custom ARM64 library remains `NOT_PROVEN` until a new build succeeds and its SHA-256, AArch64 ELF, `DT_NEEDED`, runtime dependencies, and XCB GetImage linkage are inspected.
+The committed workflow correction restores the upstream Wayland feature, adds GStreamer/Wayland development headers and pkg-config preflight checks, and runs ARM64 native builds on `ubuntu-24.04-arm` with `libunwind-dev`. Fast build #52001396327 succeeded and produced a 44,437,680-byte AArch64 `librustdesk.so` candidate (SHA-256 `c1b2dfc5b1523648fc7ea159d10c2384375d208eeebe7bad24839ce7fdfe464d`). Artifact inspection confirms the pinned RustDesk 1.5.5 source commit, XCB GetImage symbols, and no dynamic libvpx/aom/yuv/opus SONAMEs. Full independent build #52001396332 is still compiling. The Kali rootfs has the matching GStreamer, gstapp, gstvideo, DBus, Wayland, xkbcommon, and XCB runtime packages; the actual target-rootfs `ldd` check and guarded install still must run on the phone. The candidate remains undeployed and first-frame delivery remains `NOT_PROVEN`.
 
 ## Acceptance matrix
 
@@ -123,17 +123,28 @@ The committed workflow correction (commit 0332ee5) restores the upstream Wayland
 | Five-minute XFCE/VNC host-process soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
 | Static codec/workflow validation | `VERIFIED_BY_EXECUTION` (Actions runs #51999401274 and #52000941715) |
-| Fast/full ARM64 native library builds | `NOT_PROVEN` (c89b419 pair in progress; 6e64547 pair queued) |
-| Patched ARM64 `librustdesk.so` build | `NOT_PROVEN` |
-| Guarded library deployment and Android first frame | `NOT_PROVEN` |
+| Fast ARM64 native library build | `VERIFIED_BY_EXECUTION` (run #52001396327; artifact SHA recorded above) |
+| Full independent ARM64 native library build | `NOT_PROVEN` (run #52001396332 still compiling) |
+| Artifact AArch64 ELF, XCB symbols, and static codec linkage | `VERIFIED_BY_EXECUTION` |
+| Target-rootfs `ldd`, guarded library deployment, and Android first frame | `NOT_PROVEN` |
 | Mouse/keyboard round-trip and reconnect | `NOT_PROVEN` |
 | Reboot persistence | `NOT_PROVEN` |
 
 ## Next engineering steps
 
-1. Monitor the active `c89b419` fast/full runs #52001396327 and #52001396332, then the queued `6e64547` fast/full runs #52001936055 and #52001936056.
-2. Inspect any completed artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, `ldd`, and XCB GetImage linkage.
-3. Confirm every dynamic dependency exists in the Kali rootfs; GStreamer, DBus, Wayland, and xkbcommon runtime packages are already present.
-4. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
-5. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
+1. Monitor full ARM64 build #52001396332; the fast artifact from #52001396327 is already built and statically inspected.
+2. Reconnect the phone's RDC endpoint, download the fast artifact with the authenticated GitHub CLI, and verify its SHA-256 against the recorded value.
+3. Run the guarded installer so it checks target-rootfs `ldd`, preserves the stock library backup, and atomically replaces only `librustdesk.so`.
+4. Restart only the RustDesk chroot supervisor; keep hbbs/hbbr, XFCE, VNC, trust state, and server keys unchanged.
+5. Foreground the installed Android RustDesk app, open the saved Kali peer, and require a visible first frame with no new `Failed to create capturer` errors.
 6. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence. Keep PR #10 in draft until all end-to-end gates pass.
+
+
+## Latest artifact and device handoff — 2026-12-26
+
+- Fast artifact: run #52001396327, artifact ID 17934040271, name `rustdesk-1.5.5-aarch64-no-sysv-shm-fast`.
+- Library SHA-256: `c1b2dfc5b1523648fc7ea159d10c2384375d208eeebe7bad24839ce7fdfe464d`; size 44,437,680 bytes.
+- Artifact ZIP SHA-256: `49b9345865af17eaf0a5fd9dd4797a116f4ec4cb5e6e1e51102ef7ff903f46ba`.
+- ELF target is AArch64; XCB GetImage symbols resolve through `libxcb.so.1`; dynamic codec SONAMEs are absent. Target-rootfs `ldd` remains a mandatory install-time gate.
+- Full build #52001396332 is still running. The phone's RDC agent last checked in more than 10 minutes ago and is not accepting commands. No library replacement has been attempted; stock SHA remains unchanged.
+- Local acceptance now records the host peer-ID retrieval as verified, but the numeric ID is deliberately kept out of GitHub. Hardware codec and AV1 tests remain disabled; software VP8 is already negotiated. The empty active-UID debug message is non-blocking for the root-owned IPC service peers.
