@@ -15,7 +15,7 @@ server_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ &
 # RustDesk's --server process can own the long-lived --tray child. Once the
 # Ayatana AppIndicator runtime is installed, that non-zombie tray is a valid
 # GUI endpoint; do not misclassify it as absent and restart the VNC session.
-gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server/ {print $1; exit}'; }
+gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server|--tray/ {print $1; exit}'; }
 ipc_ready() { [ -S "$IPC_HOST" ] && grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; }
 display_ready() {
   [ -S "$ROOTFS/tmp/.X11-unix/X1" ] || return 1
