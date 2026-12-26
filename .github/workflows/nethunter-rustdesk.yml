@@ -10,6 +10,8 @@ on:
       - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
       - 'tests/rustdesk-server-kxv1-verifier-static.sh'
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
+      - 'scripts/install-rustdesk-no-sysv-library.sh'
+      - 'tests/rustdesk-library-install-guard-mock.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   pull_request:
     paths:
@@ -20,6 +22,8 @@ on:
       - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
       - 'tests/rustdesk-server-kxv1-verifier-static.sh'
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
+      - 'scripts/install-rustdesk-no-sysv-library.sh'
+      - 'tests/rustdesk-library-install-guard-mock.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   workflow_dispatch:
 permissions:
@@ -37,3 +41,5 @@ jobs:
         run: bash tests/rustdesk-server-kxv1-verifier-static.sh
       - name: Validate KX-v1 off-port smoke harness
         run: bash tests/rustdesk-server-kxv1-offport-smoke-static.sh
+      - name: Validate guarded librustdesk.so installer
+        run: bash tests/rustdesk-library-install-guard-mock.sh

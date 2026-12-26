@@ -7,6 +7,12 @@ TARGET="$ROOTFS/usr/share/rustdesk/lib/librustdesk.so"
 BACKUP="$HOME_TERMUX/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226"
 SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroot-supervisor.sh"
 STOCK_SHA256="53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c"
+# Known-good prior patched build already installed on the device.
+# Provenance: GitHub Actions run 52001936055, commit 6e645470c20ab2ec0703b535ac61be78d94b7e82,
+# artifact rustdesk-1.5.5-aarch64-no-sysv-shm-fast (no-SysV XCB GetImage fallback).
+# This allowlist does not authorize an on-device swap by itself.
+PRIOR_PATCHED_SHA256="7a42bad48ebea0e89f8a25c644a8b4ecfe0483b222e9c4af6b4d3c1477b9f3a2"
+PRIOR_BACKUP_DIR="$HOME_TERMUX/.local/share/rustdesk-backups"
 
 for path_value in "$HOME_TERMUX" "$ROOTFS"; do
   case "$path_value" in
@@ -90,7 +96,10 @@ if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
   echo "RUSTDESK_LIBRARY_ALREADY_INSTALLED=YES"
   exit 0
 fi
-if [[ "$target_sha" != "$STOCK_SHA256" ]]; then
+prior_patched=0
+if [[ "$target_sha" == "$PRIOR_PATCHED_SHA256" ]]; then
+  prior_patched=1
+elif [[ "$target_sha" != "$STOCK_SHA256" ]]; then
   echo "BLOCKED: installed library differs from both the stock baseline and candidate."
   exit 24
 fi
@@ -180,6 +189,42 @@ old_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' 
 if ! "$SUPERVISOR" stop; then
   echo "FAIL: could not stop RustDesk cleanly; candidate was not installed."
   exit 28
+fi
+
+# If the live library is the allowlisted prior patched build, keep a second
+# hashed rollback copy before swapping. Never overwrite the stock backup.
+if [[ "$prior_patched" -eq 1 ]]; then
+  PRIOR_BACKUP="$PRIOR_BACKUP_DIR/librustdesk.so.bak.$target_sha"
+  if [[ -L "$PRIOR_BACKUP" ]]; then
+    echo "BLOCKED: hashed rollback copy is a symlink: $PRIOR_BACKUP"
+    "$SUPERVISOR" start >/dev/null 2>&1 || true
+    exit 32
+  fi
+  if [[ -e "$PRIOR_BACKUP" ]]; then
+    prior_backup_sha="$(sha256sum "$PRIOR_BACKUP" | awk '{print $1}')"
+    if [[ "$prior_backup_sha" != "$target_sha" ]]; then
+      echo "BLOCKED: existing hashed rollback copy does not match the live prior patched library: $PRIOR_BACKUP"
+      "$SUPERVISOR" start >/dev/null 2>&1 || true
+      exit 32
+    fi
+    echo "PRIOR_PATCHED_ROLLBACK_COPY=KEPT"
+  else
+    if ! cp -- "$TARGET" "$PRIOR_BACKUP"; then
+      echo "BLOCKED: could not save hashed rollback copy: $PRIOR_BACKUP"
+      "$SUPERVISOR" start >/dev/null 2>&1 || true
+      exit 32
+    fi
+    prior_backup_sha="$(sha256sum "$PRIOR_BACKUP" | awk '{print $1}')"
+    if [[ "$prior_backup_sha" != "$target_sha" ]]; then
+      rm -f -- "$PRIOR_BACKUP"
+      echo "BLOCKED: hashed rollback copy failed SHA-256 verification: $PRIOR_BACKUP"
+      "$SUPERVISOR" start >/dev/null 2>&1 || true
+      exit 32
+    fi
+    echo "PRIOR_PATCHED_ROLLBACK_COPY=SAVED"
+  fi
+  echo "RECOGNIZED_PRIOR_PATCHED_SHA256=$target_sha"
+  echo "PRIOR_PATCHED_ROLLBACK_COPY=$PRIOR_BACKUP"
 fi
 
 # Atomic replacement; stock backup remains outside the application directory.

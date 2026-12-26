@@ -9,6 +9,7 @@ on:
       - scripts/rollback-rustdesk-stock-library.sh
       - scripts/nethunter-rustdesk-chroot-supervisor.sh
       - tests/rustdesk-no-sysv-patch-static.sh
+      - tests/rustdesk-library-install-guard-mock.sh
       - .github/workflows/rustdesk-install-guard-static.yml
   workflow_dispatch:
 
@@ -35,9 +36,11 @@ jobs:
           bash -n scripts/rollback-rustdesk-stock-library.sh
           bash -n scripts/nethunter-rustdesk-chroot-supervisor.sh
           bash -n tests/rustdesk-no-sysv-patch-static.sh
+          bash -n tests/rustdesk-library-install-guard-mock.sh
 
       - name: Run RustDesk static acceptance checks
         shell: bash
         run: |
           set -euo pipefail
           bash tests/rustdesk-no-sysv-patch-static.sh
+          bash tests/rustdesk-library-install-guard-mock.sh
