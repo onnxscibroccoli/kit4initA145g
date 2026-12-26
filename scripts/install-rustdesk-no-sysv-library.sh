@@ -77,7 +77,7 @@ if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
       exit 30
     fi
   done
-  same_hash_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\\([0-9][0-9]*\\)$/\\1/p' <<<"$status" | head -n 1)"
+  same_hash_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' <<<"$status" | head -n 1)"
   if [[ -z "$same_hash_pid" ]] || ! verify_mapping "$same_hash_pid"; then
     echo "BLOCKED: candidate hash is installed but the live server mapping is not verified."
     exit 30
@@ -125,7 +125,7 @@ rollback_stock() {
   fi
   sleep 3
   rollback_status="$("$SUPERVISOR" status 2>&1 || true)"
-  printf '%s\\n' "$rollback_status"
+  printf '%s\n' "$rollback_status"
   for required in \
     'RUSTDESK_SERVER=RUNNING' \
     'RUSTDESK_MAIN_IPC=READY' \
