@@ -46,7 +46,7 @@ if [[ "$backup_sha" != "$STOCK_SHA256" ]]; then
 fi
 if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
   status="$("$SUPERVISOR" status 2>&1 || true)"
-  printf '%s\\n' "$status"
+  printf '%s\n' "$status"
   for required in \\
     'RUSTDESK_SERVER=RUNNING' \\
     'RUSTDESK_MAIN_IPC=READY' \\
