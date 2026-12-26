@@ -1,0 +1,12 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -54,7 +54,8 @@
+ tokio-rustls = { version = "0.26", features = [
+     "logging",
+     "tls12",
+     "ring",
+ ], default-features = false }
+ tokio-native-tls = "0.3"
++openssl = { version = "0.10", features = ["vendored"] }
+ # Fork of v0.26.2: upstream's WebSocketStream exposes get_config but no set_config, so a
