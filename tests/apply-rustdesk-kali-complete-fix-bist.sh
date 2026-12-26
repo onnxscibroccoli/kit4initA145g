@@ -2,7 +2,7 @@
 # Comprehensive off-device BIST for scripts/apply-rustdesk-kali-complete-fix.sh
 set -Eeuo pipefail
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 SCRIPT="$ROOT/scripts/apply-rustdesk-kali-complete-fix.sh"
 SUPERVISOR="$ROOT/scripts/nethunter-rustdesk-chroot-supervisor.sh"
 REMEDIATE="$ROOT/scripts/kali-chroot-healthcheck-remediate.sh"

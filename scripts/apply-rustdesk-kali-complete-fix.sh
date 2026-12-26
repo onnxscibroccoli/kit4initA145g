@@ -9,8 +9,8 @@
 #   - Pre-mutation timestamped snapshots with SHA-256 manifest, end-to-end self-verification, redaction, and auto-rollback.
 set -Eeuo pipefail
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)"
 
 MODE="apply"
 LOW_MEMORY_MODE="enable"
@@ -125,9 +125,7 @@ KALI_PROFILE_FILE="$ROOTFS/root/.config/kali-desktop-profile"
 KALI_LOW_MEM_MARKER="$ROOTFS/root/.config/rustdesk-low-mem"
 KALI_GUI_POLICY_FILE="$ROOTFS/root/.config/rustdesk-spawn-gui"
 
-SUPERVISOR_SCRIPT="$REPO_ROOT/scripts/nethunter-rustdesk-chroot-supervisor.sh"
 LOCAL_SERVER_SCRIPT="$REPO_ROOT/scripts/nethunter-rustdesk-local.sh"
-HEALTHCHECK_SCRIPT="$REPO_ROOT/scripts/kali-chroot-healthcheck-remediate.sh"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -263,7 +261,7 @@ rdc_duplicate_detect_readonly() (
     local lc la
     lc="$(lower "$(comm_of "$1")")"; la="$(lower "$(args_of "$1")")"
     case "$lc" in npm|npm\ *|npm-*) return 0 ;; esac
-    case "$la" in "npm "*|"npm"|*/npm\ *|*/npm-cli.js*|"node "*/npm\ *|*/node\ */npm\ *) return 0 ;; esac
+    case "$la" in "npm "*|"npm"|*/npm\ *|*/npm-cli.js*) return 0 ;; esac
     return 1
   }
 
