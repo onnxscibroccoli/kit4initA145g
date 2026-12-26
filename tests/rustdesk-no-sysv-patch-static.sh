@@ -57,7 +57,7 @@ grep -q "pkg-config --static --libs --cflags libyuv" "$FAST_WF"
 echo "RUSTDESK_LIBYUV_PKGCONFIG_STATIC=PASS"
 
 grep -q 'xcb_get_image_data_length' "$INSTALL"
-grep -q 'libxcb' "$INSTALL"
+grep -Fq "grep -Fq 'libxcb.so.1 => '" "$INSTALL"
 grep -q 'RUSTDESK_MAIN_IPC=READY' "$INSTALL"
 grep -q 'RUSTDESK_GUI=RUNNING' "$INSTALL"
 grep -q 'RUSTDESK_DISPLAY=READY' "$INSTALL"
