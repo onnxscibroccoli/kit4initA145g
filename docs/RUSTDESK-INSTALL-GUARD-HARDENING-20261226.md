@@ -40,6 +40,8 @@ The installer was further tightened after that inspection: clean-stop gates, sam
 - `d214ae5` — stop/idempotency static assertions.
 - `007274a` — verify stock hash during automatic rollback.
 - `b78c65b` — static assertions for automatic rollback integrity.
+- `ad6e807` — fix the five shell continuation characters identified by the first static workflow failure.
+- `b167386` — record the failed first attempt and successful static rerun.
 
 ## Validation and deployment boundary
 
