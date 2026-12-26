@@ -164,6 +164,12 @@ exec >> "$LOG_DIR/hbbr.log" 2>&1
 exec "$BIN_DIR/hbbr" -p 21117 -k "$PUB"
 HBBR_RUN
   chmod 700 "$HBBS_SERVICE/run" "$HBBR_SERVICE/run"
+  n=0
+  while [ ! -d "$HBBS_SERVICE/supervise" ] || [ ! -d "$HBBR_SERVICE/supervise" ]; do
+    n=$((n+1))
+    [ "$n" -lt 40 ] || { echo "runit supervise sockets did not appear" >&2; return 1; }
+    sleep 0.2
+  done
 }
 status() {
   rc=0
