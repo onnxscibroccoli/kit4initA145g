@@ -27,6 +27,8 @@ on:
   pull_request:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
+      - 'scripts/initrdknh'
+      - 'tests/initrdknh-static.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
       - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
