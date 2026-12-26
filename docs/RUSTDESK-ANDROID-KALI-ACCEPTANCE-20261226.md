@@ -1,0 +1,84 @@
+# RustDesk Android ↔ Kali acceptance report — 2026-12-26
+
+## Current status
+
+**LIVE SESSION: VERIFIED.** RustDesk for Android now displays the Kali XFCE desktop and forwards touch and keyboard input. The current session remained visible through a 20-second foreground hold.
+
+**REBOOT PERSISTENCE: NOT PROVEN.** The PTY repair is live, but its startup automation has not yet been committed or reboot-tested.
+
+**LOW-MEMORY REMEDIATION: BLOCKED BY STORAGE GUARD.** The prescribed preflight found `/data` at 98% used with approximately 1.39 GiB free. No low-memory remediation was enabled.
+
+## Verified end-to-end behavior
+
+- Android RustDesk was force-stopped and relaunched, then connected using the saved local peer.
+- The Android client displayed the remote XFCE desktop, including live terminal windows.
+- A remote touch opened the XFCE Applications menu.
+- A remote keyboard command, `echo rustdesk-keyboard-ok`, executed in the Kali root terminal and its output appeared.
+- The live frame remained visible after a 20-second foreground hold.
+- The root terminal reported UID/GID 0.
+
+## Transport resolution
+
+The working Android client setting is **Use WebSocket = OFF**.
+
+With WebSocket enabled, the client had remained at “Connecting / waiting for image.” With WebSocket disabled, the Android app established a direct loopback TCP peer connection to the local RustDesk host. The configured ID server remains `127.0.0.1:21116`; relay remains `127.0.0.1:21117`; the server key was not changed. `ALWAYS_USE_RELAY=N`. This same-device session did not need hbbr relay transport.
+
+The Android RustDesk process was foreground and focused. Its observed `oom_score_adj` was 0, not the requested -900; this is OS-managed and was not changed.
+
+## Capture and host diagnostics
+
+- The foreground capture report identified the Android app process (UID 10393) and obtained root socket/proc visibility.
+- The report recorded MemAvailable around 593 MB at start and 564 MB at end; SwapFree around 426 MB.
+- Android logcat showed continuing SurfaceView frame delivery during the session.
+- The diagnostic script emitted only one socket snapshot during its 25-second run. Its broad process/PSS scan is too slow for the requested sampling interval; the report's sampling logic should be optimized before relying on gap analysis.
+- `dumpsys activity exit-info` access was unavailable to the diagnostic script.
+- RustDesk host logs showed the monitor0 video service and VP8. A transient “no valid frame” encode message occurred during reconnect; no persistent public-key or relay-authentication failure was observed.
+- The optional audit API on loopback port 21114 is unavailable and falls back. `/dev/fuse` is absent, so the optional file-clipboard FUSE mount is unavailable. The logind wakelock inhibitor is also unavailable. None prevented display or input.
+
+## Android root and Kali root layout
+
+- Android host root: `/` (KernelSU/Android root context).
+- Kali rootfs: `/data/local/tmp/kali/rootfs`.
+- RustDesk host/server and the verified root terminal execute inside the Kali kernel chroot.
+- Xvnc/XFCE desktop remains in the supported PRoot guest. The existing `kit-nethunter` implementation documents Samsung DEFEX SafePlace terminating the chroot desktop child; forcing that path or bypassing SafePlace is not an acceptable workaround.
+- The deliberate runtime split is therefore: PRoot for Xvnc/XFCE; kernel chroot for RustDesk host and root terminal.
+
+## PTY repair applied live
+
+The Kali rootfs lacked `/dev/ptmx` and a devpts mount. The following repair was applied in the active mount namespace:
+
+- Created `/data/local/tmp/kali/rootfs/dev/ptmx -> pts/ptmx`.
+- Mounted devpts at `/data/local/tmp/kali/rootfs/dev/pts` with `newinstance,mode=620,ptmxmode=666,gid=5`.
+- Reopened the Kali root terminal and verified UID/GID 0.
+
+This mount is currently live but has **not** yet been added to the desktop startup path. It may be lost on reboot.
+
+## Guarded baseline and stop condition
+
+The exact `kali-chroot-healthcheck-remediate.sh --phase before` from commit `8a214e7227957c68bf4a9b06200497c1f54e44d9` was run read-only from an isolated cache copy. Current on-device supervisor and xstartup scripts were backed up first; existing local working-tree modifications were preserved.
+
+Baseline:
+
+| Metric | Result |
+|---|---:|
+| `/data` used | 98% |
+| `/data` available | 1,457,160 KB (~1.39 GiB) |
+| MemTotal | 3,688,564 KB |
+| MemAvailable | 592,724 KB |
+| SwapTotal | 3,145,724 KB |
+| SwapFree | 425,824 KB |
+
+Mount/status observations: `/proc=OK`, `devpts=OK`, `/sys=MISSING`, `/dev=SKIPPED_NO_BIND`, `/dev/shm=INFORMATIONAL_MISSING`; XDG runtime and loopback bind were OK. DBus/X11 socket checks from the chroot view were absent because the GUI is deliberately PRoot. A stale `.X1-lock` PID was reported but not removed because the process-namespace view can produce a false positive.
+
+**Stop rule applied:** usage is at least 90% and free space is below 2 GiB. No low-memory enable/status, `RUSTDESK_LOW_MEM=1` supervisor start, post-remediation phase, process kill, or storage cleanup was performed.
+
+## Remaining acceptance gates
+
+1. Free at least 2 GiB on `/data` and reduce usage below 90%; rerun the read-only preflight.
+2. Add the idempotent PTY/devpts repair to the authorized startup path without changing the supported PRoot/chroot split.
+3. Verify a controlled service restart, then reboot persistence and reconnect.
+4. Run a five-minute Android foreground session soak after storage permits.
+5. Optimize the diagnostic script so socket sampling is bounded and repeatable.
+6. Optionally resolve `/dev/fuse`, logind/wakelock, and screen-blanking warnings without weakening authentication or exposing non-loopback listeners.
+
+No RustDesk IDs, passwords, server keys, or private tokens are included in this report.
