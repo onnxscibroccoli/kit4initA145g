@@ -3,7 +3,7 @@
 **Repository:** `onnxscibroccoli/kit4initA145g`  
 **Branch:** `feat/nethunter-rustdesk-local`  
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64  
-**Status:** RustDesk Server OSS is running, local-only firewall passes, the Kali RustDesk 1.5.5 client is installed, and the XFCE/TigerVNC stack is installed. The VNC desktop currently has no active display because the previous XFCE startup crashed. Android host sharing/consent and end-to-end RustDesk remain unaccepted.
+**Status (latest checkpoint 2026-12-26 16:47 local):** RustDesk Server OSS is running and its IPv4/IPv6 local-only firewall passes. Kali RustDesk 1.5.5 is installed, its GUI process is running in a localhost-only TigerVNC display, and one Kali peer has registered with hbbs. The Android app's loopback rendezvous/relay settings and server public key now match. The Android app still has key_confirmed=false; the owner must complete the app-level trust confirmation and initiate the Android-to-Kali connection. XFCE SVG rendering remains broken, so stable desktop usability is NOT_PROVEN.
 
 ## 1. Live device and root
 
@@ -86,7 +86,7 @@ Fresh package inventory confirms these packages are installed:
 - `xfce4-panel 4.20.8-2`
 - `xfwm4 4.20.0-1+b1`
 
-`startxfce4`, `dbus-launch`, `dbus-run-session`, `Xvnc`, `tigervncserver` and `vncserver` are present. Thunar is absent.
+`startxfce4`, `dbus-launch`, `dbus-run-session`, `Xvnc`, `tigervncserver` and `vncserver` are present. Thunar 4.20.11-1 is installed. The additional desktop dependencies (Adwaita/hicolor icon themes, librsvg, shared-mime data, GdkPixbuf tools, xfonts-base and desktop-base) are also installed; dpkg --audit returned no incomplete-package entries.
 
 The existing `/root/.config/tigervnc/xstartup` launches XFCE and RustDesk. However, `vncserver -list` currently shows no active display.
 
@@ -100,16 +100,17 @@ The previous display :1 log shows:
 - Missing desktop-base wallpaper/icon/pixbuf resources generated warnings; xfdesktop later aborted in libwnck after icon-loading errors.
 - The X server/session ended; no display remains active.
 
-The xstartup needs a root-owned runtime directory, a valid minimal icon/pixbuf theme and a file-manager fallback (or disable xfdesktop file-manager integration). RustDesk should be launched with `LD_LIBRARY_PATH=/usr/share/rustdesk/lib`.
+A custom xstartup-rustdesk is staged with a root-owned /tmp/runtime-root-rustdesk runtime directory, XFWM, panel, xterm and RustDesk startup. The earlier XDG runtime-directory ownership error is resolved. Display :1 is active on 127.0.0.1:5901 with -localhost yes; SecurityTypes None is used only on loopback and the IPv4/IPv6 firewall drops non-loopback ingress. The RustDesk GUI process is present in the display and has registered a peer with hbbs. However, XFWM/panel still emit GTK errors loading Adwaita SVG assets. libpixbufloader_svg.so and its cache entry exist and ldd -r shows no missing dependencies, but gdk-pixbuf-thumbnailer still cannot decode an SVG. Stable XFCE/window-manager behavior is therefore NOT_PROVEN. RustDesk's first launch also reported a missing Documents directory; /root/Documents has since been created, but that warning must be rechecked after a clean client restart.
 
 Do not assume the VNC packages were installed by the last client installer: the apt run reported RustDesk already installed and made no package changes. The VNC/XFCE packages were already present in the fresh inventory.
 
 ## 6. Android RustDesk host consent and registration
 
-- The Android app process was present during the latest inspection.
-- `dumpsys activity services com.carriez.flutter_hbb` showed no Share Screen/Input service.
-- Android's enabled Accessibility service list was empty at an earlier inspection.
-- No host registration/heartbeat or host ID was proven.
+- The Android app's RustDesk2.toml now has rendezvous 127.0.0.1:21116, relay 127.0.0.1:21117, and a server public key that matches the running hbbs key. The original app config was backed up before changing only the key field; owner/mode were preserved.
+- key_confirmed = false remains unchanged. Do not set it true programmatically; the device owner must accept any app-level server-key confirmation in the RustDesk UI.
+- dumpsys activity services com.carriez.flutter_hbb previously showed no Share Screen/Input service; Android Accessibility was empty at an earlier inspection. No Android-host registration is proven.
+- The Kali desktop client has registered one peer row in the hbbs database (update_pk logged). This proves Kali peer registration, not an end-to-end connection.
+- For the current direction (Android app acting as the controller to Kali), Android Share Screen/MediaProjection/Input permissions are not needed. Those consent steps are required only if Android itself is to be the hosted endpoint.
 
 Required device-owner actions:
 1. Open **Share Screen** in RustDesk.
@@ -157,25 +158,54 @@ Multiple Desktop Commander process trees were observed. A runit-managed service 
 | Android and Kali public keys match server | VERIFIED_BY_EXECUTION |
 | Kali RustDesk 1.5.5 installed | VERIFIED_BY_EXECUTION |
 | TigerVNC/XFCE packages installed | VERIFIED_BY_EXECUTION |
-| Active VNC display / stable XFCE | NOT_PROVEN |
-| RustDesk GUI running in Kali display | NOT_PROVEN |
+| Active VNC display :1 bound to localhost only | VERIFIED_BY_EXECUTION |
+| RustDesk GUI process present in Kali display | VERIFIED_BY_EXECUTION |
+| Stable XFCE/window-manager and SVG rendering | NOT_PROVEN |
+| Kali client peer registration in hbbs | VERIFIED_BY_EXECUTION |
+| Android app loopback endpoints and server key match | VERIFIED_BY_EXECUTION |
+| Android app server-key confirmation in UI | NOT_PROVEN |
 | Android Share Screen service | NOT_PROVEN |
 | Android MediaProjection consent | NOT_PROVEN |
 | RustDesk Input Accessibility | NOT_PROVEN |
 | Android host registered in hbbs | NOT_PROVEN |
-| End-to-end RustDesk session | NOT_PROVEN |
+| Android-to-Kali end-to-end RustDesk session | NOT_PROVEN |
 | RDC single-instance cleanup | NOT_PROVEN |
 | Reboot persistence | NOT_TESTED |
 
 ## 10. Next execution order
 
 1. Reconcile the RustDesk LOW_MEMORY exit at 11:27:57 against guard and LMKD logs; verify whether the process was at -900 or whether the memory safety gates had restored its original priority.
-2. Repair XFCE runtime directory ownership and minimal icon/pixbuf resources; add a safe Thunar fallback or disable missing desktop file-manager integration.
-3. Start TigerVNC on display :1 bound to localhost only; verify port 5901 is loopback-only and XFCE remains stable for at least 5 minutes.
-4. Ensure RustDesk launches with `LD_LIBRARY_PATH=/usr/share/rustdesk/lib` and reads the existing loopback server config.
-5. Complete Android Share Screen, MediaProjection and Accessibility consent with the device owner.
-6. Verify hbbs registration, host ID, and an actual Kali-to-Android session; test relay fallback and stop/start.
+2. Resolve the remaining GTK/GdkPixbuf SVG decode failure; verify XFWM/panel stability for at least 5 minutes and recheck RustDesk's Documents-directory warning.
+3. Keep TigerVNC display :1 bound to localhost only; verify the RFB listener and session survive a clean stop/start.
+4. Confirm the Android app's server-key prompt in the UI, then enter the locally registered Kali peer ID and complete an Android-to-Kali session. Do not store the peer ID in GitHub.
+5. Test relay fallback, reconnect, and graceful client/server stop/start.
+6. If Android is also intended to be a hosted endpoint, separately complete Share Screen, MediaProjection and Accessibility consent with the device owner.
 7. Reconcile RDC endpoints without terminating the active transport.
-8. Only after acceptance, consider guarded `~/init` integration. No reboot or Termux:Boot hook is part of this feature.
+8. Only after acceptance, consider guarded ~/init integration. No reboot or Termux:Boot hook is part of this feature.
 
 Never commit private keys, app config, peer IDs, peer database, passwords, tokens, or raw credential-bearing logs.
+
+## 11. Live continuation checkpoint — 2026-12-26 16:47 local
+
+This checkpoint supersedes earlier statements that no VNC display or Kali GUI process was active.
+
+### Verified in this continuation
+
+- RDC localhost reconnected and remote command execution passed. The RDC shell itself runs as Termux UID 10347; it is not root. Privileged checks were explicitly run through KernelSU su -M.
+- KernelSU-context PRoot rootfs preflight passes. No --apply operation was run, and the existing rootfs permission/restore manifest was not modified.
+- RustDesk Server OSS hbbs and hbbr remain runit-supervised. TCP 21116/21117 pass. Direct KSU firewall check reports FIREWALL_LOCAL_ONLY=PASS; both IPv4 and IPv6 BROCCOLI_RD_LOCAL chains accept loopback and drop other ingress.
+- The server manager's ordinary status output reports DISU root bridge unavailable. This is distinct from the direct KSU-root firewall check, which passes; do not report the DISU bridge itself as healthy.
+- The desktop dependency install completed. dpkg --audit is empty, and RustDesk 1.5.5, Thunar, Adwaita/hicolor icon themes, librsvg, shared-mime data, GdkPixbuf tools, xfonts-base and desktop-base report installed.
+- Android RustDesk config was backed up before setting its server-key field. The resulting key matches the server public key; the existing loopback rendezvous/relay values were preserved. key_confirmed=false remains untouched.
+- Kali RustDesk config key matches the same server public key; rendezvous and relay are both loopback.
+- TigerVNC display :1 is active, bound to localhost, with TCP 5901 loopback connect passing. It is configured with no VNC password only because it is localhost-only and non-loopback ingress is dropped by the verified firewall.
+- Kali RustDesk GUI launched in the VNC display and registered one peer in hbbs. The server database has one peer row and hbbs logged update_pk. No peer ID, key, password, database, or raw config was added to this repository.
+- The Android app still requires the device owner's UI trust confirmation and manual connection initiation. No end-to-end session has been claimed.
+
+### Remaining blocker
+
+The minimal XFCE startup no longer hits the earlier XDG runtime-directory ownership error, but GTK still cannot decode Adwaita SVG assets even though the SVG loader shared object and cache entry are present and ldd -r reports no missing dependencies. A direct GdkPixbuf thumbnail test also fails. The RustDesk GUI process is present, but the desktop should not be marked stable until the SVG/GTK issue and a five-minute session soak pass.
+
+### Resource sample
+
+At the latest check, MemAvailable was approximately 1.0 GiB, SwapFree approximately 1.1 GiB, and internal free space approximately 1.9 GiB. No reboot, SELinux mode change, or broad process cleanup was performed.
