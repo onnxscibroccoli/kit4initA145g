@@ -81,9 +81,9 @@ jobs:
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
           CC_aarch64_unknown_linux_musl: musl-gcc
-          CXX_aarch64_unknown_linux_musl: musl-g++
           CARGO_BUILD_JOBS: 4
-        run: cargo test --target "$TARGET" -p hbb_common --lib tcp::tests:: -- --nocapture
+        run: |
+          cargo test --target "$TARGET" -p hbb_common --lib tcp::tests:: -- --nocapture
 
       - name: Verify ABI, static linkage, versions and hashes
         working-directory: upstream/rustdesk-server
