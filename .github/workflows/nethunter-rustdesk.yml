@@ -4,6 +4,8 @@ on:
     branches: [feat/nethunter-rustdesk-local]
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
+      - 'scripts/initrdknh'
+      - 'tests/initrdknh-static.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
       - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
@@ -51,6 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate manual initrdknh boot authorization contract
+        run: bash tests/initrdknh-static.sh
       - name: Validate existing RustDesk scripts and local-only policy
         run: sh tests/nethunter-rustdesk-static.sh
       - name: Validate PRoot IPC daemon and password workflow
