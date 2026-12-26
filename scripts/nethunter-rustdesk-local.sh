@@ -1,9 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # Local-only RustDesk Server OSS supervisor for NetHunter/Termux on Android.
-# This script is intentionally POSIX sh so DISU can invoke its firewall subcommand.
+# POSIX sh: DISU can invoke the firewall subcommand without Bash.
 set -eu
 
 HOME_TERMUX="/data/data/com.termux/files/home"
+PREFIX="/data/data/com.termux/files/usr"
 BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
 SERVER_DIR="$BASE/server"
 LOG_DIR="$BASE/logs"
@@ -11,10 +12,9 @@ STATE_DIR="$BASE/state"
 BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
 DISU_SU="/data/local/tmp/disu/bin/su"
 SCRIPT_PATH="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
-if [ "${1:-}" != "firewall" ]; then
-  mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
-  chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
-fi
+SVDIR="$PREFIX/var/service"
+HBBS_SERVICE="$SVDIR/rustdesk-hbbs"
+HBBR_SERVICE="$SVDIR/rustdesk-hbbr"
 
 fw_one() {
   tool="$1"
@@ -67,9 +67,18 @@ firewall() {
       fw_remove_one ip6tables
       echo FIREWALL_RULES_REMOVED=PASS
       ;;
-    *) echo "usage: $0 firewall {apply|check|remove}" >&2; exit 64 ;;
+    *) echo "usage: $SCRIPT_PATH firewall {apply|check|remove}" >&2; exit 64 ;;
   esac
 }
+if [ "${1:-}" = "firewall" ]; then
+  shift
+  firewall "${1:-}"
+  exit $?
+fi
+
+mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+
 root_fw() {
   [ -x "$DISU_SU" ] || { echo "DISU root bridge unavailable" >&2; return 69; }
   "$DISU_SU" -u 0 -g 0 -c "sh '$SCRIPT_PATH' firewall '$1'"
@@ -87,59 +96,80 @@ finally:
     s.close()
 PY
 }
-proc_matches() {
-  pid="$1"
-  name="$2"
-  [ -r "/proc/$pid/cmdline" ] || return 1
-  cmd="$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || :)"
-  case "$cmd" in *"$BIN_DIR/$name"*) return 0 ;; *) return 1 ;; esac
-}
-stop_one() {
-  name="$1"
-  pidfile="$STATE_DIR/$name.pid"
-  [ -f "$pidfile" ] || return 0
-  pid="$(cat "$pidfile" 2>/dev/null || :)"
-  case "$pid" in ''|*[!0-9]*) echo "$name has an invalid PID file; refusing to signal" >&2; return 1 ;; esac
-  if ! kill -0 "$pid" 2>/dev/null; then
-    rm -f "$pidfile"
-    return 0
-  fi
-  proc_matches "$pid" "$name" || { echo "$name PID $pid does not match the expected binary; refusing to kill it" >&2; return 1; }
-  kill -TERM "$pid" 2>/dev/null || :
+wait_port_state() {
+  port="$1"
+  expected="$2"
   n=0
-  while kill -0 "$pid" 2>/dev/null && proc_matches "$pid" "$name"; do
+  while :; do
+    if tcp_up "$port"; then state=up; else state=down; fi
+    [ "$state" = "$expected" ] && return 0
     n=$((n+1))
-    [ "$n" -lt 30 ] || break
+    [ "$n" -lt 50 ] || return 1
     sleep 0.2
   done
-  if kill -0 "$pid" 2>/dev/null && proc_matches "$pid" "$name"; then
-    kill -KILL "$pid" 2>/dev/null || :
-    sleep 0.2
-  fi
-  if kill -0 "$pid" 2>/dev/null && proc_matches "$pid" "$name"; then
-    echo "$name PID $pid did not stop; preserving firewall" >&2
-    return 1
-  fi
-  rm -f "$pidfile"
+}
+service_up() {
+  svc="$1"
+  out="$(sv status "$svc" 2>&1 || :)"
+  printf '%s\n' "$out"
+  case "$out" in run:*) return 0 ;; *) return 1 ;; esac
+}
+install_services() {
+  command -v sv >/dev/null 2>&1 || { echo "termux-services/sv is missing" >&2; return 69; }
+  [ -d "$SVDIR" ] || { echo "Termux service directory missing: $SVDIR" >&2; return 69; }
+  sv status "$SVDIR/commander" >/dev/null 2>&1 || { echo "Termux runsvdir is not active; open a Termux shell and retry" >&2; return 69; }
+
+  # Create the down marker before the run script so runsvdir cannot race-start
+  # an unprotected wildcard-bound server.
+  mkdir -p "$HBBS_SERVICE" "$HBBR_SERVICE"
+  touch "$HBBS_SERVICE/down" "$HBBR_SERVICE/down"
+  sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
+  sv down "$HBBR_SERVICE" >/dev/null 2>&1 || :
+
+  cat > "$HBBS_SERVICE/run" <<'HBBS_RUN'
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+HOME_TERMUX="/data/data/com.termux/files/home"
+BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
+SERVER_DIR="$BASE/server"
+LOG_DIR="$BASE/logs"
+BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
+mkdir -p "$SERVER_DIR" "$LOG_DIR"
+chmod 700 "$SERVER_DIR" "$LOG_DIR"
+cd "$SERVER_DIR"
+export RUST_LOG=info
+exec >> "$LOG_DIR/hbbs.log" 2>&1
+exec "$BIN_DIR/hbbs" -p 21116 -r 127.0.0.1:21117
+HBBS_RUN
+  cat > "$HBBR_SERVICE/run" <<'HBBR_RUN'
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+HOME_TERMUX="/data/data/com.termux/files/home"
+BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
+SERVER_DIR="$BASE/server"
+LOG_DIR="$BASE/logs"
+BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
+mkdir -p "$SERVER_DIR" "$LOG_DIR"
+chmod 700 "$SERVER_DIR" "$LOG_DIR"
+n=0
+while [ ! -s "$SERVER_DIR/id_ed25519.pub" ]; do
+  n=$((n+1))
+  [ "$n" -lt 100 ] || { echo "hbbs public key not ready"; exit 1; }
+  sleep 0.2
+done
+PUB="$(cat "$SERVER_DIR/id_ed25519.pub")"
+cd "$SERVER_DIR"
+export RUST_LOG=info
+exec >> "$LOG_DIR/hbbr.log" 2>&1
+exec "$BIN_DIR/hbbr" -p 21117 -k "$PUB"
+HBBR_RUN
+  chmod 700 "$HBBS_SERVICE/run" "$HBBR_SERVICE/run"
 }
 status() {
   rc=0
-  echo "=== LOCAL RUSTDESK STATUS ==="
-  for name in hbbs hbbr; do
-    pidfile="$STATE_DIR/$name.pid"
-    if [ -f "$pidfile" ]; then
-      pid="$(cat "$pidfile" 2>/dev/null || :)"
-      if proc_matches "$pid" "$name"; then
-        echo "$name=RUNNING pid=$pid"
-      else
-        echo "$name=STOPPED_OR_STALE"
-        rc=1
-      fi
-    else
-      echo "$name=STOPPED"
-      rc=1
-    fi
-  done
+  echo "=== LOCAL RUSTDESK STATUS (runit) ==="
+  service_up "$HBBS_SERVICE" || rc=1
+  service_up "$HBBR_SERVICE" || rc=1
   root_fw check || rc=1
   tcp_up 21116 && echo HBBS_TCP_21116=PASS || { echo HBBS_TCP_21116=FAIL; rc=1; }
   tcp_up 21117 && echo HBBR_TCP_21117=PASS || { echo HBBR_TCP_21117=FAIL; rc=1; }
@@ -148,65 +178,35 @@ status() {
   return "$rc"
 }
 start_server() {
-  [ -x "$BIN_DIR/hbbs" ] && [ -x "$BIN_DIR/hbbr" ] || { echo "RustDesk Server binaries missing; run the installer first" >&2; exit 69; }
-  [ -x "$DISU_SU" ] || { echo "DISU root bridge unavailable" >&2; exit 69; }
-  if status >/dev/null 2>&1; then
-    status
-    return 0
-  fi
-  for name in hbbs hbbr; do
-    pidfile="$STATE_DIR/$name.pid"
-    if [ -f "$pidfile" ]; then
-      pid="$(cat "$pidfile" 2>/dev/null || :)"
-      if ! kill -0 "$pid" 2>/dev/null; then rm -f "$pidfile"; fi
-    fi
-  done
-  if tcp_up 21115 || tcp_up 21116 || tcp_up 21117 || tcp_up 21118 || tcp_up 21119; then
-    echo "Unmanaged listener already occupies a RustDesk port; refusing duplicate start" >&2
+  [ -x "$BIN_DIR/hbbs" ] && [ -x "$BIN_DIR/hbbr" ] || { echo "RustDesk Server binaries missing; run installer first" >&2; exit 69; }
+  if status >/dev/null 2>&1; then status; return 0; fi
+  install_services
+  root_fw apply
+  sv up "$HBBS_SERVICE"
+  if ! wait_port_state 21116 up || [ ! -s "$SERVER_DIR/id_ed25519.pub" ]; then
+    echo "hbbs failed to become ready; inspect logs/hbbs.log" >&2
+    sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
+    root_fw remove || :
     exit 1
   fi
-  root_fw apply
-  cd "$SERVER_DIR"
-  # hbbs generates/loads the persistent keypair in SERVER_DIR.
-  setsid -f /data/data/com.termux/files/usr/bin/sh -c 'echo $$ > "$1"; export RUST_LOG=info; exec "$2" -p 21116 -r 127.0.0.1:21117' _ "$STATE_DIR/hbbs.pid" "$BIN_DIR/hbbs" >> "$LOG_DIR/hbbs.log" 2>&1
-  n=0
-  until tcp_up 21116 && [ -s "$SERVER_DIR/id_ed25519.pub" ] && [ -s "$SERVER_DIR/id_ed25519" ]; do
-    n=$((n+1))
-    if [ "$n" -ge 40 ]; then
-      echo "hbbs failed to become ready; inspect logs/hbbs.log" >&2
-      stop_one hbbs || :
-      root_fw remove || :
-      exit 1
-    fi
-    sleep 0.25
-  done
   chmod 600 "$SERVER_DIR/id_ed25519"
   chmod 644 "$SERVER_DIR/id_ed25519.pub"
-  pub="$(cat "$SERVER_DIR/id_ed25519.pub")"
-  # Enforce the same public key at the relay, rather than hbbr's permissive default.
-  setsid -f /data/data/com.termux/files/usr/bin/sh -c 'echo $$ > "$1"; export RUST_LOG=info; exec "$2" -p 21117 -k "$3"' _ "$STATE_DIR/hbbr.pid" "$BIN_DIR/hbbr" "$pub" >> "$LOG_DIR/hbbr.log" 2>&1
-  n=0
-  until tcp_up 21117; do
-    n=$((n+1))
-    if [ "$n" -ge 40 ]; then
-      echo "hbbr failed to become ready; inspect logs/hbbr.log" >&2
-      stop_one hbbr || :
-      stop_one hbbs || :
-      root_fw remove || :
-      exit 1
-    fi
-    sleep 0.25
-  done
-  echo "LOCAL_ONLY=PASS (IPv4 + IPv6 inbound RustDesk ports restricted to loopback)"
+  sv up "$HBBR_SERVICE"
+  if ! wait_port_state 21117 up; then
+    echo "hbbr failed to become ready; inspect logs/hbbr.log" >&2
+    sv down "$HBBR_SERVICE" >/dev/null 2>&1 || :
+    sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
+    root_fw remove || :
+    exit 1
+  fi
+  echo "LOCAL_ONLY=PASS (runit supervised; IPv4 + IPv6 inbound RustDesk ports restricted to loopback)"
   status
 }
 stop_server() {
-  stop_one hbbs
-  stop_one hbbr
-  if tcp_up 21115 || tcp_up 21116 || tcp_up 21117 || tcp_up 21118 || tcp_up 21119; then
-    echo "A RustDesk port is still listening; keeping local-only firewall in place" >&2
-    exit 1
-  fi
+  [ ! -d "$HBBS_SERVICE" ] || sv down "$HBBS_SERVICE" >/dev/null 2>&1 || :
+  [ ! -d "$HBBR_SERVICE" ] || sv down "$HBBR_SERVICE" >/dev/null 2>&1 || :
+  wait_port_state 21116 down || { echo "hbbs listener remains; keeping firewall" >&2; exit 1; }
+  wait_port_state 21117 down || { echo "hbbr listener remains; keeping firewall" >&2; exit 1; }
   root_fw remove
 }
 logs() {
@@ -216,11 +216,11 @@ logs() {
   done
 }
 case "${1:-status}" in
-  firewall) shift; firewall "${1:-}" ;;
+  install-services) install_services; echo RUSTDESK_RUNIT_SERVICES=INSTALLED_DOWN ;;
   start) start_server ;;
   stop) stop_server ;;
   restart) stop_server; start_server ;;
   status) status ;;
   logs) logs ;;
-  *) echo "usage: $0 {install | start | stop | restart | status | logs | firewall {apply|check|remove}}" >&2; exit 64 ;;
+  *) echo "usage: $SCRIPT_PATH {install-services|start|stop|restart|status|logs|firewall {apply|check|remove}}" >&2; exit 64 ;;
 esac
