@@ -694,3 +694,8 @@ The live PTY repair created `/dev/ptmx -> pts/ptmx` and mounted devpts inside th
 The guarded baseline found `/data` at **98% used / ~1.39 GiB free**. Low-memory remediation and reboot testing are paused until at least 2 GiB are free and usage is below 90%. The current session is working; reboot persistence and a five-minute soak remain NOT_PROVEN.
 
 Detailed evidence and remaining gates: [RustDesk Android ↔ Kali acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md). This update supersedes earlier first-frame NOT_PROVEN notes for the current live session only.
+
+
+## Manual post-reboot RustDesk/Kali initialization
+
+After SamsungRootKit and the manually started DirtyInit relay are ready, open Termux and run `~/initrdknh`. This entrypoint runs the existing `~/init` bootstrap first, then explicitly authorizes and starts the RustDesk/Kali desktop supervisor for the current Android boot. It is not installed in Termux:Boot or any Android boot receiver; a new boot requires a fresh manual invocation. See [docs/MANUAL-INITRDKNH-RUSTDESK.md](docs/MANUAL-INITRDKNH-RUSTDESK.md).
