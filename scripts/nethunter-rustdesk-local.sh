@@ -26,7 +26,7 @@ fw_one() {
   "$tool" -F "$chain"
   "$tool" -A "$chain" -i lo -j ACCEPT
   "$tool" -A "$chain" -j DROP
-  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119"; do
+  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119" "tcp 21128"; do
     set -- $spec
     while "$tool" -D INPUT -p "$1" --dport "$2" -j "$chain" 2>/dev/null; do :; done
     "$tool" -I INPUT 1 -p "$1" --dport "$2" -j "$chain"
@@ -35,7 +35,7 @@ fw_one() {
 fw_remove_one() {
   tool="$1"
   chain=BROCCOLI_RD_LOCAL
-  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119"; do
+  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119" "tcp 21128"; do
     set -- $spec
     while "$tool" -D INPUT -p "$1" --dport "$2" -j "$chain" 2>/dev/null; do :; done
   done
@@ -45,7 +45,7 @@ fw_remove_one() {
 fw_check_one() {
   tool="$1"
   chain=BROCCOLI_RD_LOCAL
-  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119"; do
+  for spec in "tcp 21115" "tcp 21116" "udp 21116" "tcp 21117" "tcp 21118" "tcp 21119" "tcp 21128"; do
     set -- $spec
     "$tool" -C INPUT -p "$1" --dport "$2" -j "$chain" 2>/dev/null || return 1
   done
@@ -164,9 +164,13 @@ BIN_DIR="$HOME_TERMUX/.local/libexec/rustdesk-server"
 mkdir -p "$SERVER_DIR" "$LOG_DIR"
 chmod 700 "$SERVER_DIR" "$LOG_DIR"
 cd "$SERVER_DIR"
+if [ -r "$BASE/state/hbbs.env" ]; then
+  . "$BASE/state/hbbs.env"
+fi
 export RUST_LOG=info
+export ALWAYS_USE_RELAY="${ALWAYS_USE_RELAY:-Y}"
 exec >> "$LOG_DIR/hbbs.log" 2>&1
-exec "$BIN_DIR/hbbs" -p 21116 -r 127.0.0.1:21117
+exec "$BIN_DIR/hbbs" -p 21116 -r 127.0.0.1:21117 -k _
 HBBS_RUN
   cat > "$HBBR_SERVICE/run" <<'HBBR_RUN'
 #!/data/data/com.termux/files/usr/bin/sh

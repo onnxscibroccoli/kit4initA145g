@@ -79,14 +79,20 @@ if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
   for required in \
     'RUSTDESK_SERVER=RUNNING' \
     'RUSTDESK_MAIN_IPC=READY' \
-    'RUSTDESK_GUI=RUNNING' \
-    'RUSTDESK_DISPLAY=READY' \
-    'RUSTDESK_APPINDICATOR=READY'; do
+    'RUSTDESK_DISPLAY=READY'; do
     if ! grep -qF "$required" <<<"$status"; then
       echo "BLOCKED: candidate is already installed but health marker is missing: $required"
       exit 30
     fi
   done
+  if ! grep -Eq 'RUSTDESK_GUI=(RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY)' <<<"$status"; then
+    echo "BLOCKED: candidate is already installed but health marker is missing: RUSTDESK_GUI=RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY"
+    exit 30
+  fi
+  if grep -qF 'RUSTDESK_GUI=RUNNING' <<<"$status" && ! grep -qF 'RUSTDESK_APPINDICATOR=READY' <<<"$status"; then
+    echo "BLOCKED: candidate is already installed but health marker is missing: RUSTDESK_APPINDICATOR=READY"
+    exit 30
+  fi
   same_hash_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' <<<"$status" | head -n 1)"
   if [[ -z "$same_hash_pid" ]] || ! verify_mapping "$same_hash_pid"; then
     echo "BLOCKED: candidate hash is installed but the live server mapping is not verified."
@@ -142,14 +148,20 @@ rollback_stock() {
   for required in \
     'RUSTDESK_SERVER=RUNNING' \
     'RUSTDESK_MAIN_IPC=READY' \
-    'RUSTDESK_GUI=RUNNING' \
-    'RUSTDESK_DISPLAY=READY' \
-    'RUSTDESK_APPINDICATOR=READY'; do
+    'RUSTDESK_DISPLAY=READY'; do
     if ! grep -qF "$required" <<<"$rollback_status"; then
       echo "ROLLBACK_FAILED: stock library restored but health marker is missing: $required"
       return 1
     fi
   done
+  if ! grep -Eq 'RUSTDESK_GUI=(RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY)' <<<"$rollback_status"; then
+    echo "ROLLBACK_FAILED: stock library restored but health marker is missing: RUSTDESK_GUI=RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY"
+    return 1
+  fi
+  if grep -qF 'RUSTDESK_GUI=RUNNING' <<<"$rollback_status" && ! grep -qF 'RUSTDESK_APPINDICATOR=READY' <<<"$rollback_status"; then
+    echo "ROLLBACK_FAILED: stock library restored but health marker is missing: RUSTDESK_APPINDICATOR=READY"
+    return 1
+  fi
   echo "ROLLBACK_HEALTH=PASS"
 }
 
@@ -264,9 +276,7 @@ printf '%s\n' "$status"
 for required in \
   'RUSTDESK_SERVER=RUNNING' \
   'RUSTDESK_MAIN_IPC=READY' \
-  'RUSTDESK_GUI=RUNNING' \
-  'RUSTDESK_DISPLAY=READY' \
-  'RUSTDESK_APPINDICATOR=READY'; do
+  'RUSTDESK_DISPLAY=READY'; do
   if ! grep -qF "$required" <<<"$status"; then
     if ! rollback_stock; then
       echo "FAIL: health marker missing: $required; automatic stock rollback INCOMPLETE."
@@ -276,6 +286,22 @@ for required in \
     exit 29
   fi
 done
+if ! grep -Eq 'RUSTDESK_GUI=(RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY)' <<<"$status"; then
+  if ! rollback_stock; then
+    echo "FAIL: health marker missing: RUSTDESK_GUI; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
+  echo "FAIL: required RustDesk health marker missing: RUSTDESK_GUI; stock library restored."
+  exit 29
+fi
+if grep -qF 'RUSTDESK_GUI=RUNNING' <<<"$status" && ! grep -qF 'RUSTDESK_APPINDICATOR=READY' <<<"$status"; then
+  if ! rollback_stock; then
+    echo "FAIL: health marker missing: RUSTDESK_APPINDICATOR=READY; automatic stock rollback INCOMPLETE."
+    exit 30
+  fi
+  echo "FAIL: required RustDesk health marker missing: RUSTDESK_APPINDICATOR=READY; stock library restored."
+  exit 29
+fi
 
 # Verify that a fresh server process mapped the exact installed library (not a stale/deleted mapping).
 new_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' <<<"$status" | head -n 1)"

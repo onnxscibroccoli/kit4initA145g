@@ -11,6 +11,26 @@ IPC_HOST="$ROOTFS/tmp/RustDesk-0/ipc"
 SERVER_LOG="$ROOTFS/root/rd-chroot-server.log"
 GUI_LOG="$ROOTFS/root/rd-chroot-gui.log"
 
+GUI_POLICY_FILE="$ROOTFS/root/.config/rustdesk-spawn-gui"
+# GUI policy: RUSTDESK_SPAWN_GUI env (0|1) wins; else policy file content 0|1; else 0 (headless).
+# Legacy RUSTDESK_LOW_MEM=1 still forces GUI off. Permanent-password login needs only --server + IPC.
+spawn_gui_wanted() {
+  local v="${RUSTDESK_SPAWN_GUI:-}"
+  if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then printf '0'; return; fi
+  if [ -z "$v" ] && [ -f "$GUI_POLICY_FILE" ]; then v="$(tr -dc '01' < "$GUI_POLICY_FILE" | head -c 1)"; fi
+  case "$v" in 1) printf '1' ;; *) printf '0' ;; esac
+}
+tray_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--tray/ {print $1}'; }
+gui_tree_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server/ {print $1}'; }
+stop_gui_tree() {
+  local p n
+  for p in $(gui_tree_pids); do kill -TERM "$p" 2>/dev/null || true; done
+  n=0
+  while [ -n "$(gui_tree_pids || true)" ] && [ "$n" -lt 12 ]; do n=$((n+1)); sleep 0.25; done
+  for p in $(gui_tree_pids); do kill -KILL "$p" 2>/dev/null || true; done
+  [ -z "$(gui_tree_pids || true)" ]
+}
+
 server_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--server/ {print $1; exit}'; }
 # Only the main RustDesk GUI window qualifies; --server and --tray children
 # must never satisfy the GUI health marker.
@@ -180,11 +200,24 @@ status_root() {
   pid="$(server_pid || true)"
   if [ -n "$pid" ]; then echo "RUSTDESK_SERVER=RUNNING pid=$pid"; else echo "RUSTDESK_SERVER=STOPPED"; rc=1; fi
   if ipc_ready; then echo "RUSTDESK_MAIN_IPC=READY"; else echo "RUSTDESK_MAIN_IPC=NOT_READY"; rc=1; fi
-  if chroot "$ROOTFS" /usr/sbin/ldconfig -p 2>/dev/null | grep -Eq 'libayatana-appindicator3.so.1|libappindicator3.so.1'; then echo "RUSTDESK_APPINDICATOR=READY"; else echo "RUSTDESK_APPINDICATOR=NOT_READY"; rc=1; fi
+  # AppIndicator only matters for the optional tray/GUI; never fail headless health on it.
+  if chroot "$ROOTFS" /usr/sbin/ldconfig -p 2>/dev/null | grep -Eq 'libayatana-appindicator3.so.1|libappindicator3.so.1'; then echo "RUSTDESK_APPINDICATOR=READY"; else echo "RUSTDESK_APPINDICATOR=NOT_READY"; [ "$(spawn_gui_wanted)" = 0 ] || rc=1; fi
   if display_ready; then echo "RUSTDESK_DISPLAY=READY"; else echo "RUSTDESK_DISPLAY=NOT_READY"; rc=1; fi
   pid="$(gui_pid || true)"
-  if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; else echo "RUSTDESK_GUI=NOT_RUNNING"; rc=1; fi
-  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin /usr/bin/python3 -c 'import pathlib,tomllib; r=pathlib.Path("/root/.config/rustdesk"); a=tomllib.loads((r/"RustDesk.toml").read_text()); b=tomllib.loads((r/("RustDesk"+"2.toml")).read_text()).get("options",{}); print("RUSTDESK_PASSWORD_CONFIGURED="+("YES" if a.get("password") else "NO")); print("RUSTDESK_APPROVE_MODE="+str(b.get("approve-mode"))); print("RUSTDESK_VERIFICATION_METHOD="+str(b.get("verification-method"))); print("RUSTDESK_HWCODEC="+str(b.get("enable-hwcodec","<default>"))); print("RUSTDESK_AV1_TEST="+str(b.get("av1-test","<default>"))); print("RUSTDESK_RENDEZVOUS="+str(b.get("custom-rendezvous-server"))); print("RUSTDESK_RELAY="+str(b.get("relay-server")))'
+  if [ "$(spawn_gui_wanted)" = 0 ]; then
+    if [ -n "$(gui_tree_pids || true)" ]; then
+      echo "RUSTDESK_GUI=UNEXPECTED_RUNNING_HEADLESS_POLICY pids=$(gui_tree_pids | tr '\n' ',')"; rc=1
+    elif [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then
+      echo "RUSTDESK_GUI=SKIPPED_LOW_MEMORY"
+    else
+      echo "RUSTDESK_GUI=SKIPPED_HEADLESS"
+    fi
+  elif [ -n "$pid" ]; then
+    echo "RUSTDESK_GUI=RUNNING pid=$pid"
+  else
+    echo "RUSTDESK_GUI=NOT_RUNNING"; rc=1
+  fi
+  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin /usr/bin/python3 -c 'import pathlib,tomllib; r=pathlib.Path("/root/.config/rustdesk"); a=tomllib.loads((r/"RustDesk.toml").read_text()); b=tomllib.loads((r/("RustDesk"+"2.toml")).read_text()).get("options",{}); print("RUSTDESK_PASSWORD_CONFIGURED="+("YES" if a.get("password") else "NO")); print("RUSTDESK_APPROVE_MODE="+str(b.get("approve-mode"))); print("RUSTDESK_VERIFICATION_METHOD="+str(b.get("verification-method"))); print("RUSTDESK_HWCODEC="+str(b.get("enable-hwcodec","<default>"))); print("RUSTDESK_AV1_TEST="+str(b.get("av1-test","<default>"))); print("RUSTDESK_RENDEZVOUS="+str(b.get("custom-rendezvous-server"))); print("RUSTDESK_RELAY="+str(b.get("relay-server"))); print("RUSTDESK_DIRECT_SERVER="+str(b.get("direct-server","<default>"))); print("RUSTDESK_DIRECT_PORT="+str(b.get("direct-access-port","<default>")))'
   return "$rc"
 }
 stop_root() {
@@ -212,10 +245,17 @@ if [ "${1:-}" = "--ensure-mounts" ]; then
 fi
 if [ "${1:-}" = "--root-start" ]; then
   start_server
-  if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then
-    echo "RUSTDESK_GUI=SKIPPED_LOW_MEMORY"
-  else
+  if [ "$(spawn_gui_wanted)" = 1 ]; then
     start_gui
+  else
+    if [ -n "$(gui_tree_pids || true)" ]; then
+      stop_gui_tree && echo "RUSTDESK_GUI=STOPPED_HEADLESS_POLICY" || echo "RUSTDESK_GUI=STOP_FAILED_HEADLESS_POLICY"
+    fi
+    if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then
+      echo "RUSTDESK_GUI=SKIPPED_LOW_MEMORY"
+    else
+      echo "RUSTDESK_GUI=SKIPPED_HEADLESS"
+    fi
   fi
   exit 0
 fi
@@ -224,8 +264,8 @@ if [ "${1:-}" = "--root-stop" ]; then stop_root; exit $?; fi
 [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] || { echo "KSU_SU=UNAVAILABLE"; exit 69; }
 [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ] || { echo "KSU_ROOT=FAIL"; exit 77; }
 case "${1:-status}" in
-  start) "$KSU_SU" -M -c "RUSTDESK_LOW_MEM='${RUSTDESK_LOW_MEM:-0}' '$PREFIX/bin/bash' '$SCRIPT_PATH' --root-start";;
-  status) "$KSU_SU" -M -c "'$PREFIX/bin/bash' '$SCRIPT_PATH' --root-status";;
+  start) "$KSU_SU" -M -c "RUSTDESK_LOW_MEM='${RUSTDESK_LOW_MEM:-0}' RUSTDESK_SPAWN_GUI='${RUSTDESK_SPAWN_GUI:-}' '$PREFIX/bin/bash' '$SCRIPT_PATH' --root-start";;
+  status) "$KSU_SU" -M -c "RUSTDESK_LOW_MEM='${RUSTDESK_LOW_MEM:-0}' RUSTDESK_SPAWN_GUI='${RUSTDESK_SPAWN_GUI:-}' '$PREFIX/bin/bash' '$SCRIPT_PATH' --root-status";;
   stop) "$KSU_SU" -M -c "'$PREFIX/bin/bash' '$SCRIPT_PATH' --root-stop";;
   *) echo "usage: $SCRIPT_PATH {start|status|stop}"; exit 64;;
 esac

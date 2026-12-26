@@ -42,14 +42,20 @@ if [[ "$target_sha" == "$STOCK_SHA256" ]]; then
   for required in \
     'RUSTDESK_SERVER=RUNNING' \
     'RUSTDESK_MAIN_IPC=READY' \
-    'RUSTDESK_GUI=RUNNING' \
-    'RUSTDESK_DISPLAY=READY' \
-    'RUSTDESK_APPINDICATOR=READY'; do
+    'RUSTDESK_DISPLAY=READY'; do
     if ! grep -qF "$required" <<<"$status"; then
       echo "BLOCKED: stock library is installed but health marker is missing: $required"
       exit 30
     fi
   done
+  if ! grep -Eq 'RUSTDESK_GUI=(RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY)' <<<"$status"; then
+    echo "BLOCKED: stock library is installed but health marker is missing: RUSTDESK_GUI=RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY"
+    exit 30
+  fi
+  if grep -qF 'RUSTDESK_GUI=RUNNING' <<<"$status" && ! grep -qF 'RUSTDESK_APPINDICATOR=READY' <<<"$status"; then
+    echo "BLOCKED: stock library is installed but health marker is missing: RUSTDESK_APPINDICATOR=READY"
+    exit 30
+  fi
   echo "RUSTDESK_STOCK_ALREADY_INSTALLED=YES"
   exit 0
 fi
@@ -89,14 +95,20 @@ printf '%s\n' "$status"
 for required in \
   'RUSTDESK_SERVER=RUNNING' \
   'RUSTDESK_MAIN_IPC=READY' \
-  'RUSTDESK_GUI=RUNNING' \
-  'RUSTDESK_DISPLAY=READY' \
-  'RUSTDESK_APPINDICATOR=READY'; do
+  'RUSTDESK_DISPLAY=READY'; do
   if ! grep -qF "$required" <<<"$status"; then
     echo "FAIL: stock library is restored, but health marker is missing: $required"
     exit 25
   fi
 done
+if ! grep -Eq 'RUSTDESK_GUI=(RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY)' <<<"$status"; then
+  echo "FAIL: stock library is restored, but health marker is missing: RUSTDESK_GUI=RUNNING|SKIPPED_HEADLESS|SKIPPED_LOW_MEMORY"
+  exit 25
+fi
+if grep -qF 'RUSTDESK_GUI=RUNNING' <<<"$status" && ! grep -qF 'RUSTDESK_APPINDICATOR=READY' <<<"$status"; then
+  echo "FAIL: stock library is restored, but health marker is missing: RUSTDESK_APPINDICATOR=READY"
+  exit 25
+fi
 
 echo "RUSTDESK_STOCK_ROLLBACK=PASS"
 echo "RESTORED_SHA256=$restored_sha"

@@ -17,6 +17,10 @@ on:
       - 'scripts/nethunter-rustdesk-xstartup.sh'
       - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
       - 'tests/rustdesk-foreground-relay-capture-bist.sh'
+      - 'scripts/apply-rustdesk-kali-complete-fix.sh'
+      - 'scripts/stop-nethunter-xfce-session.sh'
+      - 'scripts/rollback-rustdesk-stock-library.sh'
+      - 'tests/apply-rustdesk-kali-complete-fix-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   pull_request:
     paths:
@@ -34,6 +38,10 @@ on:
       - 'scripts/nethunter-rustdesk-xstartup.sh'
       - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
       - 'tests/rustdesk-foreground-relay-capture-bist.sh'
+      - 'scripts/apply-rustdesk-kali-complete-fix.sh'
+      - 'scripts/stop-nethunter-xfce-session.sh'
+      - 'scripts/rollback-rustdesk-stock-library.sh'
+      - 'tests/apply-rustdesk-kali-complete-fix-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   workflow_dispatch:
 permissions:
@@ -57,3 +65,11 @@ jobs:
         run: bash tests/rustdesk-foreground-relay-capture-bist.sh
       - name: Validate Kali chroot healthcheck and low-memory mode
         run: bash tests/kali-chroot-healthcheck-remediate-bist.sh
+      - name: Validate unified RustDesk + Kali complete fix (syntax, shellcheck, leak guard, BIST)
+        run: |
+          set -euo pipefail
+          bash -n scripts/apply-rustdesk-kali-complete-fix.sh tests/apply-rustdesk-kali-complete-fix-bist.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning scripts/apply-rustdesk-kali-complete-fix.sh tests/apply-rustdesk-kali-complete-fix-bist.sh
+          fi
+          bash tests/apply-rustdesk-kali-complete-fix-bist.sh
