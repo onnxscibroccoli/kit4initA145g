@@ -37,6 +37,10 @@ if [[ -z "$ARTIFACT" || ! -f "$ARTIFACT" ]]; then
   echo "Usage: ALLOW_RUSTDESK_LIBRARY_REPLACE=YES $0 /path/to/librustdesk.so <expected-sha256>"
   exit 64
 fi
+case "$ARTIFACT" in
+  /*) ;;
+  *) echo "BLOCKED: artifact path must be absolute."; exit 64 ;;
+esac
 case "$ARTIFACT" in *[!A-Za-z0-9_./-]*)
   echo "BLOCKED: artifact path must not contain shell metacharacters or whitespace."
   exit 64
