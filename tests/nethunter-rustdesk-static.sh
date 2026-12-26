@@ -5,7 +5,9 @@ sh -n "$ROOT/scripts/nethunter-rustdesk-local.sh"
 sh -n "$ROOT/scripts/nethunter-rustdesk-install-server.sh"
 grep -F 'BROCCOLI_RD_LOCAL' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'id_ed25519.pub' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
-grep -F -- '-k "$3"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F 'sv up "$HBBS_SERVICE"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F 'sv down "$HBBR_SERVICE"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+grep -F -- '-k "$PUB"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F '127.0.0.1:21117' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F '6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c' "$ROOT/scripts/nethunter-rustdesk-install-server.sh" >/dev/null
 if grep -E 'RustDesk2\.toml|vnc-password|OAuth|token=' "$ROOT/scripts/"nethunter-rustdesk-*.sh; then
