@@ -123,4 +123,150 @@ cmp -n "$(wc -c < "$TMP/hbbs.before")" "$TMP/hbbs.before" "$FIX/logs/hbbs.log"
 cmp -n "$(wc -c < "$TMP/hbbr.before")" "$TMP/hbbr.before" "$FIX/logs/hbbr.log"
 cmp -n "$(wc -c < "$TMP/host.before")" "$TMP/host.before" "$FIX/logs/host.log"
 echo "PASS capture"
+
+run_cap() {
+  local out="$1"
+  shift
+  PATH="$FIX/bin:$PATH" bash "$CAP" \
+    --duration 1 --interval 0.3 --out "$out" \
+    --package com.carriez.flutter_hbb \
+    --hbbs-log "$FIX/logs/hbbs.log" \
+    --hbbr-log "$FIX/logs/hbbr.log" \
+    --host-log "$FIX/logs/host.log" \
+    --proc-net-dir "$FIX/procnet" \
+    --proc-dir "$FIX/proc" \
+    --shared-prefs-dir "$FIX/shared_prefs" \
+    --meminfo "$FIX/meminfo" \
+    "$@"
+}
+
+mkdir -p "$FIX/shared_prefs"
+printf 'MemTotal:       4000000 kB\nMemAvailable:   1200000 kB\nSwapTotal:      2000000 kB\nSwapFree:       1500000 kB\n' > "$FIX/meminfo"
+PREFS_ID="1823456789"
+printf '<map><string name="enc_id">%s</string></map>\n' "$PREFS_ID" > "$FIX/shared_prefs/FlutterSharedPreferences.xml"
+ID17="1712345678"
+
+chmod 000 "$FIX/procnet/tcp" "$FIX/procnet/tcp6" "$FIX/procnet/udp" "$FIX/procnet/udp6"
+cat > "$FIX/bin/su" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+chmod 755 "$FIX/bin/su"
+OUT2="$TMP/unreadable.txt"
+set +e
+run_cap "$OUT2" --mock > "$TMP/unreadable.stdout" 2>&1
+rc=$?
+set -e
+chmod 644 "$FIX/procnet/tcp" "$FIX/procnet/tcp6" "$FIX/procnet/udp" "$FIX/procnet/udp6"
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'sockets=UNREADABLE' "$OUT2" || grep -Fq 'sockets=none' "$OUT2"; then
+  echo "FAIL unreadable proc net rc=$rc" >&2
+  cat "$OUT2" >&2 || true
+  exit 1
+fi
+echo "PASS unreadable proc net"
+
+cat > "$FIX/bin/logcat" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+cat > "$FIX/bin/dumpsys" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+chmod 755 "$FIX/bin/logcat" "$FIX/bin/dumpsys"
+OUT3="$TMP/rootfail.txt"
+set +e
+run_cap "$OUT3" > "$TMP/rootfail.stdout" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Eq 'logcat=(UNAVAILABLE|PARTIAL_ACCESS)' "$OUT3" || ! grep -Eq 'exit-info=(UNAVAILABLE|PARTIAL_ACCESS)' "$OUT3"; then
+  echo "FAIL root access markers rc=$rc" >&2
+  cat "$OUT3" >&2 || true
+  exit 1
+fi
+echo "PASS failed root access markers"
+
+cat > "$FIX/bin/logcat" <<EOF
+#!/usr/bin/env bash
+cat "$FIX/logcat.fixture"
+EOF
+cat > "$FIX/bin/dumpsys" <<'EOF'
+#!/usr/bin/env bash
+echo "exit-info: reason=LOW_MEMORY"
+EOF
+chmod 755 "$FIX/bin/logcat" "$FIX/bin/dumpsys"
+
+cat > "$FIX/bin/sleep" <<'EOF'
+#!/usr/bin/env bash
+/bin/sleep 1.2
+EOF
+chmod 755 "$FIX/bin/sleep"
+OUT4="$TMP/gap.txt"
+set +e
+run_cap "$OUT4" --duration 2 --interval 0.2 > "$TMP/gap.stdout" 2>&1
+rc=$?
+set -e
+rm -f "$FIX/bin/sleep"
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'SAMPLE_GAP_WARNING' "$OUT4" || ! grep -Fq 'gap_ms=' "$OUT4"; then
+  echo "FAIL sample gap rc=$rc" >&2
+  cat "$OUT4" >&2 || true
+  exit 1
+fi
+echo "PASS sample gap"
+
+printf 'standalone %s and prefs peer\n' "$ID17" >> "$FIX/logs/hbbs.log"
+printf 'saved id %s\n' "$PREFS_ID" >> "$FIX/logcat.fixture"
+OUT5="$TMP/redact.txt"
+set +e
+run_cap "$OUT5" --duration 1 > "$TMP/redact.stdout" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]]; then
+  echo "FAIL redaction run rc=$rc" >&2
+  cat "$TMP/redact.stdout" >&2
+  exit 1
+fi
+for secret in "$ID17" "$PREFS_ID"; do
+  if grep -Fq "$secret" "$OUT5" || grep -Fq "$secret" "$TMP/redact.stdout"; then
+    echo "FAIL id leaked" >&2
+    grep -Fn "$secret" "$OUT5" "$TMP/redact.stdout" >&2 || true
+    exit 1
+  fi
+done
+grep -Fq 'SHARED_PREFS_SCAN=OK' "$OUT5"
+echo "PASS 17-prefix and shared_prefs redaction"
+
+OUT6="$TMP/detach.txt"
+set +e
+detach_out="$(PATH="$FIX/bin:$PATH" bash "$CAP" --detach --duration 1 --interval 0.3 --out "$OUT6" \
+  --package com.carriez.flutter_hbb \
+  --hbbs-log "$FIX/logs/hbbs.log" --hbbr-log "$FIX/logs/hbbr.log" --host-log "$FIX/logs/host.log" \
+  --proc-net-dir "$FIX/procnet" --proc-dir "$FIX/proc" --shared-prefs-dir "$FIX/shared_prefs" --meminfo "$FIX/meminfo" 2>&1)"
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'CAPTURE_DETACHED_PID=' <<< "$detach_out" || ! grep -Fq "CAPTURE_REPORT=$OUT6" <<< "$detach_out" || ! grep -Fq "CAPTURE_DONE_MARKER=$OUT6.done" <<< "$detach_out"; then
+  echo "FAIL detach launch rc=$rc" >&2
+  printf '%s\n' "$detach_out" >&2
+  exit 1
+fi
+for _ in $(seq 1 40); do
+  [[ -f "$OUT6.done" ]] && break
+  /bin/sleep 0.25
+done
+if [[ ! -s "$OUT6" || ! -f "$OUT6.done" ]] || ! grep -Fq 'CAPTURE_DONE' "$OUT6"; then
+  echo "FAIL detach completion" >&2
+  cat "$OUT6" >&2 || true
+  exit 1
+fi
+echo "PASS detach"
+
+for needle in 'ALWAYS_USE_RELAY=' '=== MEMORY START ===' '=== MEMORY END ===' 'MemAvailable_kB=1200000' 'SwapFree_kB=1500000' 'MemTotal_kB=4000000' 'SwapTotal_kB=2000000'; do
+  if ! grep -Fq "$needle" "$OUT5"; then
+    echo "FAIL missing $needle" >&2
+    cat "$OUT5" >&2
+    exit 1
+  fi
+done
+echo "PASS relay and memory sections"
+
 echo "RUSTDESK_FOREGROUND_RELAY_CAPTURE_BIST=PASS"
