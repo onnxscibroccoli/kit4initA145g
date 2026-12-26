@@ -4,7 +4,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## NetHunter RustDesk local feature
 
-The current implementation and operator workflow are tracked on `feat/nethunter-rustdesk-local`. Current-boot checks verify the runit supervisor, RustDesk daemon/IPC, password-mode configuration, loopback rendezvous/relay, and a live TigerVNC/X11 desktop. The Android `Connected, waiting for image...` state was reproduced from the Android app screenshot (blank canvas), and its confirmed capture-layer cause is: RustDesk 1.5.5 uses SysV shared memory in its X11 capturer, while this Android kernel returns `ENOSYS` from `shmget`. A pinned XCB `GetImage` fallback patch and ARM64 library build workflow are staged; the custom library is not yet built or deployed. Keep PR #10 in draft. See [`docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md`](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md) for evidence and acceptance gates.
+The current implementation is on feat/nethunter-rustdesk-local. The Android client reaches the connected/waiting-for-image state; the blocker is not rendezvous or relay transport. RustDesk 1.5.5's Linux X11 capturer requires SysV shmget/shmat, but this Android kernel returns ENOSYS. The XFCE desktop, VNC display, RustDesk daemon/IPC and loopback transport now pass a five-minute desktop soak (30/30 samples, zero failures). Grok Bot corrected the ARM64 build workflow in commit 8cb3fda; fast and full patched-library builds are running. The patched library is not yet built, deployed or runtime-verified, so first-frame delivery remains NOT_PROVEN. Keep PR #10 in draft. See docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md and docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md.
 
 ## Upstream
 
@@ -183,7 +183,7 @@ See [the unified DISU + NetHunter RC1 specification and SM-A146U acceptance runb
 
 # DNS IPv6 progress and post-DoT validation — 2026-12-17
 
-Device: Samsung Galaxy A14 5G SM-A146U, Android 15.  
+Device: Samsung Galaxy A14 5G SM-A146U, Android 15.
 Runtime: Termux + DirtyInit relay; stable DEXEC build is separate from the installed original.
 
 ## Verified resolver stack
@@ -561,7 +561,7 @@ See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. No vendor library, framework bina
 
 Follow-up observation at 17:58 EST: current camerahalserver PID 1179 has /vendor/lib64/libudf.so mapped and shares PID 1's mount namespace. The camera-flash-to-screen-flash workaround is active; both camera HAL services remain running. A separate dnsmasq busy-loop/resource anomaly (approximately 95% of one core) was observed and is not attributed to the recovery incident. DNS/firewall state was preserved pending isolated diagnosis.
 
- 
+
 ## Sui integration — 2026-12-24
 
 Sui v13.5.4.3 build 619 is installed and its supervisor is running, but the current SystemServer injection marker is stale. Diagnostics show the KernelSU per-app Umount-modules policy is already disabled for UID 1000 and UID 10061; that suspected blocker is ruled out. KernelSU manager identity is valid (manager UID 10407, flags 0x7).
@@ -627,13 +627,10 @@ The local-only RustDesk Server OSS implementation for the SM-A146U is developed 
 
 ## Android RustDesk and process-pressure follow-up — 2026-12-26
 
-Fresh SM-A146U verification, RustDesk server state, Android consent gates, Kali client blockers, OOM guard measurements, and RDC process reconciliation are recorded in [the follow-up acceptance report](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md). The RustDesk server and local-only firewall pass; Kali RustDesk 1.5.5 is installed and registered with hbbs; localhost-only VNC display :1 now runs XFCE 4.20 (xfce4-session, xfwm4, xfce4-panel, xfdesktop, Thunar) with the RustDesk tray. The previous xstartup launched only TWM + xterm; supporting icon/appfinder/Thunar/Polkit packages have now been restored. The Android first frame remains blocked by the separately verified SysV shmget ENOSYS capture defect. The Android app is configured and foregrounded; the peer handshake now reaches "Connected, waiting for image..." (USER_REPORTED), so the trust/transport path is established but the first video frame remains NOT_PROVEN. Share Screen/Input consent is required only if Android is intended to be the hosted endpoint, not when Android is the controller. XFCE session startup and nonzero 1280x720 X11 framebuffer rendering are VERIFIED_BY_EXECUTION; individual icon artwork and RustDesk video delivery remain NOT_PROVEN. PRoot default DNS, fully rootless GUI execution, input round-trip, reconnect, a five-minute session soak, and reboot persistence remain NOT_PROVEN. Keep PR #10 in draft until acceptance is complete.
-
-
+Fresh SM-A146U verification, Android consent gates, OOM guard measurements and RDC process reconciliation are recorded in docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md. The local RustDesk host daemon, IPC, password mode, rendezvous/relay, TigerVNC :1 and XFCE desktop are verified. The Android peer reaches Connected, waiting for image; this confirms connection establishment, not video delivery. The five-minute XFCE/VNC desktop soak now passes 30/30 samples with zero failures, but it is not a RustDesk video-session soak. The first frame remains blocked by the verified SysV shmget ENOSYS capture defect pending the patched ARM64 library build and deployment. Android first frame, input, reconnect and reboot persistence remain NOT_PROVEN. Keep PR #10 in draft.
 ### RustDesk PRoot IPC/password correction — 2026-12-26
 
-The first password command did not persist: Kali PRoot had no discoverable RustDesk per-user `--server` IPC process, and the earlier helper failed to check RustDesk's acknowledgement. The feature branch now starts the `--server` process before the GUI, validates the IPC socket via `/proc/net/unix`, and includes a hidden-input Termux password helper that requires RustDesk's `Done!` acknowledgement and persisted-config verification. Current device status: daemon and IPC are running; password is still unset; Android app server-key confirmation and the authenticated Android-to-Kali session remain pending. See [the updated acceptance checkpoint](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md#13-proot-ipc-daemon-and-permanent-password-correction--2026-12-26-1800-local).
-
+The first password command did not persist because Kali PRoot had no discoverable RustDesk per-user --server IPC process. The feature branch now starts the --server process before the GUI, validates the IPC socket via /proc/net/unix, and includes a hidden-input Termux password helper that requires RustDesk's Done! acknowledgement and persisted-config verification. Current device status: daemon and IPC are running; permanent password is configured and verified in password approval mode; Android/Kali rendezvous and relay values and public-key fingerprints match. The Android peer reaches the connected/waiting-for-image state, but first-frame delivery remains NOT_PROVEN. See docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md.
 ## NetHunter RustDesk chroot supervisor (2026-12-26)
 
 RustDesk's Linux root-management CLI compares canonical /proc/<pid>/exe paths when routing password changes to the active --server IPC process. Under this PRoot setup, /proc/<pid>/exe resolves to the PRoot launcher (prooted-*), so the CLI reports that no matching --server process exists. The fix is to run only the RustDesk daemon and GUI through the KernelSU-backed Kali chroot, with the rootfs /proc bind-mounted; keep the VNC desktop itself in PRoot.
@@ -651,3 +648,13 @@ Current runtime evidence: chroot daemon and main IPC are running; RustDesk CLI -
 ## Kali XFCE desktop restoration — 2026-12-26
 
 The configured VNC xstartup previously ran only TWM + xterm even though the X11 server was healthy. Supporting XFCE packages and icon assets were restored, and the managed startup now launches a D-Bus-backed XFCE session. On-device X11 window-tree checks show xfce4-session, xfwm4, xfce4-panel, xfdesktop, Thunar, and the RustDesk tray. The desktop is live; RustDesk Android video delivery remains blocked by the independent SysV shared-memory capture defect until the patched ARM64 library is built and deployed. See [the full XFCE/RustDesk restoration report](docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md).
+
+
+## Current RustDesk first-frame continuation — 2026-12-26 14:57 EST
+
+- Live RustDesk desktop service status: server RUNNING; main IPC, AppIndicator and GUI READY; TigerVNC :1 / X11 1280x720 READY; loopback ports 5901, 21116 and 21117 reachable; exactly one VNC PRoot launcher.
+- Corrected desktop soak: tests/nethunter-rustdesk-soak.py completed 30/30 samples over five minutes with zero failures. All required RustDesk/VNC/XFCE processes retained stable PIDs. Three sampled XWD framebuffer captures each measured 3,689,579 bytes. This verifies the XFCE/VNC desktop pipeline, not RustDesk video delivery.
+- The native RustDesk 1.5.5 library remains stock and unchanged. Its verified SHA-256 is 53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c. KSU/chroot SysV shmget remains -1 / errno 38 / ENOSYS.
+- Grok Bot commit 8cb3fda corrected missing vpx.pc and dynamic codec linkage in the fast workflow, and moved ARM64 codec metadata out of the x86_64 bridge-generation job in the full workflow. The revised workflows stage PIC static libyuv, libvpx, libaom and libopus archives and reject those codec shared objects in DT_NEEDED.
+- Fast ARM64 build 51999396288 and full build 51999396334 are compiling the patched library; static validation 51999401274 passed. No custom library has been installed.
+- Next gate: verify the completed artifact's SHA-256, AArch64 ELF identity, DT_NEEDED and XCB GetImage linkage; then deploy only through the guarded library installer with the verified stock rollback. Require a fresh Android first frame before input, reconnect or session-soak acceptance. PR #10 remains draft.

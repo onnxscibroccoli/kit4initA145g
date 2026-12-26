@@ -9,6 +9,8 @@ SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroo
 KSU_SU="$(command -v su 2>/dev/null || true)"
 VNC_PORT=5901
 VNC_MARKER="$HOME_TERMUX/.local/state/rustdesk-desktop/vnc-managed-v1"
+VNC_PROOT_PID_FILE="$HOME_TERMUX/.local/state/rustdesk-desktop/vnc-proot.pid"
+START_LOCK_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop/start.lock"
 ACTION=start
 [ "$#" -eq 0 ] || ACTION="$1"
 [ -x "$KIT" ] || { echo "KIT_NETHUNTER=UNAVAILABLE"; exit 69; }
@@ -22,12 +24,20 @@ run_guest() {
   "$KSU_SU" -M -c "$host_cmd"
 }
 run_guest_detached() {
-  local guest_cmd host_cmd log
+  local guest_cmd host_cmd log result pid
   guest_cmd="$1"
   log="$HOME_TERMUX/.local/state/rustdesk-desktop/vnc-proot.log"
   mkdir -p "$(dirname "$log")"
   host_cmd="export HOME='$HOME_TERMUX' PREFIX='$PREFIX' PATH='$PREFIX/bin:/system/bin:/system/xbin' KIT_NH_ROOTFS='$ROOTFS' KIT_NH_PROOT_LIB_DIR='$HOME_TERMUX/.local/lib/kali-proot' KIT_NH_PROOT_TMP='$HOME_TERMUX/.cache/kali-proot'; '$PREFIX/bin/nohup' '$PREFIX/bin/bash' '$KIT' start --mode proot -- /bin/bash -lc '$guest_cmd' >'$log' 2>&1 </dev/null & echo RUSTDESK_VNC_PROOT_PID=\$!"
-  "$KSU_SU" -M -c "$host_cmd"
+  result="$("$KSU_SU" -M -c "$host_cmd")"
+  echo "$result"
+  pid="$(echo "$result" | sed -n 's/^RUSTDESK_VNC_PROOT_PID=//p' | tail -n 1)"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    echo "$pid" > "$VNC_PROOT_PID_FILE"
+    echo "RUSTDESK_VNC_PROOT_PID_RECORDED=$pid"
+  else
+    echo "RUSTDESK_VNC_PROOT_PID=UNRECORDED"
+  fi
 }
 x11_up() {
   "$KSU_SU" -M -c "chroot '$ROOTFS' /usr/bin/timeout 3s /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/xdpyinfo >/dev/null 2>&1"
@@ -64,13 +74,63 @@ wait_port() {
   done
   return 1
 }
+acquire_start_lock() {
+  mkdir -p "$(dirname "$START_LOCK_DIR")"
+  if ! mkdir "$START_LOCK_DIR" 2>/dev/null; then
+    local lock_pid
+    lock_pid="$(cat "$START_LOCK_DIR/pid" 2>/dev/null || true)"
+    if [[ "$lock_pid" =~ ^[0-9]+$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
+      echo "RUSTDESK_START=ALREADY_RUNNING pid=$lock_pid"
+      exit 0
+    fi
+    rm -rf "$START_LOCK_DIR"
+    mkdir "$START_LOCK_DIR"
+  fi
+  printf '%s\n' "$$" > "$START_LOCK_DIR/pid"
+  trap 'rm -rf "$START_LOCK_DIR"' EXIT
+}
+
+cleanup_vnc_proot() {
+  local pids pid
+  pids="$("$KSU_SU" -M -c "ps -A -o pid=,comm=,args=" | awk '$2 == "proot" && /vncserver :1/ {print $1}')"
+  for pid in $pids; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    "$KSU_SU" -M -c "kill -KILL $pid 2>/dev/null || true" || true
+    echo "RUSTDESK_VNC_PROOT_CLEANED=$pid"
+  done
+  rm -f "$VNC_PROOT_PID_FILE"
+}
+
+vnc_proot_count() {
+  local pids
+  pids="$("$KSU_SU" -M -c "ps -A -o pid=,comm=,args=" | awk '$2 == "proot" && /vncserver :1/ {print $1}')"
+  if [ -n "$pids" ]; then
+    echo "$pids" | wc -w
+  else
+    echo 0
+  fi
+}
+
 start_vnc() {
-  if port_up "$VNC_PORT" && [ -f "$VNC_MARKER" ] && x11_up; then
-    echo "RUSTDESK_VNC=RUNNING port=$VNC_PORT managed=xstartup-rustdesk-server"
+  local proot_count
+  proot_count="$(vnc_proot_count)"
+  if port_up "$VNC_PORT" && [ -f "$VNC_MARKER" ] && x11_up && [ "$proot_count" -eq 1 ]; then
+    echo "RUSTDESK_VNC=RUNNING port=$VNC_PORT proot_count=$proot_count managed=xstartup-rustdesk-server"
     return 0
   fi
-  echo "RUSTDESK_VNC=RECONCILING"
-  run_guest_detached 'vncserver -kill :1 >/dev/null 2>&1 || true; sleep 1; vncserver :1 -localhost yes -SecurityTypes None -geometry 1280x720 -depth 24 -xstartup /root/.config/tigervnc/xstartup-rustdesk-server'
+  if [ -s "$VNC_PROOT_PID_FILE" ]; then
+    old_pid="$(cat "$VNC_PROOT_PID_FILE" 2>/dev/null || true)"
+    if [[ "$old_pid" =~ ^[0-9]+$ ]]; then
+      "$KSU_SU" -M -c "ps -p $old_pid -o args= | grep -q 'vncserver :1' && kill -TERM $old_pid 2>/dev/null || true" || true
+      sleep 1
+    fi
+    rm -f "$VNC_PROOT_PID_FILE"
+  fi
+  echo "RUSTDESK_VNC=RECONCILING proot_count=$proot_count"
+  run_guest 'vncserver -kill :1 >/dev/null 2>&1 || true'
+  KSU_SU="$KSU_SU" "$HOME_TERMUX/kit4initA145g-rustdesk/scripts/stop-nethunter-xfce-session.sh" || true
+  cleanup_vnc_proot
+  run_guest_detached 'sleep 1; vncserver :1 -localhost yes -SecurityTypes None -geometry 1280x720 -depth 24 -xstartup /root/.config/tigervnc/xstartup-rustdesk-server'
   if ! wait_port "$VNC_PORT" up; then
     echo "RUSTDESK_VNC=FAIL port=$VNC_PORT"
     return 1
@@ -85,6 +145,7 @@ start_vnc() {
 }
 case "$ACTION" in
   start)
+    acquire_start_lock
     "$KSU_SU" -M -c "mkdir -p '$ROOTFS/root/.config/tigervnc' '$ROOTFS/root/.local/state' && cp '$XSTARTUP' '$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server' && chmod 700 '$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server'"
     start_vnc
     "$SUPERVISOR" start
@@ -94,12 +155,26 @@ case "$ACTION" in
     ;;
   status)
     "$SUPERVISOR" status
-    if port_up "$VNC_PORT"; then echo "RUSTDESK_VNC=READY port=$VNC_PORT"; else echo "RUSTDESK_VNC=NOT_READY port=$VNC_PORT"; exit 1; fi
+    proot_count="$(vnc_proot_count)"
+    if port_up "$VNC_PORT" && [ -f "$VNC_MARKER" ] && x11_up && [ "$proot_count" -eq 1 ]; then
+      echo "RUSTDESK_VNC=READY port=$VNC_PORT X11=READY proot_count=$proot_count"
+    else
+      echo "RUSTDESK_VNC=NOT_READY port=$VNC_PORT"
+      exit 1
+    fi
     ;;
   stop)
     "$SUPERVISOR" stop
     run_guest 'vncserver -kill :1 >/dev/null 2>&1 || true'
-    rm -f "$VNC_MARKER"
+    KSU_SU="$KSU_SU" "$HOME_TERMUX/kit4initA145g-rustdesk/scripts/stop-nethunter-xfce-session.sh" || true
+    if [ -s "$VNC_PROOT_PID_FILE" ]; then
+      old_pid="$(cat "$VNC_PROOT_PID_FILE" 2>/dev/null || true)"
+      if [[ "$old_pid" =~ ^[0-9]+$ ]]; then
+        "$KSU_SU" -M -c "ps -p $old_pid -o args= | grep -q 'vncserver :1' && kill -TERM $old_pid 2>/dev/null || true" || true
+      fi
+    fi
+    cleanup_vnc_proot
+    rm -f "$VNC_MARKER" "$VNC_PROOT_PID_FILE"
     wait_port "$VNC_PORT" down || { echo "RUSTDESK_VNC_STOP=FAIL"; exit 1; }
     echo "RUSTDESK_DESKTOP_STOP=PASS"
     ;;

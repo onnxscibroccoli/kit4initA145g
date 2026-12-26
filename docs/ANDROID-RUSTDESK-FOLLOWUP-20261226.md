@@ -1,8 +1,8 @@
 # Android RustDesk and process-supervision follow-up — 2026-12-26
 
-**Repository:** `onnxscibroccoli/kit4initA145g`  
-**Branch:** `feat/nethunter-rustdesk-local`  
-**Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64  
+**Repository:** `onnxscibroccoli/kit4initA145g`
+**Branch:** `feat/nethunter-rustdesk-local`
+**Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64
 **Status (latest checkpoint 2026-12-26 17:02 local):** RustDesk Server OSS is running and its IPv4/IPv6 local-only firewall passes. Kali RustDesk 1.5.5 is running in localhost-only TigerVNC display :1 under a minimal TWM + xterm session; one Kali peer is registered with hbbs. The Android app is foregrounded, its loopback rendezvous/relay settings and server public key match, and key_confirmed=false remains unchanged. The Android-to-Kali connection has not yet been initiated; the UI action is awaiting explicit user approval. XFCE was replaced by TWM because GdkPixbuf/GTK image loading remains broken.
 
 ## 1. Live device and root
@@ -443,3 +443,58 @@ The workflow uses a bridge-generation job followed by a native ARM64 build job. 
 The active TigerVNC xstartup was found to start only TWM + xterm, not XFCE. Supporting packages were restored (12 new packages, 17.0 MB): xfce4-appfinder, Tango icon theme, GTK2 pixbuf engine, Thunar volume/archive plugins, libxfce4ui utilities, MATE PolicyKit, and dependencies. The startup now creates a D-Bus-backed XFCE session, selects Adwaita GTK/icon theme, and sets a known-present wallpaper. On-device X11 window-tree verification now shows xfce4-session, xfwm4, xfce4-panel, xfdesktop, Thunar, xfsettingsd, and RustDesk tray on the 1280x720 :1 display. RustDesk server/IPC/password mode and localhost-only VNC/rendezvous/relay remain healthy.
 
 This resolves the missing/incomplete desktop-session layer; it does not resolve the separate RustDesk capture failure. The Android-kernel SysV shmget ENOSYS defect remains the first-frame blocker. Fast ARM64 build run [#51995932867](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51995932867) failed because Ubuntu 22.04 libyuv-dev ships no pkg-config metadata. Both fast and full workflows now create an ARM64 libyuv.pc and export PKG_CONFIG_PATH, following the packaging workaround documented by upstream RustDesk CI. New Actions build and Android first-frame acceptance remain NOT_PROVEN. See [the dedicated restoration report](KALI-XFCE-RUSTDESK-DESKTOP-20261226.md).
+
+
+## Live desktop soak and Grok build correction — 2026-12-26 14:57 EST
+
+### Current device state
+
+The active Termux runit desktop service and RustDesk chroot host are healthy:
+
+- RUSTDESK_SERVER=RUNNING
+- RUSTDESK_MAIN_IPC=READY
+- RUSTDESK_APPINDICATOR=READY
+- RUSTDESK_DISPLAY=READY
+- RUSTDESK_GUI=RUNNING
+- RUSTDESK_VNC=READY port=5901 X11=READY proot_count=1
+- Local-only TCP ports 5901, 21116 and 21117 remain reachable.
+- Exactly one VNC PRoot launcher is present. XFCE, xfwm4, panel, desktop manager, settings daemon, Thunar and D-Bus retained stable PIDs during the soak.
+
+### Corrected desktop soak
+
+tests/nethunter-rustdesk-soak.py completed 30/30 samples over five minutes:
+
+RUSTDESK_XFCE_SOAK_SAMPLES=30
+RUSTDESK_XFCE_SOAK_FAILURES=0
+RUSTDESK_XFCE_SOAK_RESULT=PASS
+RUSTDESK_XFCE_SOAK_END=2026-12-26T14:57:28-05:00
+
+Three sampled XWD root-window captures each produced 3,689,579 bytes. This proves the XFCE desktop is drawing and that the VNC/X11 service remained stable; it is not a RustDesk video-session soak and does not prove a frame was transmitted to the Android client.
+
+### Transport versus capture diagnosis
+
+The existing Android Connected, waiting for image state and matching Android/Kali rendezvous, relay and public-key fingerprints show the local rendezvous/relay path is not the first-frame failure. The root cause remains host-side X11 capture initialization: RustDesk 1.5.5 scrap calls SysV shmget/shmat, while the same KSU/chroot execution context returns shmget=-1, errno=38, ENOSYS. X11 display enumeration and XWD framebuffer capture work. The stock librustdesk.so remains installed with SHA-256 53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c.
+
+### Grok Bot CI correction
+
+Grok Bot commit 8cb3fda6fdd089d3ed77ad974695896324ff7c60 fixed:
+- Fast build's missing vpx.pc and accidental dynamic codec linkage by staging PIC static libyuv/libvpx/libaom/libopus archives under /opt/rustdesk-static-codecs.
+- Full build's ARM64 codec metadata step being placed in the x86_64 bridge-generation job rather than build-arm64.
+
+Fast run 51999396288 and full run 51999396334 have passed source checkout, capture patch application, dependency/codec setup and Rust installation; native ARM64 compilation is still in progress. Static validation run 51999401274 passed. The custom library has not been built, downloaded, installed or executed at this checkpoint.
+
+### Updated acceptance
+
+| Gate | Status |
+|---|---|
+| Local-only rendezvous/relay and peer handshake | VERIFIED_BY_EXECUTION |
+| RustDesk daemon/IPC/password mode | VERIFIED_BY_EXECUTION |
+| XFCE/VNC desktop and framebuffer | VERIFIED_BY_EXECUTION |
+| Five-minute desktop soak | VERIFIED_BY_EXECUTION |
+| SysV shmget ENOSYS capture root cause | VERIFIED_BY_EXECUTION |
+| Patched ARM64 library build | NOT_PROVEN |
+| Guarded library deployment and native capture | NOT_PROVEN |
+| Android first frame | NOT_PROVEN |
+| Mouse/keyboard, reconnect, RustDesk video soak, reboot persistence | NOT_PROVEN |
+
+Next: complete CI, inspect artifact checksum, AArch64 ELF, DT_NEEDED and XCB GetImage linkage, then use the existing guarded library-only installer and stock rollback. Keep PR #10 draft until the Android app visibly renders the Kali desktop. Do not change transport, password, peer trust, server keys, firewall exposure or SELinux mode to work around the capture defect.
