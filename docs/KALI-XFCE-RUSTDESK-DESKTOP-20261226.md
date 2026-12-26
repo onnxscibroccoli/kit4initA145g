@@ -98,17 +98,15 @@ No SELinux mode change was made. The RustDesk password, peer trust state, hbbs/h
 
 ## Capture-build correction
 
-The initial build attempts exposed two separate workflow problems: a hard-coded ARM64 libyuv path in the amd64 bridge-generation job and missing libvpx pkg-config metadata. Grok Bot addressed these in pushed commit `8cb3fda6fdd089d3ed77ad974695896324ff7c60`.
+Grok Bot commit `8cb3fda` corrected the earlier amd64/ARM64 libyuv path placement and missing libvpx metadata. Static codec archives for libyuv, libvpx, libaom, and libopus are staged under `/opt/rustdesk-static-codecs`; the current workflow copies the runner's own vpx/aom/opus pkg-config metadata and rewrites only the library directory, avoiding stale hard-coded codec versions. The custom library build remains separate from the verified XFCE desktop.
 
-The corrected fast and full workflows stage position-independent static codec archives for `libyuv`, `libvpx`, `libaom`, and `libopus` under `/opt/rustdesk-static-codecs`, provide pkg-config metadata from that prefix, set the corresponding static-link environment flags, and reject unintended dynamic codec sonames in `DT_NEEDED`. The ARM64 codec setup now runs in the actual `build-arm64` job rather than the x86_64 bridge-generation job.
+The first native ARM64 runs then exposed a second compile issue: the workflow had removed the upstream `scrap/wayland` feature, but RustDesk 1.5.5 unconditionally references `scrap::wayland` from Linux source modules even when X11 is the runtime display. Both first native builds failed with E0433/E0432 feature-gating errors:
 
-Current GitHub evidence:
+- Fast build #51999396288: failed at Cargo compilation.
+- Full build #51999396334: failed at Cargo compilation.
+- Static validation #51999401274 and follow-up #52000941715: `VERIFIED_BY_EXECUTION`.
 
-- Fast ARM64 build #51999396288: FAILED (28 E0433/E0432 errors after scrap/wayland was disabled).
-- Full ARM64 build #51999396334: FAILED (same upstream-required scrap/wayland feature-gating errors).
-- Static validation [#51999401274](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51999401274): `VERIFIED_BY_EXECUTION` (success).
-
-The custom ARM64 library is not yet built, downloaded, installed, or executed. Keep its build/deployment status `NOT_PROVEN` until both native compilation and artifact SHA-256, AArch64 ELF, `DT_NEEDED`, and XCB GetImage linkage checks pass.
+The current uncommitted workflow correction restores the upstream Wayland feature, adds GStreamer/Wayland development headers and pkg-config preflight checks, moves the ARM64 native jobs to `ubuntu-24.04-arm` with `libunwind-dev`, records `ldd` and `DT_NEEDED`, and records all static codec linkage modes. The Kali rootfs already has the matching GStreamer, gstapp, gstvideo, DBus, Wayland, and xkbcommon runtime packages. The corrected native workflows have not yet been pushed or re-run. The custom ARM64 library remains `NOT_PROVEN` until a new build succeeds and its SHA-256, AArch64 ELF, `DT_NEEDED`, runtime dependencies, and XCB GetImage linkage are inspected.
 
 ## Acceptance matrix
 
@@ -124,8 +122,8 @@ The custom ARM64 library is not yet built, downloaded, installed, or executed. K
 | Single VNC PRoot, status-first runit supervision, clean stop/start | `VERIFIED_BY_EXECUTION` |
 | Five-minute XFCE/VNC host-process soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
-| Static codec validation | `VERIFIED_BY_EXECUTION` (Actions run #51999401274) |
-| Fast/full ARM64 native library builds | `NOT_PROVEN` (Actions runs #51999396288 and #51999396334 still running) |
+| Static codec/workflow validation | `VERIFIED_BY_EXECUTION` (Actions runs #51999401274 and #52000941715) |
+| Fast/full ARM64 native library builds | `NOT_PROVEN` (first runs failed on scrap/wayland; corrected workflows pending new run) |
 | Patched ARM64 `librustdesk.so` build | `NOT_PROVEN` |
 | Guarded library deployment and Android first frame | `NOT_PROVEN` |
 | Mouse/keyboard round-trip and reconnect | `NOT_PROVEN` |
@@ -133,20 +131,9 @@ The custom ARM64 library is not yet built, downloaded, installed, or executed. K
 
 ## Next engineering steps
 
-1. Monitor fast ARM64 build #51999396288 and full ARM64 build #51999396334; inspect any new failing step without changing the already-verified desktop/runtime configuration.
-2. Inspect the completed artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, and XCB GetImage linkage; confirm no unintended dynamic codec sonames.
-3. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
-4. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
-5. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence.
-6. Keep PR #10 in draft until all end-to-end acceptance gates pass.
-
-
-## Second-stage CI correction — 2026-12-26
-
-The first fast and full native builds both reached Rust compilation and failed with 28 E0433/E0432 errors because the workflow removed the upstream scrap/wayland feature. RustDesk 1.5.5's Linux source unconditionally references scrap/wayland from flutter_ffi.rs, server/wayland.rs, ipc.rs, display_service.rs, uinput.rs, rdp_input.rs and input_service.rs. X11 remains the runtime display backend, but the Wayland module is still part of the upstream compile surface.
-
-The revised workflow preserves scrap's upstream wayland feature, installs GStreamer and Wayland development dependencies, verifies pkg-config metadata, and checks the built library with ldd. The stock library's on-device DT_NEEDED list confirms the Kali rootfs already provides GStreamer, gstapp, gstvideo, gstallocators, DBus and Wayland runtime libraries.
-
-The native build runner also moves from ubuntu-22.04-arm to ubuntu-24.04-arm and explicitly installs libunwind-dev. The Jammy runner's libunwind dependency conflict is independently documented in openFrameworks issue #8543: https://github.com/openframeworks/openFrameworks/issues/8543. The x86_64 bridge-generation job remains unchanged.
-
-The first native builds #51999396288 and #51999396334 failed. Static validation #51999401274 and follow-up static validation #52000941715 passed. The corrected native builds have not yet run. The stock RustDesk library remains unchanged; no deployment has been attempted. First-frame delivery remains NOT_PROVEN.
+1. Commit and push the current workflow correction: restore upstream `scrap/wayland`, add GStreamer/Wayland build dependencies, keep the Ubuntu 24.04 ARM runner, and retain the `ldd`/static-codec artifact checks.
+2. Monitor the new fast and full ARM64 Actions runs; inspect the artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, and XCB GetImage linkage.
+3. Confirm every dynamic dependency exists in the Kali rootfs; the current rootfs already has the GStreamer, DBus, Wayland, and xkbcommon runtime packages.
+4. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
+5. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
+6. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence. Keep PR #10 in draft until all end-to-end gates pass.
