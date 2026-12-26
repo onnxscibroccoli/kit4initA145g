@@ -123,7 +123,7 @@ The committed workflow correction (commit 0332ee5) restores the upstream Wayland
 | Five-minute XFCE/VNC host-process soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
 | Static codec/workflow validation | `VERIFIED_BY_EXECUTION` (Actions runs #51999401274 and #52000941715) |
-| Fast/full ARM64 native library builds | `NOT_PROVEN` (c89b419 pair in progress; 0332ee5 pair queued) |
+| Fast/full ARM64 native library builds | `NOT_PROVEN` (c89b419 pair in progress; 6e64547 pair queued) |
 | Patched ARM64 `librustdesk.so` build | `NOT_PROVEN` |
 | Guarded library deployment and Android first frame | `NOT_PROVEN` |
 | Mouse/keyboard round-trip and reconnect | `NOT_PROVEN` |
@@ -131,7 +131,7 @@ The committed workflow correction (commit 0332ee5) restores the upstream Wayland
 
 ## Next engineering steps
 
-1. Monitor the active `c89b419` fast/full runs #52001396327 and #52001396332, then the queued `0332ee5` fast/full runs #52001832979 and #52001833050.
+1. Monitor the active `c89b419` fast/full runs #52001396327 and #52001396332, then the queued `6e64547` fast/full runs #52001936055 and #52001936056.
 2. Inspect any completed artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, `ldd`, and XCB GetImage linkage.
 3. Confirm every dynamic dependency exists in the Kali rootfs; GStreamer, DBus, Wayland, and xkbcommon runtime packages are already present.
 4. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
