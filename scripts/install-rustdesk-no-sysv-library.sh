@@ -82,6 +82,17 @@ if grep -q 'not found' <<<"$deps"; then
   echo "BLOCKED: candidate has unresolved runtime libraries."
   exit 26
 fi
+if ! grep -Eq 'libxcb\\.so\\.1 => /' <<<"$deps"; then
+  echo "BLOCKED: libxcb.so.1 did not resolve inside the Kali rootfs."
+  exit 26
+fi
+symbols="$(run_root "chroot '$ROOTFS' /usr/bin/readelf -Ws /root/librustdesk.so.candidate")"
+for symbol in xcb_get_image xcb_get_image_reply xcb_get_image_data xcb_get_image_data_length; do
+  if ! grep -Eq "UND[[:space:]]+${symbol}([[:space:]@]|$)" <<<"$symbols"; then
+    echo "BLOCKED: candidate is missing required undefined XCB symbol: $symbol"
+    exit 26
+  fi
+done
 
 # Atomic replacement; stock backup remains outside the application directory.
 run_root "cp '$ARTIFACT' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
@@ -103,11 +114,18 @@ fi
 sleep 3
 status="$("$SUPERVISOR" status 2>&1 || true)"
 printf '%s\n' "$status"
-if ! grep -q 'RUSTDESK_SERVER=RUNNING' <<<"$status"; then
-  rollback_stock
-  echo "FAIL: RustDesk server not healthy; stock library restored."
-  exit 29
-fi
+for required in \
+  'RUSTDESK_SERVER=RUNNING' \
+  'RUSTDESK_MAIN_IPC=READY' \
+  'RUSTDESK_GUI=RUNNING' \
+  'RUSTDESK_DISPLAY=READY' \
+  'RUSTDESK_APPINDICATOR=READY'; do
+  if ! grep -qF "$required" <<<"$status"; then
+    rollback_stock
+    echo "FAIL: required RustDesk health marker missing: $required; stock library restored."
+    exit 29
+  fi
+done
 
 echo "RUSTDESK_LIBRARY_INSTALL=PASS"
 echo "INSTALLED_SHA256=$installed_sha"
