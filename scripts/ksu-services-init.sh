@@ -29,6 +29,23 @@ elif [ ! -e "$NH_DISU" ]; then
   cp -p "$SCRIPT_DIR/nh-disu" "$NH_DISU"
   chmod 700 "$NH_DISU"
 fi
+# Provide the explicitly requested home-level invocation as well as ~/bin.
+# Preserve any unrelated pre-existing file/link before installing the alias.
+HOME_NH_DISU="$HOME/nh-disu"
+if [ -L "$HOME_NH_DISU" ]; then
+  if [ "$(readlink "$HOME_NH_DISU")" != "$NH_DISU" ]; then
+    mv "$HOME_NH_DISU" "$HOME_NH_DISU.pre-ksu-hosts-dns-kali-$(date +%Y%m%d%H%M%S)"
+    ln -s "$NH_DISU" "$HOME_NH_DISU"
+  fi
+elif [ -e "$HOME_NH_DISU" ]; then
+  if ! cmp -s "$NH_DISU" "$HOME_NH_DISU"; then
+    cp -p "$HOME_NH_DISU" "$HOME_NH_DISU.pre-ksu-hosts-dns-kali-$(date +%Y%m%d%H%M%S)"
+    rm -f "$HOME_NH_DISU"
+    ln -s "$NH_DISU" "$HOME_NH_DISU"
+  fi
+else
+  ln -s "$NH_DISU" "$HOME_NH_DISU"
+fi
 [ -x "$SU_BIN" ] || { echo "KernelSU su binary unavailable" >&2; exit 69; }
 ROOT_PROBE="$(timeout 8 "$SU_BIN" -M -c 'id -u; id -Z' 2>&1)" || {
   echo "KernelSU root verification failed: $ROOT_PROBE" >&2; exit 77;
