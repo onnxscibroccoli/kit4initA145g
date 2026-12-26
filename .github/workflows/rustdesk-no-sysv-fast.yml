@@ -1,0 +1,120 @@
+name: RustDesk ARM64 build using verified bridge artifact
+
+on:
+  push:
+    branches:
+      - feat/nethunter-rustdesk-local
+    paths:
+      - .github/workflows/rustdesk-no-sysv-fast.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rustdesk-no-sysv-fast-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 55
+    steps:
+      - name: Checkout Broccoli kit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned RustDesk 1.5.5 source
+        shell: bash
+        run: |
+          git clone https://github.com/rustdesk/rustdesk.git rustdesk-src
+          git -C rustdesk-src checkout --detach c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+          git -C rustdesk-src submodule update --init --recursive
+
+      - name: Download already-verified bridge artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rustdesk-1.5.5-bridge
+          run-id: 51993626580
+          github-token: ${{ github.token }}
+          path: rustdesk-src
+
+      - name: Normalize bridge artifact layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f rustdesk-src/bridge_generated.rs ]; then
+            mv rustdesk-src/bridge_generated.rs rustdesk-src/src/bridge_generated.rs
+            mv rustdesk-src/bridge_generated.io.rs rustdesk-src/src/bridge_generated.io.rs
+          fi
+          test -s rustdesk-src/src/bridge_generated.rs
+          test -s rustdesk-src/src/bridge_generated.io.rs
+
+      - name: Apply pinned Android no-SysV X11 capture patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C rustdesk-src apply --unidiff-zero "$GITHUB_WORKSPACE/patches/rustdesk-1.5.5-android-no-sysv-shm.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("rustdesk-src/Cargo.toml")
+          s = p.read_text()
+          old = 'scrap = { path = "libs/scrap", features = ["wayland"] }'
+          new = 'scrap = { path = "libs/scrap" }'
+          if old not in s:
+              raise SystemExit("expected RustDesk 1.5.5 scrap dependency not found")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          git -C rustdesk-src diff --check
+
+      - name: Install ARM64 X11 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang cmake curl git g++ libasound2-dev libayatana-appindicator3-dev \
+            libclang-dev libdbus-1-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev libudev-dev \
+            libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
+            libxcb-shape0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcomposite-dev \
+            libxdamage-dev libxdo-dev libxext-dev libxfixes-dev libxinerama-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev libxss-dev libxtst-dev \
+            llvm-dev nasm ninja-build pkg-config
+
+      - name: Install Rust 1.75
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: 1.75.0
+          components: rustfmt
+
+      - name: Build patched ARM64 RustDesk library
+        working-directory: rustdesk-src
+        env:
+          CARGO_BUILD_JOBS: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/\["cdylib", "staticlib", "rlib"\]/["cdylib"]/g' Cargo.toml
+          cargo build --locked --lib --release \
+            --features flutter,unix-file-copy-paste,linux-pkg-config
+          mkdir -p ../rustdesk-artifact
+          test -s target/release/liblibrustdesk.so
+          cp target/release/liblibrustdesk.so ../rustdesk-artifact/librustdesk.so
+          readelf -h ../rustdesk-artifact/librustdesk.so | grep -E 'Class:|Machine:'
+          (cd ../rustdesk-artifact && sha256sum librustdesk.so > librustdesk.so.sha256)
+          {
+            echo "RUSTDESK_VERSION=1.5.5"
+            echo "RUSTDESK_SOURCE_COMMIT=c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
+            echo "TARGET=aarch64-unknown-linux-gnu"
+            echo "FEATURES=default,flutter,unix-file-copy-paste,linux-pkg-config"
+            echo "PATCH=XCB-GetImage-fallback"
+            echo "BUILD_RUST=$(rustc --version)"
+          } > ../rustdesk-artifact/build-manifest.txt
+          cat ../rustdesk-artifact/librustdesk.so.sha256
+
+      - name: Upload patched ARM64 library
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rustdesk-1.5.5-aarch64-no-sysv-shm-fast
+          path: rustdesk-artifact/
+          if-no-files-found: error
+          retention-days: 7
