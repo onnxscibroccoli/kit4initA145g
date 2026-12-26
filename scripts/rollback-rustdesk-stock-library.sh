@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HOME_TERMUX="${HOME_TERMUX:-$HOME}"
+ROOTFS="${RUSTDESK_ROOTFS:-/data/local/tmp/kali/rootfs}"
+TARGET="$ROOTFS/usr/share/rustdesk/lib/librustdesk.so"
+BACKUP="$HOME_TERMUX/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226"
+SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroot-supervisor.sh"
+STOCK_SHA256="53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c"
+
+if [[ "${ALLOW_RUSTDESK_STOCK_ROLLBACK:-}" != "YES" ]]; then
+  echo "BLOCKED: set ALLOW_RUSTDESK_STOCK_ROLLBACK=YES to authorize stock-library restoration."
+  exit 20
+fi
+if [[ ! -x "$SUPERVISOR" || ! -f "$TARGET" || ! -f "$BACKUP" ]]; then
+  echo "BLOCKED: supervisor, installed target, or stock backup is missing."
+  exit 21
+fi
+
+backup_sha="$(sha256sum "$BACKUP" | awk '{print $1}')"
+target_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
+printf 'TARGET_SHA256=%s\nBACKUP_SHA256=%s\n' "$target_sha" "$backup_sha"
+if [[ "$backup_sha" != "$STOCK_SHA256" ]]; then
+  echo "BLOCKED: verified stock backup SHA-256 mismatch."
+  exit 22
+fi
+if [[ "$target_sha" == "$STOCK_SHA256" ]]; then
+  echo "RUSTDESK_STOCK_ALREADY_INSTALLED=YES"
+  exit 0
+fi
+
+OWNER="$(stat -c '%u' "$TARGET")"
+GROUP="$(stat -c '%g' "$TARGET")"
+MODE="$(stat -c '%a' "$TARGET")"
+run_root() { su -M -c "$1"; }
+
+# Stop only RustDesk. Keep the XFCE/VNC display and local rendezvous/relay untouched.
+"$SUPERVISOR" stop >/dev/null 2>&1 || true
+run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"
+restored_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
+if [[ "$restored_sha" != "$STOCK_SHA256" ]]; then
+  echo "FAIL: stock restoration hash mismatch."
+  exit 23
+fi
+
+if ! "$SUPERVISOR" start; then
+  echo "FAIL: stock library restored, but RustDesk supervisor did not start."
+  exit 24
+fi
+sleep 3
+status="$("$SUPERVISOR" status 2>&1 || true)"
+printf '%s\n' "$status"
+for required in \
+  'RUSTDESK_SERVER=RUNNING' \
+  'RUSTDESK_MAIN_IPC=READY' \
+  'RUSTDESK_GUI=RUNNING' \
+  'RUSTDESK_DISPLAY=READY' \
+  'RUSTDESK_APPINDICATOR=READY'; do
+  if ! grep -qF "$required" <<<"$status"; then
+    echo "FAIL: stock library is restored, but health marker is missing: $required"
+    exit 25
+  fi
+done
+
+echo "RUSTDESK_STOCK_ROLLBACK=PASS"
+echo "RESTORED_SHA256=$restored_sha"
