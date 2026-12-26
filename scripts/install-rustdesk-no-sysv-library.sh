@@ -182,8 +182,9 @@ if [[ -z "$new_server_pid" || -z "$old_server_pid" || "$new_server_pid" == "$old
   echo "FAIL: server PID did not change; stock library restored."
   exit 29
 fi
-mapped_library="/proc/$new_server_pid/maps"
-if [[ ! -r "$mapped_library" ]] || ! grep -Fq '/usr/share/rustdesk/lib/librustdesk.so' "$mapped_library" || grep -F '/usr/share/rustdesk/lib/librustdesk.so' "$mapped_library" | grep -q '(deleted)'; then
+# The target process runs as KSU root; read proc maps through the same root bridge.
+mapped_library="$(run_root "grep -F '/usr/share/rustdesk/lib/librustdesk.so' '/proc/$new_server_pid/maps'" 2>/dev/null || true)"
+if [[ -z "$mapped_library" ]] || grep -q '(deleted)' <<<"$mapped_library"; then
   if ! rollback_stock; then
     echo "FAIL: candidate library mapping not verified; automatic stock rollback INCOMPLETE."
     exit 30
