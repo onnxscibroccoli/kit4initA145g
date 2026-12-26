@@ -8,6 +8,25 @@ BACKUP="$HOME_TERMUX/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20
 SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroot-supervisor.sh"
 STOCK_SHA256="53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c"
 
+for path_value in "$HOME_TERMUX" "$ROOTFS"; do
+  case "$path_value" in
+    /*) ;;
+    *) echo "BLOCKED: HOME_TERMUX and RUSTDESK_ROOTFS must be absolute paths."; exit 64 ;;
+  esac
+  case "$path_value" in
+    *[!A-Za-z0-9_./-]*) echo "BLOCKED: HOME_TERMUX and RUSTDESK_ROOTFS must not contain shell metacharacters or whitespace."; exit 64 ;;
+  esac
+done
+
+run_root() { su -M -c "$1"; }
+verify_mapping() {
+  local pid="$1" mapped
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  mapped="$(run_root "grep -F '/usr/share/rustdesk/lib/librustdesk.so' '/proc/$pid/maps'" 2>/dev/null || true)"
+  [[ -n "$mapped" ]] || return 1
+  ! grep -q '(deleted)' <<<"$mapped"
+}
+
 ARTIFACT="${1:-}"
 EXPECTED_SHA256="${2:-}"
 if [[ "${ALLOW_RUSTDESK_LIBRARY_REPLACE:-}" != "YES" ]]; then
@@ -58,6 +77,12 @@ if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
       exit 30
     fi
   done
+  same_hash_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\\([0-9][0-9]*\\)$/\\1/p' <<<"$status" | head -n 1)"
+  if [[ -z "$same_hash_pid" ]] || ! verify_mapping "$same_hash_pid"; then
+    echo "BLOCKED: candidate hash is installed but the live server mapping is not verified."
+    exit 30
+  fi
+  echo "RUSTDESK_LIBRARY_MAPPING=VERIFIED pid=$same_hash_pid"
   echo "RUSTDESK_LIBRARY_ALREADY_INSTALLED=YES"
   exit 0
 fi
@@ -71,7 +96,6 @@ OWNER="$(stat -c '%u' "$TARGET")"
 GROUP="$(stat -c '%g' "$TARGET")"
 MODE="$(stat -c '%a' "$TARGET")"
 
-run_root() { su -M -c "$1"; }
 rollback_stock() {
   echo "ROLLBACK: restoring verified stock RustDesk library."
   if ! "$SUPERVISOR" stop >/dev/null 2>&1; then
@@ -79,7 +103,14 @@ rollback_stock() {
     return 1
   fi
   if ! run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"; then
+    run_root "rm -f '$TARGET.rollback'" >/dev/null 2>&1 || true
     echo "ROLLBACK_FAILED: could not atomically restore the stock library."
+    if "$SUPERVISOR" start >/dev/null 2>&1; then
+      echo "ROLLBACK_WARNING: existing library was left in place and RustDesk restart was attempted."
+      "$SUPERVISOR" status 2>&1 || true
+    else
+      echo "ROLLBACK_WARNING: existing library remains, but RustDesk restart failed."
+    fi
     return 1
   fi
   restored_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
@@ -88,10 +119,25 @@ rollback_stock() {
     return 1
   fi
   echo "ROLLBACK_STOCK_SHA256=$restored_sha"
-  if ! "$SUPERVISOR" start >/dev/null 2>&1; then
+  if ! "$SUPERVISOR" start; then
     echo "ROLLBACK_WARNING: stock library restored, but RustDesk supervisor did not restart."
     return 1
   fi
+  sleep 3
+  rollback_status="$("$SUPERVISOR" status 2>&1 || true)"
+  printf '%s\\n' "$rollback_status"
+  for required in \
+    'RUSTDESK_SERVER=RUNNING' \
+    'RUSTDESK_MAIN_IPC=READY' \
+    'RUSTDESK_GUI=RUNNING' \
+    'RUSTDESK_DISPLAY=READY' \
+    'RUSTDESK_APPINDICATOR=READY'; do
+    if ! grep -qF "$required" <<<"$rollback_status"; then
+      echo "ROLLBACK_FAILED: stock library restored but health marker is missing: $required"
+      return 1
+    fi
+  done
+  echo "ROLLBACK_HEALTH=PASS"
 }
 
 cleanup() { run_root "rm -f '$CANDIDATE'" >/dev/null 2>&1 || true; }
@@ -133,7 +179,17 @@ if ! "$SUPERVISOR" stop; then
 fi
 
 # Atomic replacement; stock backup remains outside the application directory.
-run_root "cp '$CANDIDATE' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
+if ! run_root "cp '$CANDIDATE' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"; then
+  run_root "rm -f '$TARGET.new'" >/dev/null 2>&1 || true
+  if "$SUPERVISOR" start; then
+    echo "RUSTDESK_RESTART_AFTER_SWAP_FAILURE=ATTEMPTED"
+    "$SUPERVISOR" status 2>&1 || true
+  else
+    echo "RUSTDESK_RESTART_AFTER_SWAP_FAILURE=FAILED"
+  fi
+  echo "FAIL: candidate swap failed; original live library was retained and RustDesk restart was attempted."
+  exit 31
+fi
 installed_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
 if [[ "$installed_sha" != "$EXPECTED_SHA256" ]]; then
   if ! rollback_stock; then
@@ -174,7 +230,7 @@ done
 
 # Verify that a fresh server process mapped the exact installed library (not a stale/deleted mapping).
 new_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\1/p' <<<"$status" | head -n 1)"
-if [[ -z "$new_server_pid" || -z "$old_server_pid" || "$new_server_pid" == "$old_server_pid" ]]; then
+if [[ -z "$new_server_pid" || ( -n "$old_server_pid" && "$new_server_pid" == "$old_server_pid" ) ]]; then
   if ! rollback_stock; then
     echo "FAIL: server PID did not change; automatic stock rollback INCOMPLETE."
     exit 30
@@ -183,8 +239,7 @@ if [[ -z "$new_server_pid" || -z "$old_server_pid" || "$new_server_pid" == "$old
   exit 29
 fi
 # The target process runs as KSU root; read proc maps through the same root bridge.
-mapped_library="$(run_root "grep -F '/usr/share/rustdesk/lib/librustdesk.so' '/proc/$new_server_pid/maps'" 2>/dev/null || true)"
-if [[ -z "$mapped_library" ]] || grep -q '(deleted)' <<<"$mapped_library"; then
+if ! verify_mapping "$new_server_pid"; then
   if ! rollback_stock; then
     echo "FAIL: candidate library mapping not verified; automatic stock rollback INCOMPLETE."
     exit 30
