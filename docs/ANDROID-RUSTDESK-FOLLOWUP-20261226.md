@@ -224,3 +224,57 @@ At the latest check, MemAvailable was approximately 1.0 GiB, SwapFree approximat
 - Android RustDesk package com.carriez.flutter_hbb is now foreground on MainActivity. The app config still points to 127.0.0.1:21116 and 127.0.0.1:21117; its server key matches hbbs and key_confirmed=false remains untouched.
 - UI hierarchy inspection identified the remote-ID field and adjacent connect control. No ID entry or connect tap has been executed. The exact Android UI action is awaiting explicit approval through the Desktop Commander review prompt. Do not accept any server-key trust prompt on the user's behalf.
 - The registered Kali peer ID is intentionally omitted from this repository. No private key, password, server key, database, or raw app config was committed.
+
+## 13. PRoot IPC daemon and permanent-password correction — 2026-12-26 18:00 local
+
+This checkpoint supersedes the earlier password-setup claim and the earlier statement that the Android app was foregrounded. The password was **not** set by the first helper.
+
+### Root cause (verified)
+
+- Kali is running inside PRoot, without a usable systemd-logind active-seat session. The RustDesk CLI `--password` command is an IPC client; the previous startup had only the ordinary GUI process and no per-user `rustdesk --server` process.
+- RustDesk's root CLI therefore had no discoverable `--server` main-IPC target. The old helper did not validate the CLI acknowledgement and printed a completion message even though the password had not persisted.
+- Direct config inspection confirmed `RustDesk.toml` password field was empty. The earlier "password configured" statement was incorrect and is withdrawn.
+- The exact server/relay endpoints and key are correct: Kali config uses `127.0.0.1:21116` and `127.0.0.1:21117`; the Kali server key is confirmed. Android and Kali client config key values both match the local hbbs public key.
+
+### Implemented on device
+
+- Added `scripts/nethunter-rustdesk-xstartup.sh`. It sets `DISPLAY=:1`, `XAUTHORITY=/root/.Xauthority`, and the RustDesk library path; starts `rustdesk --server` before the GUI; waits for the kernel-visible UNIX IPC listener; then starts the GUI.
+- Stale IPC cleanup is fail-closed: it only removes `/tmp/RustDesk-0/ipc` when no RustDesk process exists and `/proc/net/unix` has no matching socket entry. It never unlinks a live IPC socket.
+- Added `scripts/nethunter-rustdesk-set-password.sh` and a Termux wrapper at `~/set-rustdesk-password.sh`. The helper verifies KSU root, the per-user daemon, and the IPC listener before prompting. Password input is read locally without echo, piped through KSU/PRoot stdin, and not written to a plaintext file or shell history. It requires RustDesk's exact `Done!` acknowledgement and a nonempty persisted config field before reporting PASS.
+- The password briefly appears in the RustDesk CLI process arguments while the CLI executes; it is not logged or committed.
+- `~/set-rustdesk-password.sh --status` passes and reports daemon RUNNING, IPC READY, password NOT configured, approval mode `password`, and verification method `use-permanent-password`.
+- A synthetic stdin-forwarding test through `su -M` and the kit PRoot launcher passed. No test password was installed.
+
+### Current observed state
+
+| Gate | Status |
+|---|---|
+| RustDesk 1.5.5 client installed in Kali | VERIFIED_BY_EXECUTION |
+| RustDesk `--server` process running | VERIFIED_BY_EXECUTION |
+| RustDesk main IPC listener present in `/proc/net/unix` | VERIFIED_BY_EXECUTION |
+| RustDesk GUI process launched on display :1 | VERIFIED_BY_EXECUTION |
+| Explicit XAUTHORITY in xstartup | VERIFIED_BY_EXECUTION |
+| Approval mode = password | VERIFIED_BY_EXECUTION |
+| Verification method = permanent password | VERIFIED_BY_EXECUTION |
+| Kali rendezvous/relay = loopback 21116/21117 | VERIFIED_BY_EXECUTION |
+| Android and Kali config key match hbbs public key | VERIFIED_BY_EXECUTION |
+| Android app key confirmation | NOT_PROVEN; `key_confirmed=false`, confirmed-key list empty |
+| Permanent password configured | NOT_PROVEN; currently NO |
+| Android app → Kali session | NOT_PROVEN |
+| Five-minute desktop soak / reconnect | NOT_PROVEN |
+
+- RustDesk Server OSS hbbs/hbbr 1.1.16 remain runit-managed. From Kali PRoot, TCP connect checks to 21115/21116/21117/21118 and UDP send to 21116 pass.
+- Client logs show UDP rendezvous/NAT response from 127.0.0.1:21116. The optional API endpoint 21114 is not running; the client's TCP-proxy fallback attempt times out. Treat API fallback as NOT_PROVEN, not as proof that the base rendezvous path is broken.
+- The RustDesk tray child still reports missing Ayatana AppIndicator libraries, and GTK reports icon-loader warnings. The main GUI process starts; full desktop polish and session soak remain NOT_PROVEN.
+- Android app's configured server key matches hbbs, but Android `key_confirmed=false` and its confirmed-key list is empty. This is an explicit trust/consent gate. Do not write the confirmation directly into app config or bypass the UI prompt.
+
+### Required human acceptance
+
+1. Run `chmod 700 ~/set-rustdesk-password.sh && ~/set-rustdesk-password.sh` in Termux. Enter the desired password locally at the hidden prompt; do not send it in chat.
+2. Open RustDesk Android. If the app presents the local server-key confirmation, inspect and accept it yourself.
+3. Connect to the Kali peer using the already displayed peer ID and the password just set. The ID is intentionally omitted from repository artifacts.
+4. Once the connection attempt is made, collect Android/Kali logs and hbbs/hbbr state to prove an authenticated session. Do not mark end-to-end complete before that evidence exists.
+
+### Architecture reference
+
+Grasshopper's `IMPLEMENTATION_SEED.md`, control-plane/store/executor modules, and concurrency baseline were reviewed as a reference for desired-versus-observed state, explicit transition markers, fail-closed cleanup, and evidence-backed completion. No Grasshopper code was copied and no direct runtime dependency was introduced. Broccoli Core remains the accessibility/event-bus owner; this RustDesk desktop transport remains isolated in kit4initA145g.

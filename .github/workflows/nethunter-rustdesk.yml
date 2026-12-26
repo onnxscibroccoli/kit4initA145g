@@ -5,11 +5,13 @@ on:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'tests/nethunter-rustdesk-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   pull_request:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'tests/nethunter-rustdesk-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   workflow_dispatch:
 permissions:
@@ -19,5 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate scripts and local-only policy
+      - name: Validate existing RustDesk scripts and local-only policy
         run: sh tests/nethunter-rustdesk-static.sh
+      - name: Validate PRoot IPC daemon and password workflow
+        run: sh tests/nethunter-rustdesk-session-static.sh
