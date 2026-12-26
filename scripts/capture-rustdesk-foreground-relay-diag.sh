@@ -58,6 +58,7 @@ if [[ -z "$OUT" ]]; then
   OUT="${TMPDIR:-/tmp}/rustdesk-foreground-relay-diag-$(date +%Y%m%d-%H%M%S).txt"
 fi
 DONE_MARKER="$OUT.done"
+READY_MARKER="$OUT.ready"
 
 if [[ "$DETACH" -eq 1 && "$CHILD" -eq 0 ]]; then
   child_args=(--capture-child --out "$OUT")
@@ -67,10 +68,11 @@ if [[ "$DETACH" -eq 1 && "$CHILD" -eq 0 ]]; then
       *) child_args+=("$arg") ;;
     esac
   done
-  rm -f "$DONE_MARKER"
+  rm -f "$DONE_MARKER" "$READY_MARKER"
   nohup bash "$0" "${child_args[@]}" </dev/null >/dev/null 2>&1 &
   echo "CAPTURE_DETACHED_PID=$!"
   echo "CAPTURE_REPORT=$OUT"
+  echo "READY_MARKER=$READY_MARKER"
   echo "CAPTURE_DONE_MARKER=$DONE_MARKER"
   exit 0
 fi
@@ -84,25 +86,80 @@ root_available() {
   [[ "$(su -M -c 'id -u' 2>/dev/null | tail -n 1)" == 0 ]]
 }
 
+posix_quote() {
+  local s="$1" out="'" i c
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    if [[ "$c" == "'" ]]; then
+      out+="'\''"
+    else
+      out+="$c"
+    fi
+  done
+  out+="'"
+  printf '%s' "$out"
+}
+
+ROOT_OK=0
+detect_root() {
+  ROOT_OK=0
+  [[ "$MOCK" -eq 0 ]] || return 0
+  command -v su >/dev/null 2>&1 || return 0
+  if [[ "$(su -M -c 'id -u' 2>/dev/null | tail -n 1)" == 0 ]]; then
+    ROOT_OK=1
+  fi
+}
+
+note_access() {
+  printf '%s\n' "$2" > "$WORK/access.$1"
+}
+
+access_of() {
+  if [[ -f "$WORK/access.$1" ]]; then
+    cat "$WORK/access.$1"
+  else
+    printf 'unavailable\n'
+  fi
+}
+
+root_exec() {
+  local quoted="" arg
+  for arg in "$@"; do
+    quoted+="$(posix_quote "$arg") "
+  done
+  su -M -c "$quoted"
+}
+
 read_file() {
   local path="$1"
+  if [[ "$ROOT_OK" -eq 1 ]]; then
+    if root_exec cat -- "$path" 2>/dev/null; then
+      note_access last_read root
+      return 0
+    fi
+  fi
   if [[ -r "$path" ]]; then
     cat -- "$path"
+    note_access last_read non-root
     return 0
   fi
-  if [[ "$MOCK" -eq 0 ]] && command -v su >/dev/null 2>&1; then
-    su -M -c "cat -- '$path'" 2>/dev/null && return 0
-  fi
+  note_access last_read unavailable
   return 1
 }
 
 run_root_cmd() {
-  if [[ "$MOCK" -eq 0 ]] && command -v su >/dev/null 2>&1; then
-    if su -M -c "$*" 2>/dev/null; then
+  if [[ "$ROOT_OK" -eq 1 ]]; then
+    if root_exec "$@" 2>/dev/null; then
+      note_access last_cmd root
       return 0
     fi
   fi
-  "$@"
+  if "$@" 2>/dev/null; then
+    note_access last_cmd non-root
+    return 0
+  fi
+  note_access last_cmd unavailable
+  return 1
 }
 
 file_size() {
@@ -202,35 +259,39 @@ PY
 }
 
 snapshot_proc_net() {
-  local name dest
+  local name dest seen_root=0 seen_nonroot=0 seen_ok=0
   mkdir -p "$WORK/procnet" "$WORK/proc"
   for name in tcp tcp6 udp udp6; do
     dest="$WORK/procnet/$name"
     if read_file "$PROC_NET_DIR/$name" > "$dest" 2>/dev/null; then
       echo ok > "$dest.state"
+      seen_ok=1
+      if [[ "$(access_of last_read)" == root ]]; then seen_root=1; else seen_nonroot=1; fi
     else
       echo unreadable > "$dest.state"
       : > "$dest"
     fi
   done
+  if [[ "$seen_root" -eq 1 ]]; then
+    note_access sockets root
+  elif [[ "$seen_ok" -eq 1 ]]; then
+    note_access sockets non-root
+  else
+    note_access sockets unavailable
+  fi
 }
 
 snapshot_proc_pids() {
   local pid status
+  rm -rf "$WORK/proc"
   mkdir -p "$WORK/proc"
-  if [[ -r "$PROC_DIR" || "$MOCK" -eq 1 ]]; then
-    for status in "$PROC_DIR"/[0-9]*/status; do
-      [[ -e "$status" ]] || continue
-      pid="$(basename "$(dirname "$status")")"
-      mkdir -p "$WORK/proc/$pid"
-      read_file "$status" > "$WORK/proc/$pid/status" 2>/dev/null || true
-      read_file "$PROC_DIR/$pid/oom_score_adj" > "$WORK/proc/$pid/oom_score_adj" 2>/dev/null || true
-    done
-    return 0
-  fi
-  if [[ "$MOCK" -eq 0 ]] && command -v su >/dev/null 2>&1; then
-    su -M -c "for d in '$PROC_DIR'/[0-9]*; do pid=\${d##*/}; echo PID:\$pid; echo STATUS; cat \"\$d/status\" 2>/dev/null; echo ADJ; cat \"\$d/oom_score_adj\" 2>/dev/null; done" > "$WORK/proc.bundle" 2>/dev/null || true
-  fi
+  if [[ "$ROOT_OK" -eq 1 ]]; then
+    if root_exec sh -c 'for d in "$1"/[0-9]*; do [ -d "$d" ] || continue; pid=${d##*/}; echo PID:$pid; echo STATUS; cat "$d/status" 2>/dev/null; echo ADJ; cat "$d/oom_score_adj" 2>/dev/null; done' sh "$PROC_DIR" > "$WORK/proc.bundle" 2>/dev/null; then
+      note_access proc root
+    else
+      note_access proc unavailable
+      : > "$WORK/proc.bundle"
+    fi
     python3 - "$WORK/proc.bundle" "$WORK/proc" <<"PY"
 import os, sys
 bundle, dest = sys.argv[1:3]
@@ -261,6 +322,20 @@ for line in lines:
         buf[section].append(line)
 flush()
 PY
+    return 0
+  fi
+  if [[ -r "$PROC_DIR" || "$MOCK" -eq 1 ]]; then
+    note_access proc non-root
+    for status in "$PROC_DIR"/[0-9]*/status; do
+      [[ -e "$status" ]] || continue
+      pid="$(basename "$(dirname "$status")")"
+      mkdir -p "$WORK/proc/$pid"
+      read_file "$status" > "$WORK/proc/$pid/status" 2>/dev/null || true
+      read_file "$PROC_DIR/$pid/oom_score_adj" > "$WORK/proc/$pid/oom_score_adj" 2>/dev/null || true
+    done
+    return 0
+  fi
+  note_access proc unavailable
 }
 
 sample_sockets() {
@@ -386,34 +461,63 @@ mem_snapshot() {
 relay_setting() {
   local value="${ALWAYS_USE_RELAY:-}"
   if [[ -n "$value" ]]; then
+    note_access relay non-root
     echo "ALWAYS_USE_RELAY=$value"
+    echo "RELAY_ACCESS=$(access_of relay)"
     return
   fi
   local f
   for f in \
     "/data/local/tmp/kali/rootfs/root/.config/rustdesk/RustDesk2.toml" \
     "$HOME_TERMUX/.config/rustdesk/RustDesk2.toml"; do
-    if read_file "$f" 2>/dev/null | grep -q 'always-use-relay\|ALWAYS_USE_RELAY'; then
-      value="$(read_file "$f" 2>/dev/null | sed -n 's/.*always-use-relay[^A-Za-z0-9]*\([A-Za-z0-9]*\).*/\1/p' | head -n 1 || true)"
-      if [[ -n "$value" ]]; then
-        echo "ALWAYS_USE_RELAY=$value"
-        return
+    if read_file "$f" >/dev/null 2>&1; then
+      if read_file "$f" 2>/dev/null | grep -q 'always-use-relay\|ALWAYS_USE_RELAY'; then
+        value="$(read_file "$f" 2>/dev/null | sed -n 's/.*always-use-relay[^A-Za-z0-9]*\([A-Za-z0-9]*\).*/\1/p' | head -n 1 || true)"
+        if [[ -n "$value" ]]; then
+          note_access relay "$(access_of last_read)"
+          echo "ALWAYS_USE_RELAY=$value"
+          echo "RELAY_ACCESS=$(access_of relay)"
+          return
+        fi
       fi
     fi
   done
-  local environ
-  environ="$(run_root_cmd sh -c "grep -l ALWAYS_USE_RELAY '$PROC_DIR'/[0-9]*/environ 2>/dev/null | head -n 1" 2>/dev/null || true)"
-  if [[ -n "$environ" ]]; then
-    value="$(read_file "$environ" 2>/dev/null | tr ' ' '
-' | sed -n 's/^ALWAYS_USE_RELAY=//p' | head -n 1 || true)"
+  local listing environ=""
+  if listing="$(run_root_cmd sh -c 'ls -1 "$1"/[0-9]*/environ 2>/dev/null' sh "$PROC_DIR" 2>/dev/null)"; then
+    note_access relay "$(access_of last_cmd)"
+  else
+    note_access relay unavailable
+    echo "ALWAYS_USE_RELAY=UNKNOWN"
+    echo "RELAY_ACCESS=unavailable"
+    return
+  fi
+  local found=0
+  while IFS= read -r environ; do
+    [[ -n "$environ" ]] || continue
+    found=1
+    value="$(read_file "$environ" 2>/dev/null | python3 -c 'import sys
+data = sys.stdin.buffer.read().split(bytes([0]))
+for item in data:
+    if item.startswith(b"ALWAYS_USE_RELAY="):
+        sys.stdout.write(item.split(b"=", 1)[1].decode("utf-8", "replace"))
+        break
+' || true)"
     if [[ -n "$value" ]]; then
       echo "ALWAYS_USE_RELAY=$value"
+      echo "RELAY_ACCESS=$(access_of relay)"
       return
     fi
+  done <<< "$listing"
+  if [[ "$found" -eq 0 ]]; then
+    echo "ALWAYS_USE_RELAY=UNKNOWN"
+    echo "RELAY_ACCESS=$(access_of relay)"
+    return
   fi
   echo "ALWAYS_USE_RELAY=UNSET"
+  echo "RELAY_ACCESS=$(access_of relay)"
 }
 
+detect_root
 HBBS_OFF="$(file_size "$HBBS_LOG")"
 HBBR_OFF="$(file_size "$HBBR_LOG")"
 HOST_OFF="$(file_size "$HOST_LOG")"
@@ -435,6 +539,7 @@ collect_ids
   echo "CAPTURE_READY"
   echo "Trigger one foreground Android connect attempt now."
 } | redact | tee "$WORK/report.txt"
+printf 'CAPTURE_READY\n' > "$READY_MARKER"
 
 end_epoch="$(python3 - "$START_EPOCH" "$DURATION" <<'PY'
 import sys
@@ -473,6 +578,8 @@ done
 
 {
   echo "=== SOCKET SAMPLES ==="
+  echo "SOCKETS_ACCESS=$(access_of sockets)"
+  echo "PROC_ACCESS=$(access_of proc)"
   cat "$WORK/samples.txt"
 
   echo "=== HBBS DELTA ==="
@@ -492,27 +599,33 @@ done
 
   echo "=== LOGCAT ==="
   if command -v logcat >/dev/null 2>&1; then
-    if logcat_out="$(run_root_cmd logcat -d -T "$START_LOGCAT" 2>/dev/null)"; then
+    if logcat_out="$(run_root_cmd logcat -d -T "$START_LOGCAT")"; then
+      echo "LOGCAT_ACCESS=$(access_of last_cmd)"
       printf '%s\n' "$logcat_out" | grep -Ei 'flutter_hbb|rustdesk|hbb|ActivityManager|LowMemoryKiller|punch attempt|Hole Punched|is_local|peer address|request relay attempt|relay requested from peer|Failed to connect to relay server|Failed to connect via relay server|Timeout|Reset by the peer|model .* closed|licence_key|password|enc_id' || true
       echo "=== LOGCAT model closed context ==="
       printf '%s\n' "$logcat_out" | grep -E -B 5 'model .* closed' || true
     else
+      echo "LOGCAT_ACCESS=unavailable"
       echo "logcat=UNAVAILABLE"
       echo "logcat=PARTIAL_ACCESS"
     fi
   else
+    echo "LOGCAT_ACCESS=unavailable"
     echo "logcat=UNAVAILABLE"
   fi
 
   echo "=== EXIT INFO ==="
   if command -v dumpsys >/dev/null 2>&1; then
-    if dump_out="$(run_root_cmd dumpsys activity exit-info "$PACKAGE" 2>/dev/null)"; then
+    if dump_out="$(run_root_cmd dumpsys activity exit-info "$PACKAGE")"; then
+      echo "DUMPSYS_ACCESS=$(access_of last_cmd)"
       printf '%s\n' "$dump_out"
     else
+      echo "DUMPSYS_ACCESS=unavailable"
       echo "exit-info=UNAVAILABLE"
       echo "exit-info=PARTIAL_ACCESS"
     fi
   else
+    echo "DUMPSYS_ACCESS=unavailable"
     echo "exit-info=UNAVAILABLE"
   fi
 

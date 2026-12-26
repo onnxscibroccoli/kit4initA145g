@@ -269,4 +269,139 @@ for needle in 'ALWAYS_USE_RELAY=' '=== MEMORY START ===' '=== MEMORY END ===' 'M
 done
 echo "PASS relay and memory sections"
 
+
+# fake su root path, without --mock
+rm -f "$FIX/bin/su"
+cat > "$FIX/bin/su" <<'EOF'
+#!/usr/bin/env bash
+printf 'SU' >> "$SU_LOG"
+for a in "$@"; do printf ' <%s>' "$a" >> "$SU_LOG"; done
+printf '\n' >> "$SU_LOG"
+if [[ "${1:-}" == "-M" && "${2:-}" == "-c" ]]; then
+  shift 2
+  if [[ "$1" == "id -u" ]]; then
+    echo 0
+    exit 0
+  fi
+  exec /bin/sh -c "$1"
+fi
+exit 1
+EOF
+chmod 755 "$FIX/bin/su"
+export SU_LOG="$TMP/su.log"
+: > "$SU_LOG"
+mkdir -p "$FIX/proc/4242"
+python3 - "$FIX/proc/4242/environ" <<'PY'
+import sys
+open(sys.argv[1], "wb").write(b"PATH=/bin\0ALWAYS_USE_RELAY=Y\0HOME=/root\0")
+PY
+cat > "$FIX/bin/logcat" <<EOF
+#!/usr/bin/env bash
+printf 'ARGC=%s\n' "\$#" > "$FIX/logcat.args"
+for a in "\$@"; do printf 'ARG:%s\n' "\$a" >> "$FIX/logcat.args"; done
+cat "$FIX/logcat.fixture"
+EOF
+chmod 755 "$FIX/bin/logcat"
+unset ALWAYS_USE_RELAY || true
+OUT7="$TMP/rootpath.txt"
+set +e
+PATH="$FIX/bin:$PATH" bash "$CAP" \
+  --duration 1 --interval 0.3 --out "$OUT7" \
+  --package com.carriez.flutter_hbb \
+  --hbbs-log "$FIX/logs/hbbs.log" \
+  --hbbr-log "$FIX/logs/hbbr.log" \
+  --host-log "$FIX/logs/host.log" \
+  --proc-net-dir "$FIX/procnet" \
+  --proc-dir "$FIX/proc" \
+  --shared-prefs-dir "$FIX/shared_prefs" \
+  --meminfo "$FIX/meminfo" > "$TMP/rootpath.stdout" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]]; then
+  echo "FAIL root path rc=$rc" >&2
+  cat "$TMP/rootpath.stdout" >&2
+  exit 1
+fi
+for needle in 'LOGCAT_ACCESS=root' 'DUMPSYS_ACCESS=root' 'PROC_ACCESS=root' 'SOCKETS_ACCESS=root' 'RELAY_ACCESS=root' 'ALWAYS_USE_RELAY=Y' 'oom_score_adj=-900'; do
+  if ! grep -Fq "$needle" "$OUT7"; then
+    echo "FAIL root path missing $needle" >&2
+    cat "$OUT7" >&2
+    echo '--- su log ---' >&2
+    cat "$SU_LOG" >&2 || true
+    exit 1
+  fi
+done
+if ! grep -Fq 'SU <-M> <-c>' "$SU_LOG"; then
+  echo "FAIL fake su was not used" >&2
+  cat "$SU_LOG" >&2
+  exit 1
+fi
+if ! grep -Eq "^ARG:[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.000$" "$FIX/logcat.args"; then
+  echo "FAIL multi-word -T argument was split" >&2
+  cat "$FIX/logcat.args" >&2
+  cat "$SU_LOG" >&2
+  exit 1
+fi
+if ! grep -Fq 'ARG:-T' "$FIX/logcat.args"; then
+  echo "FAIL missing -T" >&2
+  cat "$FIX/logcat.args" >&2
+  exit 1
+fi
+echo "PASS fake su root access and argument quoting"
+
+# unreadable relay environ -> UNKNOWN
+rm -f "$FIX/proc/4242/environ"
+OUT8="$TMP/relay-unknown.txt"
+set +e
+PATH="$FIX/bin:$PATH" bash "$CAP" \
+  --duration 1 --interval 0.3 --out "$OUT8" \
+  --package com.carriez.flutter_hbb \
+  --hbbs-log "$FIX/logs/hbbs.log" \
+  --hbbr-log "$FIX/logs/hbbr.log" \
+  --host-log "$FIX/logs/host.log" \
+  --proc-net-dir "$FIX/procnet" \
+  --proc-dir "$FIX/proc" \
+  --shared-prefs-dir "$FIX/shared_prefs" \
+  --meminfo "$FIX/meminfo" > "$TMP/relay-unknown.stdout" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Fq 'ALWAYS_USE_RELAY=UNKNOWN' "$OUT8"; then
+  echo "FAIL relay unknown rc=$rc" >&2
+  cat "$OUT8" >&2 || true
+  exit 1
+fi
+echo "PASS relay UNKNOWN when unreadable"
+
+# detach ready marker
+OUT9="$TMP/detach-ready.txt"
+rm -f "$OUT9" "$OUT9.ready" "$OUT9.done"
+set +e
+detach_out="$(PATH="$FIX/bin:$PATH" bash "$CAP" --detach --duration 1 --interval 0.3 --out "$OUT9" \
+  --package com.carriez.flutter_hbb \
+  --hbbs-log "$FIX/logs/hbbs.log" --hbbr-log "$FIX/logs/hbbr.log" --host-log "$FIX/logs/host.log" \
+  --proc-net-dir "$FIX/procnet" --proc-dir "$FIX/proc" --shared-prefs-dir "$FIX/shared_prefs" --meminfo "$FIX/meminfo" 2>&1)"
+rc=$?
+set -e
+if [[ "$rc" -ne 0 ]] || ! grep -Fq "READY_MARKER=$OUT9.ready" <<< "$detach_out"; then
+  echo "FAIL detach ready launch rc=$rc" >&2
+  printf '%s\n' "$detach_out" >&2
+  exit 1
+fi
+seen_ready=0
+for _ in $(seq 1 40); do
+  if [[ -f "$OUT9.ready" ]]; then seen_ready=1; fi
+  [[ -f "$OUT9.done" ]] && break
+  /bin/sleep 0.25
+done
+if [[ "$seen_ready" -ne 1 || ! -f "$OUT9.ready" || ! -f "$OUT9.done" ]]; then
+  echo "FAIL ready marker" >&2
+  printf '%s\n' "$detach_out" >&2
+  exit 1
+fi
+if [[ "$OUT9.ready" -nt "$OUT9.done" ]]; then
+  echo "FAIL ready marker written after done marker" >&2
+  exit 1
+fi
+echo "PASS detach ready marker"
+
 echo "RUSTDESK_FOREGROUND_RELAY_CAPTURE_BIST=PASS"
