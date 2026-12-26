@@ -194,15 +194,33 @@ restore_desktop_component() {
     "${RUSTDESK_LOW_MEM_RESTORE_CMD}" "$comm" "$args" </dev/null >/dev/null 2>&1 || true
     return 0
   fi
-  # Restore inside the Kali PRoot desktop context so DISPLAY, XAUTHORITY and D-Bus match the session.
+  # Restore through the Kali PRoot desktop launcher so DISPLAY, XAUTHORITY,
+  # XDG runtime and the session D-Bus address match the running desktop.
   local display="${DISPLAY:-:1}"
-  local xauth="${XAUTHORITY:-$ROOTFS/root/.Xauthority}"
-  if command -v proot >/dev/null 2>&1; then
-    nohup proot -r "$ROOTFS" /usr/bin/env DISPLAY="$display" XAUTHORITY="$xauth" HOME=/root "$comm" </dev/null >/dev/null 2>&1 &
-  elif [[ -x "$ROOTFS/usr/bin/$comm" ]]; then
-    nohup chroot "$ROOTFS" /usr/bin/env DISPLAY="$display" XAUTHORITY="$xauth" HOME=/root "/usr/bin/$comm" </dev/null >/dev/null 2>&1 &
+  local xauth="${XAUTHORITY:-/root/.Xauthority}"
+  local runtime="${XDG_RUNTIME_DIR:-/tmp/runtime-root-rustdesk}"
+  local dbus="${DBUS_SESSION_BUS_ADDRESS:-}"
+  local kit="$SCRIPT_DIR/kit-nethunter"
+  local proot_bin="${KIT_NH_PROOT:-/data/local/tmp/kali/bin/proot}"
+  local -a guest_env=(/usr/bin/env "DISPLAY=$display" "XAUTHORITY=$xauth" "XDG_RUNTIME_DIR=$runtime" HOME=/root)
+  if [[ -n "$dbus" ]]; then
+    guest_env+=("DBUS_SESSION_BUS_ADDRESS=$dbus")
+  elif [[ -S "$ROOTFS/tmp/runtime-root-rustdesk/bus" ]]; then
+    guest_env+=("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/runtime-root-rustdesk/bus")
+  fi
+  if [[ -x "$kit" && -x "$proot_bin" ]]; then
+    nohup bash "$kit" start --mode proot -- "${guest_env[@]}" "$comm" </dev/null >/dev/null 2>&1 &
+  elif command -v proot >/dev/null 2>&1; then
+    nohup proot -0 -r "$ROOTFS" -b /dev -b /proc -b /sys -w /root "${guest_env[@]}" "$comm" </dev/null >/dev/null 2>&1 &
+  elif [[ -x "$ROOTFS/usr/bin/$comm" ]] && [[ "$(id -u)" -eq 0 ]]; then
+    nohup chroot "$ROOTFS" "${guest_env[@]}" "/usr/bin/$comm" </dev/null >/dev/null 2>&1 &
   else
-    nohup env DISPLAY="$display" XAUTHORITY="$xauth" "$comm" </dev/null >/dev/null 2>&1 &
+    # Off-device / BIST fallback: keep the desktop environment and use PATH.
+    local -a host_env=(env "DISPLAY=$display" "XAUTHORITY=${XAUTHORITY:-$ROOTFS/root/.Xauthority}" "XDG_RUNTIME_DIR=$runtime")
+    if [[ -n "$dbus" ]]; then
+      host_env+=("DBUS_SESSION_BUS_ADDRESS=$dbus")
+    fi
+    nohup "${host_env[@]}" "$comm" </dev/null >/dev/null 2>&1 &
   fi
 }
 
@@ -631,7 +649,11 @@ section_health() {
 
   check_mount proc "$ROOTFS/proc" mount --bind /proc "$ROOTFS/proc"
   check_mount sys "$ROOTFS/sys" mount --bind /sys "$ROOTFS/sys"
-  check_mount dev "$ROOTFS/dev" mount --bind /dev "$ROOTFS/dev"
+  if mounted_at "$ROOTFS/dev"; then
+    echo "MOUNT dev=OK target=$ROOTFS/dev"
+  else
+    echo "MOUNT dev=SKIPPED_NO_BIND target=$ROOTFS/dev"
+  fi
   check_mount devpts "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts"
   check_mount shm "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m,mode=1777 tmpfs "$ROOTFS/dev/shm"
   check_plain_dir run "$ROOTFS/run"

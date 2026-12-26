@@ -19,8 +19,8 @@ echo "PASS static guards"
 FIX="$TMP/fix"
 mkdir -p "$FIX/procnet" "$FIX/proc/4242" "$FIX/bin" "$FIX/logs"
 UUID="123e4567-e89b-12d3-a456-426614174000"
-FAKE_ID9="391559704"
-FAKE_ID10="2656321750"
+FAKE_ID9="123456789"
+FAKE_ID10="1234567890"
 FAKE_KEY="AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcd="
 FAKE_PASS="SuperSecretPass99"
 
@@ -142,7 +142,7 @@ run_cap() {
 
 mkdir -p "$FIX/shared_prefs"
 printf 'MemTotal:       4000000 kB\nMemAvailable:   1200000 kB\nSwapTotal:      2000000 kB\nSwapFree:       1500000 kB\n' > "$FIX/meminfo"
-PREFS_ID="1823456789"
+PREFS_ID="1234567890"
 printf '<map><string name="enc_id">%s</string></map>\n' "$PREFS_ID" > "$FIX/shared_prefs/FlutterSharedPreferences.xml"
 ID17="1712345678"
 
