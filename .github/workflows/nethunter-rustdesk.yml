@@ -6,12 +6,20 @@ on:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
+      - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
+      - 'tests/rustdesk-server-kxv1-verifier-static.sh'
+      - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   pull_request:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
+      - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
+      - 'tests/rustdesk-server-kxv1-verifier-static.sh'
+      - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   workflow_dispatch:
 permissions:
@@ -25,3 +33,7 @@ jobs:
         run: sh tests/nethunter-rustdesk-static.sh
       - name: Validate PRoot IPC daemon and password workflow
         run: sh tests/nethunter-rustdesk-session-static.sh
+      - name: Validate KX-v1 artifact verifier
+        run: bash tests/rustdesk-server-kxv1-verifier-static.sh
+      - name: Validate KX-v1 off-port smoke harness
+        run: bash tests/rustdesk-server-kxv1-offport-smoke-static.sh
