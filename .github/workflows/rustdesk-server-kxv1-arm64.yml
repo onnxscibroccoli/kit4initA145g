@@ -68,6 +68,12 @@ jobs:
           ! grep -Fq 'hbb_common::message_proto::IdPk' src/rendezvous_server.rs
           git diff --check
 
+      - name: Verify vendored OpenSSL feature selection
+        working-directory: upstream/rustdesk-server
+        run: |
+          cargo tree --target "$TARGET" -e features -i openssl | tee "$RUNNER_TEMP/openssl-features.txt"
+          grep -Fq 'feature "vendored"' "$RUNNER_TEMP/openssl-features.txt"
+
       - name: Build static ARM64 hbbs and hbbr
         working-directory: upstream/rustdesk-server
         env:
