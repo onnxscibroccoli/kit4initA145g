@@ -78,3 +78,12 @@ grep -q 'ROLLBACK_FAILED: restored stock SHA-256 mismatch' "$INSTALL"
 grep -q 'RustDesk did not stop cleanly' "$ROLLBACK"
 echo "RUSTDESK_STOP_AND_IDEMPOTENCY_GATES=PASS"
 echo "RUSTDESK_MANUAL_STOCK_ROLLBACK_STATIC=PASS"
+
+# Installer must restore explicitly under set -e, install the staged bytes it inspected,
+# and verify that the restarted server mapped the candidate library.
+grep -Fq "cp '\$CANDIDATE' '\$TARGET.new'" "$INSTALL"
+grep -q 'if ! rollback_stock; then' "$INSTALL"
+grep -q 'RUSTDESK_LIBRARY_MAPPING=VERIFIED' "$INSTALL"
+grep -q 'old_server_pid' "$INSTALL"
+grep -Fq "!~ /--server|--tray/" "$ROOT/scripts/nethunter-rustdesk-chroot-supervisor.sh"
+echo "RUSTDESK_ROLLBACK_AND_MAPPING_GATES=PASS"
