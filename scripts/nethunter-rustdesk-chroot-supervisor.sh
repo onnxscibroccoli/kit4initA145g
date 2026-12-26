@@ -102,7 +102,7 @@ stop_root() {
   done
   if [ -n "$(rustdesk_pids || true)" ] || grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; then
     echo "RUSTDESK_STOP=BLOCKED_PROCESS_OR_IPC_REMAINS"
-    echo "RUSTDESK_PROCESS_PIDS_REMAIN=$(rustdesk_pids | tr '\\n' ',')"
+    echo "RUSTDESK_PROCESS_PIDS_REMAIN=$(rustdesk_pids | tr '\n' ',')"
     return 1
   fi
   [ ! -S "$IPC_HOST" ] || rm -f "$IPC_HOST"
