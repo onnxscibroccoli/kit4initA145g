@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/rustdesk-server-kxv1-arm64.yml
       - patches/rustdesk-server-kxv1-hbb-common.patch
+      - patches/rustdesk-server-kxv1-vendored-openssl.patch
       - docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md
       - scripts/verify-rustdesk-server-kxv1-artifact.sh
 
@@ -60,6 +61,8 @@ jobs:
           git -C libs/hbb_common checkout --detach "$HBB_COMMON_REV"
           test "$(git -C libs/hbb_common rev-parse HEAD)" = "$HBB_COMMON_REV"
           grep -Fq 'pub const KX_VERSION_LATEST: u32 = 1' libs/hbb_common/src/tcp.rs
+          git -C libs/hbb_common apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
+          git -C libs/hbb_common diff --check
           git apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch"
           grep -Fq 'hbb_common::rendezvous_proto::IdPk' src/rendezvous_server.rs
           ! grep -Fq 'hbb_common::message_proto::IdPk' src/rendezvous_server.rs
@@ -71,6 +74,7 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
           CC_aarch64_unknown_linux_musl: musl-gcc
           CARGO_BUILD_JOBS: 4
+          OPENSSL_STATIC: "1"
         run: |
           rustc --version
           cargo --version
@@ -117,6 +121,7 @@ jobs:
             echo "CARGO=$(cargo --version)"
             echo "KX_VERSION_LATEST=$(grep -m1 'KX_VERSION_LATEST' libs/hbb_common/src/tcp.rs | sed 's/^[[:space:]]*//')"
             echo "IMPORT_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" | awk '{print $1}')"
+            echo "OPENSSL=VENDORED_STATIC"
             echo "LINKAGE=STATIC_NO_INTERP_NO_DT_NEEDED"
           } > dist/build-manifest.txt
           (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
