@@ -6,12 +6,15 @@ cd "$DIR"
 
 for bin in hbbs hbbr; do
   [[ -s "$bin" && -x "$bin" ]] || { echo "FAIL: missing executable $bin" >&2; exit 10; }
-  readelf -h "$bin" | grep -Fq 'AArch64' || { echo "FAIL: $bin is not AArch64" >&2; exit 11; }
-  if readelf -l "$bin" | grep -q 'INTERP'; then
+  elf_header="$(readelf -h "$bin")"
+  grep -Fq 'AArch64' <<<"$elf_header" || { echo "FAIL: $bin is not AArch64" >&2; exit 11; }
+  program_headers="$(readelf -l "$bin")"
+  if grep -q 'INTERP' <<<"$program_headers"; then
     echo "FAIL: $bin has a dynamic interpreter; expected static musl" >&2
     exit 12
   fi
-  if readelf -d "$bin" 2>/dev/null | grep -q '(NEEDED)'; then
+  dynamic_section="$(readelf -d "$bin" 2>/dev/null || true)"
+  if grep -q '(NEEDED)' <<<"$dynamic_section"; then
     echo "FAIL: $bin has DT_NEEDED dependencies; expected static musl" >&2
     exit 13
   fi
