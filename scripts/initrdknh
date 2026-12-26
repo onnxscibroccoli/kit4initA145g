@@ -28,13 +28,15 @@ EOF
 fail() { printf 'INITRDKNH=FAIL reason=%s\n' "$*" >&2; exit 1; }
 
 resolve_rust_init() {
-  if [[ ! -x "$RUST_INIT" ]]; then
-    [[ -f "$RUST_INIT_SOURCE" ]] || fail "rust-init missing at $RUST_INIT and source missing at $RUST_INIT_SOURCE"
+  if [[ ! -e "$RUST_INIT" ]]; then
+    [[ "$ACTION" == "start" ]] || fail "rust-init missing; install the project scripts before using status/stop"
+    [[ -f "$RUST_INIT_SOURCE" ]] || fail "rust-init source missing at $RUST_INIT_SOURCE"
     [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing from $RUST_REPO"
     install -m 700 "$RUST_INIT_SOURCE" "$RUST_INIT"
     printf 'RUST_INIT_INSTALLED=YES path=%s\n' "$RUST_INIT"
+  elif [[ ! -f "$RUST_INIT" || ! -x "$RUST_INIT" ]]; then
+    fail "existing rust-init path is not a regular executable; preserving it for inspection"
   fi
-  [[ -x "$RUST_INIT" ]] || fail "rust-init is not executable"
   [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing"
   grep -Fq 'authorized_boot_id' "$RUST_INIT" || fail "rust-init lacks current-boot authorization gate"
   grep -Fq 'current_boot' "$RUST_INIT" || fail "rust-init lacks boot identity check"
