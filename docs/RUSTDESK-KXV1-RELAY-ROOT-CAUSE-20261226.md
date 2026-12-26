@@ -34,6 +34,26 @@ The failure is not explained by the X11 capture path, missing GTK icon packages,
 - Target: `aarch64-unknown-linux-musl`, matching the deployed official ARM64 binaries’ static/no-interpreter/no-`DT_NEEDED` format. Do not substitute a Linux glibc build or an Android dynamic-link build without separate compatibility validation.
 - Build outputs: hbbs + hbbr only. Preserve the existing `id_ed25519` private/public key pair, ID database, server directory and service run scripts.
 
+## Static ARM64 build adaptation
+
+The first AArch64 musl build reached the OpenSSL dependency and failed because the target OpenSSL development library was unavailable. The server/hbb_common dependency graph includes native-TLS/OpenSSL. Replacing that dependency with Rustls would alter runtime TLS behavior, so the build keeps the existing native-TLS behavior and enables the OpenSSL crate's vendored feature in the pinned hbb_common checkout. The build sets OPENSSL_STATIC=1, checks the resolved Cargo feature tree, and includes the exact vendored-OpenSSL patch in the artifact and SHA-256 manifest. This is a build/linkage patch, not a protocol or runtime configuration change.
+
+- Patch: patches/rustdesk-server-kxv1-vendored-openssl.patch.
+- Artifact verifier: scripts/verify-rustdesk-server-kxv1-artifact.sh.
+- The artifact remains aarch64-unknown-linux-musl, static, with no ELF interpreter and no DT_NEEDED entries. This matches the currently installed official ARM64 binaries.
+- The first build attempt that lacked the vendored patch failed; no server binary was changed on the phone.
+
+## Installer and supervisor guard hardening
+
+- Live /proc/<pid>/maps is read through su -M because the RustDesk server runs as KSU root; the same-hash idempotency path now requires the mapped library to be verified.
+- The old PID is optional if RustDesk was not running before installation; a new PID must still be present, and if an old PID existed it must change.
+- The supervisor stop path checks all non-zombie RustDesk processes (server, main GUI, and tray) plus the IPC socket, rather than checking only the server process.
+- Candidate and stock swaps are guarded. If a swap fails, the existing library is retained and a supervisor restart is attempted; failures are reported explicitly.
+- Automatic and manual rollback verify the exact stock SHA-256 and the full server/IPC/GUI/display/AppIndicator health markers.
+- Termux home and Kali rootfs paths must be absolute and free of shell metacharacters/whitespace before they are interpolated into the root bridge.
+- Shell syntax, the expanded static acceptance suite, and actionlint checks pass locally on the device. The static GitHub workflow also passed at commit 8965ae67776eacdc3aff51fb5761d6c8b05bb7ff.
+
+
 ## X11 capture work already applied
 
 - The RustDesk 1.5.5 XCB GetImage fallback artifact is installed in Kali:
