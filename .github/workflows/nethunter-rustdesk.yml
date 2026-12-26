@@ -12,6 +12,8 @@ on:
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - 'scripts/install-rustdesk-no-sysv-library.sh'
       - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
+      - 'tests/rustdesk-foreground-relay-capture-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   pull_request:
     paths:
@@ -24,6 +26,8 @@ on:
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - 'scripts/install-rustdesk-no-sysv-library.sh'
       - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
+      - 'tests/rustdesk-foreground-relay-capture-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
   workflow_dispatch:
 permissions:
@@ -43,3 +47,5 @@ jobs:
         run: bash tests/rustdesk-server-kxv1-offport-smoke-static.sh
       - name: Validate guarded librustdesk.so installer
         run: bash tests/rustdesk-library-install-guard-mock.sh
+      - name: Validate foreground relay capture
+        run: bash tests/rustdesk-foreground-relay-capture-bist.sh
