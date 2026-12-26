@@ -74,9 +74,24 @@ MODE="$(stat -c '%a' "$TARGET")"
 run_root() { su -M -c "$1"; }
 rollback_stock() {
   echo "ROLLBACK: restoring verified stock RustDesk library."
-  run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"
-  "$SUPERVISOR" stop >/dev/null 2>&1 || true
-  "$SUPERVISOR" start >/dev/null 2>&1 || true
+  if ! "$SUPERVISOR" stop >/dev/null 2>&1; then
+    echo "ROLLBACK_FAILED: RustDesk could not be stopped before stock restoration."
+    return 1
+  fi
+  if ! run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"; then
+    echo "ROLLBACK_FAILED: could not atomically restore the stock library."
+    return 1
+  fi
+  restored_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
+  if [[ "$restored_sha" != "$STOCK_SHA256" ]]; then
+    echo "ROLLBACK_FAILED: restored stock SHA-256 mismatch."
+    return 1
+  fi
+  echo "ROLLBACK_STOCK_SHA256=$restored_sha"
+  if ! "$SUPERVISOR" start >/dev/null 2>&1; then
+    echo "ROLLBACK_WARNING: stock library restored, but RustDesk supervisor did not restart."
+    return 1
+  fi
 }
 
 cleanup() { run_root "rm -f '$CANDIDATE'" >/dev/null 2>&1 || true; }
