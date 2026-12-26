@@ -12,10 +12,11 @@ SERVER_LOG="$ROOTFS/root/rd-chroot-server.log"
 GUI_LOG="$ROOTFS/root/rd-chroot-gui.log"
 
 server_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--server/ {print $1; exit}'; }
-# RustDesk's --server process can own the long-lived --tray child. Once the
-# Ayatana AppIndicator runtime is installed, that non-zombie tray is a valid
-# GUI endpoint; do not misclassify it as absent and restart the VNC session.
+# Only the main RustDesk GUI window qualifies; --server and --tray children
+# must never satisfy the GUI health marker.
 gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server|--tray/ {print $1; exit}'; }
+# Enumerate every live RustDesk process so stop verifies server, GUI and tray are gone.
+rustdesk_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ {print $1}'; }
 ipc_ready() { [ -S "$IPC_HOST" ] && grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; }
 display_ready() {
   [ -S "$ROOTFS/tmp/.X11-unix/X1" ] || return 1
@@ -89,11 +90,20 @@ status_root() {
   return "$rc"
 }
 stop_root() {
-  local p
-  for p in $(ps -A -o pid,comm | awk '$2=="rustdesk" {print $1}'); do kill "$p" 2>/dev/null || true; done
-  sleep 2
-  if [ -n "$(server_pid || true)" ] || grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; then
-    echo "RUSTDESK_STOP=BLOCKED_PROCESS_OR_IPC_REMAINS"; return 1
+  local p n
+  for p in $(rustdesk_pids); do kill "$p" 2>/dev/null || true; done
+  n=0
+  while [ "$n" -lt 20 ]; do
+    if [ -z "$(rustdesk_pids || true)" ] && ! grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; then
+      break
+    fi
+    n=$((n+1))
+    sleep 0.25
+  done
+  if [ -n "$(rustdesk_pids || true)" ] || grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; then
+    echo "RUSTDESK_STOP=BLOCKED_PROCESS_OR_IPC_REMAINS"
+    echo "RUSTDESK_PROCESS_PIDS_REMAIN=$(rustdesk_pids | tr '\\n' ',')"
+    return 1
   fi
   [ ! -S "$IPC_HOST" ] || rm -f "$IPC_HOST"
   echo "RUSTDESK_STOP=PASS"
