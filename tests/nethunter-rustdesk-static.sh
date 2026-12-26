@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/sh
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH= cd "$(dirname "$0")/.." && pwd)"
 sh -n "$ROOT/scripts/nethunter-rustdesk-local.sh"
 sh -n "$ROOT/scripts/nethunter-rustdesk-install-server.sh"
 grep -F 'BROCCOLI_RD_LOCAL' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
