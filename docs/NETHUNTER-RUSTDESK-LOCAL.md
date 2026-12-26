@@ -48,9 +48,9 @@ Start/status/stop:
 "$HOME/.local/bin/broccoli-local-rustdesk" stop
 ```
 
-The manager requires the existing DISU bridge at `/data/local/tmp/disu/bin/su` for firewall operations. It starts `hbbs` first so the persistent keypair exists, then starts `hbbr` with the same public key via `-k` to enable relay key validation. Detached processes are launched with `setsid`; PID files are checked against `/proc/<pid>/cmdline` before any signal is sent. A stale or mismatched PID is never blindly killed.
+The manager requires the existing DISU bridge at `/data/local/tmp/disu/bin/su` for firewall operations and the already-installed Termux `termux-services`/runit supervisor. It creates down-marked `rustdesk-hbbs` and `rustdesk-hbbr` service directories; the down markers prevent automatic startup when Termux's service daemon starts. `start` applies the IPv4/IPv6 firewall first, starts hbbs so the persistent keypair exists, then starts hbbr with the same public key via `-k` to enable relay key validation. `stop` downs both runit services before removing the firewall. Runit supervises/restarts the processes and keeps logs under the local state directory.
 
-No KSU `~/init` integration or reboot hook is installed in this phase. Keep startup manual until stop/start, application registration, and reconnect tests pass.
+No KSU `~/init` integration, Termux:Boot hook, or reboot hook is installed in this phase. Termux's existing service daemon may start runsvdir when Termux opens, but the RustDesk services remain down until the explicit manager `start` command removes their down markers. Keep startup manual until stop/start, application registration, and reconnect tests pass.
 
 ## RustDesk Android application settings
 
@@ -77,16 +77,17 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 - The app's ID/Relay dialog displayed ID server `127.0.0.1:21116`; its key field matched the server's `id_ed25519.pub`. The app config file contains relay server `127.0.0.1:21117`. The final Save/relaunch state is still NOT_PROVEN.
 - RustDesk Server OSS 1.1.16 ARM64 archive SHA-256 verified:
   `6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c`.
-- `hbbs` and `hbbr` started as detached Termux processes. TCP loopback checks passed on 21116 and 21117.
-- Server logs reported listeners on hbbs TCP/UDP 21116, TCP 21115, WebSocket 21118, and hbbr TCP 21117/WebSocket 21119.
-- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed their structural check.
+- Initial detached-process smoke test started hbbs/hbbr and TCP loopback checks passed on 21116 and 21117; a later status check found those detached processes had exited. The versioned manager was therefore changed to use the device's existing runit supervisor rather than relying on detached shells.
+- The device has `termux-services` 0.13-1 installed and an active `runsvdir`; the dedicated RustDesk runit services have not yet been installed/started.
+- Server logs from the smoke test reported hbbs TCP/UDP 21116, TCP 21115, WebSocket 21118, and hbbr TCP 21117/WebSocket 21119.
+- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed their structural check on the latest root preflight.
 - RustDesk server identity is persisted locally.
 
 ### NOT_PROVEN / REMAINING GATES
 
 - The hbbs SQLite `peer` table contained zero rows at the last check. Android app registration/heartbeat to this server is therefore **NOT_PROVEN**, even though the UI shows the intended server address and key.
 - The RustDesk ID/Relay dialog's final save confirmation and post-relaunch persistence have not yet been captured as a completed test.
-- The current hbbr process was initially started without `-k`; the versioned manager corrects this by requiring the matching public key on relay startup. Restart with the versioned manager and verify.
+- The previous hbbr process was started without `-k`; it is now stopped. The runit manager requires the matching public key on relay startup, but the new runit deployment and relay-key validation are not yet verified on-device.
 - External ingress rejection has not been tested from another device. Firewall structure is verified; network-level negative test is pending.
 - KeX/XFCE visual connection, RustDesk Android screen-capture consent, Accessibility input service, and an actual second-client remote-control session are not yet verified.
 - Reboot persistence is not tested and no reboot is requested by this feature.
