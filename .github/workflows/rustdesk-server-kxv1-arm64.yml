@@ -61,6 +61,8 @@ jobs:
           git -C libs/hbb_common checkout --detach "$HBB_COMMON_REV"
           test "$(git -C libs/hbb_common rev-parse HEAD)" = "$HBB_COMMON_REV"
           grep -Fq 'pub const KX_VERSION_LATEST: u32 = 1' libs/hbb_common/src/tcp.rs
+          test -s "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
+          git -C libs/hbb_common apply --check "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
           git -C libs/hbb_common apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
           git -C libs/hbb_common diff --check
           git apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch"
@@ -118,6 +120,7 @@ jobs:
           ./dist/hbbr --version | tee dist/hbbr-version.txt
           cp Cargo.lock dist/server-Cargo.lock
           cp "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" dist/
+          cp "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch" dist/
           install -m 0755 "$GITHUB_WORKSPACE/project/scripts/verify-rustdesk-server-kxv1-artifact.sh" dist/
           {
             echo "SERVER_SOURCE_REV=$SERVER_REV"
@@ -127,12 +130,13 @@ jobs:
             echo "CARGO=$(cargo --version)"
             echo "KX_VERSION_LATEST=$(grep -m1 'KX_VERSION_LATEST' libs/hbb_common/src/tcp.rs | sed 's/^[[:space:]]*//')"
             echo "IMPORT_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" | awk '{print $1}')"
+            echo "OPENSSL_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch" | awk '{print $1}')"
             echo "OPENSSL=VENDORED_STATIC"
             echo "LINKAGE=STATIC_NO_INTERP_NO_DT_NEEDED"
           } > dist/build-manifest.txt
-          (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
+          (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch rustdesk-server-kxv1-vendored-openssl.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
           bash dist/verify-rustdesk-server-kxv1-artifact.sh dist
-          zip -j -9 dist/rustdesk-server-kxv1-aarch64-musl.zip dist/hbbs dist/hbbr dist/build-manifest.txt dist/SHA256SUMS dist/hbbs-version.txt dist/hbbr-version.txt dist/server-Cargo.lock dist/rustdesk-server-kxv1-hbb-common.patch dist/verify-rustdesk-server-kxv1-artifact.sh
+          zip -j -9 dist/rustdesk-server-kxv1-aarch64-musl.zip dist/hbbs dist/hbbr dist/build-manifest.txt dist/SHA256SUMS dist/hbbs-version.txt dist/hbbr-version.txt dist/server-Cargo.lock dist/rustdesk-server-kxv1-hbb-common.patch dist/rustdesk-server-kxv1-vendored-openssl.patch dist/verify-rustdesk-server-kxv1-artifact.sh
           sha256sum dist/rustdesk-server-kxv1-aarch64-musl.zip | tee dist/ZIP.sha256
           cat dist/build-manifest.txt
           cat dist/SHA256SUMS
