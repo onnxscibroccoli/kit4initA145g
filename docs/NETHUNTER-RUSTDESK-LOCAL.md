@@ -1,0 +1,107 @@
+# NetHunter local RustDesk deployment
+
+**Feature branch:** `feat/nethunter-rustdesk-local`  
+**Target:** Samsung Galaxy A14 5G SM-A146U, Android 15, arm64-v8a  
+**Scope:** Local-only RustDesk Server OSS + RustDesk Android client/host + optional local Kali desktop client.
+
+## Design
+
+- `hbbs` is the RustDesk ID/rendezvous service on TCP/UDP 21116 (with TCP 21115 NAT test and TCP 21118 WebSocket).
+- `hbbr` is the relay service on TCP 21117 (with TCP 21119 WebSocket).
+- Both server processes run natively in Termux on Android. They do not run in OCI, Grokbot, Grasshopper, or a remote VM.
+- The Android RustDesk application is the endpoint. Its ID/relay settings point to loopback on the same phone.
+- NetHunter KeX is a separate local-display path for the Kali XFCE desktop. KeX is not the RustDesk transport.
+- The server identity lives under `~/.local/share/broccoli-local-remote/server/`. The private `id_ed25519` and runtime database/logs must never be committed.
+
+## Local-only boundary
+
+The pinned OSS 1.1.16 binaries listen on wildcard addresses; the loopback bind flag is documented as available only in 1.1.17+. The 1.1.17 source line was still marked unreleased during this implementation. To avoid exposing the service, the DISU root helper installs the dedicated `BROCCOLI_RD_LOCAL` chain in both IPv4 and IPv6 INPUT paths:
+
+1. traffic arriving on `lo` is accepted;
+2. other inbound traffic to RustDesk ports TCP 21115–21119 and UDP 21116 is dropped;
+3. unrelated firewall chains and rules are not flushed or rewritten.
+
+The rule set is a compensating control for the 1.1.16 wildcard bind. A separate negative test from another device is still required before claiming externally unreachable. Do not enable port forwarding, public DNS, a tunnel, or an external relay during this phase.
+
+No Google OAuth, account login, permanent password, or VNC password is part of the local-only setup. The RustDesk public key is still required as the server's cryptographic trust anchor; it is not a user password. The private key stays on the phone.
+
+## Install and operate
+
+Run from the Kit4initA145g checkout on the phone:
+
+```sh
+sh scripts/nethunter-rustdesk-install-server.sh
+```
+
+Install the manager to the Termux user path (the installer is deliberately separate from server startup):
+
+```sh
+install -m 700 scripts/nethunter-rustdesk-local.sh "$HOME/.local/bin/broccoli-local-rustdesk"
+```
+
+Start/status/stop:
+
+```sh
+"$HOME/.local/bin/broccoli-local-rustdesk" start
+"$HOME/.local/bin/broccoli-local-rustdesk" status
+"$HOME/.local/bin/broccoli-local-rustdesk" logs
+"$HOME/.local/bin/broccoli-local-rustdesk" stop
+```
+
+The manager requires the existing DISU bridge at `/data/local/tmp/disu/bin/su` for firewall operations. It starts `hbbs` first so the persistent keypair exists, then starts `hbbr` with the same public key via `-k` to enable relay key validation. Detached processes are launched with `setsid`; PID files are checked against `/proc/<pid>/cmdline` before any signal is sent. A stale or mismatched PID is never blindly killed.
+
+No KSU `~/init` integration or reboot hook is installed in this phase. Keep startup manual until stop/start, application registration, and reconnect tests pass.
+
+## RustDesk Android application settings
+
+In **Settings → ID/Relay server**:
+
+| Field | Value |
+|---|---|
+| ID server | `127.0.0.1:21116` |
+| Relay server | `127.0.0.1:21117` |
+| API server | blank (OSS) |
+| Key | exact contents of server `id_ed25519.pub` |
+
+Save the dialog in the application, force-stop/reopen RustDesk, and confirm the fields persist. The same Android app instance retains its existing device identity. Do not clear app data; the previous app configuration and peer list were backed up locally before the server settings were changed. Do not commit `RustDesk.toml`, `RustDesk2.toml`, app backups, peer files, or the private server key.
+
+To host/control the Android screen, RustDesk still requires Android's screen-capture consent and Accessibility input service. Those are OS-level human consent gates; do not silently grant or bypass them. The app can register to the local server without those permissions, but a remote-control session cannot be accepted as proven until both are configured and a second RustDesk client connects.
+
+## Current device checkpoint — 2026-12-25 EST
+
+### VERIFIED_BY_EXECUTION
+
+- Phone identity: SM-A146U / Android 15 / ARM64.
+- RustDesk Android package `com.carriez.flutter_hbb`, version 1.5.0, launched successfully.
+- App displayed its existing RustDesk ID locally (not published here).
+- The app's ID/Relay dialog displayed ID server `127.0.0.1:21116`; its key field matched the server's `id_ed25519.pub`. The app config file contains relay server `127.0.0.1:21117`.
+- RustDesk Server OSS 1.1.16 ARM64 archive SHA-256 verified:
+  `6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c`.
+- `hbbs` and `hbbr` started as detached Termux processes. TCP loopback checks passed on 21116 and 21117.
+- Server logs reported listeners on hbbs TCP/UDP 21116, TCP 21115, WebSocket 21118, and hbbr TCP 21117/WebSocket 21119.
+- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` firewall rules passed their structural check.
+- RustDesk server identity is persisted locally.
+
+### NOT_PROVEN / REMAINING GATES
+
+- The hbbs SQLite `peer` table contained zero rows at the last check. Android app registration/heartbeat to this server is therefore **NOT_PROVEN**, even though the UI shows the intended server address and key.
+- The RustDesk ID/Relay dialog's final save confirmation and post-relaunch persistence have not yet been captured as a completed test.
+- The current hbbr process was initially started without `-k`; the versioned manager corrects this by requiring the matching public key on relay startup. Restart with the versioned manager and verify.
+- External ingress rejection has not been tested from another device. Firewall structure is verified; network-level negative test is pending.
+- KeX/XFCE visual connection, RustDesk Android screen-capture consent, Accessibility input service, and an actual second-client remote-control session are not yet verified.
+- Reboot persistence is not tested and no reboot is requested by this feature.
+
+## Acceptance sequence
+
+1. Run installer and syntax/static tests.
+2. Start manager; verify process identity, ports, firewall, public/private key permissions, and logs.
+3. Save Android ID/Relay settings in the app; relaunch; verify key and server addresses persisted.
+4. Confirm hbbs registers the Android endpoint (server-side peer record/log evidence, not merely a displayed ID).
+5. Configure Android screen capture and Accessibility through explicit OS prompts.
+6. Bring up KeX/XFCE locally; install a matching ARM64 Linux RustDesk client in Kali only if needed for a same-device loopback end-to-end test.
+7. Connect from that second client to the Android endpoint and verify screen/input behavior. If the second client cannot run on-device, use a separate device on the same local network only after a deliberately scoped local-network test.
+8. Test service stop/start and app relaunch; only then consider a guarded manual `~/init` integration. No boot hook is part of this branch.
+
+## Evidence labels
+
+Use `VERIFIED_BY_EXECUTION`, `SOURCE_DOCUMENTED`, `MODELED`, `PROPOSED`, `NOT_PROVEN`, and `UNAVAILABLE` literally. Do not promote a UI field display, a listening socket, or a process PID into proof of a successful remote-control session.
