@@ -22,10 +22,81 @@ display_ready() {
   [ -S "$ROOTFS/tmp/.X11-unix/X1" ] || return 1
   chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 3s /usr/bin/xdpyinfo >/dev/null 2>&1
 }
+mounted_at() {
+  grep -Fq " $1 " /proc/mounts
+}
+inside_proot() {
+  local pid="$$" cmd
+  if [ -n "${PROOT_TMP_DIR:-}${PROOT_LOADER:-}" ]; then
+    return 0
+  fi
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    case "$cmd" in
+      *proot*) return 0 ;;
+    esac
+    pid="$(awk '/^PPid:/ {print $2}' "/proc/$pid/status" 2>/dev/null || true)"
+  done
+  return 1
+}
+# Refuse mounts whose target is Android's own /dev, /dev/pts, or /dev/shm,
+# and never mount from inside PRoot.
+safe_mount_target() {
+  local target="$1" canon root_canon
+  canon="$(readlink -f "$target" 2>/dev/null || printf '%s' "$target")"
+  case "$canon" in
+    /dev|/dev/pts|/dev/shm|/dev/*)
+      root_canon="$(readlink -f "$ROOTFS" 2>/dev/null || printf '%s' "$ROOTFS")"
+      if [ -z "$root_canon" ] || [ "$root_canon" = / ]; then
+        echo "MOUNT_GUARD=REFUSED_ANDROID_DEV target=$canon"
+        return 1
+      fi
+      case "$canon" in
+        "$root_canon"/*) ;;
+        *) echo "MOUNT_GUARD=REFUSED_ANDROID_DEV target=$canon"; return 1 ;;
+      esac
+      ;;
+  esac
+  if [ -e "$canon" ] && { [ "$canon" -ef /dev ] || [ "$canon" -ef /dev/pts ] || { [ -e /dev/shm ] && [ "$canon" -ef /dev/shm ]; }; }; then
+    echo "MOUNT_GUARD=REFUSED_ANDROID_DEV target=$canon"
+    return 1
+  fi
+  if [ -d "$ROOTFS/dev" ] && [ "$ROOTFS/dev" -ef /dev ]; then
+    case "$canon" in
+      "$ROOTFS"/dev|"$ROOTFS"/dev/*)
+        echo "MOUNT_GUARD=REFUSED_ANDROID_DEV target=$canon"
+        return 1
+        ;;
+    esac
+  fi
+  if inside_proot; then
+    echo "MOUNT_GUARD=REFUSED_PROOT target=$canon"
+    return 1
+  fi
+  return 0
+}
+ensure_one_mount() {
+  local target="$1"
+  shift
+  if mounted_at "$target"; then
+    return 0
+  fi
+  safe_mount_target "$target" || return 1
+  mkdir -p "$target"
+  if ! mounted_at "$target"; then
+    "$@" || return 1
+  fi
+  mounted_at "$target"
+}
+# Idempotent virtual mounts for the Kali chroot. Never unmounts an active mount.
 ensure_proc() {
-  mkdir -p "$ROOTFS/proc"
-  if ! grep -Fq " $ROOTFS/proc " /proc/mounts; then mount --bind /proc "$ROOTFS/proc"; fi
-  grep -Fq " $ROOTFS/proc " /proc/mounts
+  ensure_one_mount "$ROOTFS/proc" mount --bind /proc "$ROOTFS/proc" || return 1
+  ensure_one_mount "$ROOTFS/sys" mount --bind /sys "$ROOTFS/sys" || return 1
+  ensure_one_mount "$ROOTFS/dev" mount --bind /dev "$ROOTFS/dev" || return 1
+  ensure_one_mount "$ROOTFS/dev/pts" mount -t devpts devpts "$ROOTFS/dev/pts" || return 1
+  if ! ensure_one_mount "$ROOTFS/dev/shm" mount -t tmpfs -o size=64m,mode=1777 tmpfs "$ROOTFS/dev/shm"; then
+    echo "DEV_SHM=INFORMATIONAL_MISSING xcb_fallback_avoids_sysv_shm"
+  fi
 }
 start_server() {
   local pid n
@@ -108,13 +179,21 @@ stop_root() {
   [ ! -S "$IPC_HOST" ] || rm -f "$IPC_HOST"
   echo "RUSTDESK_STOP=PASS"
 }
-if [ "${1:-}" = "--root-start" ]; then start_server; start_gui; exit 0; fi
+if [ "${1:-}" = "--root-start" ]; then
+  start_server
+  if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ]; then
+    echo "RUSTDESK_GUI=SKIPPED_LOW_MEMORY"
+  else
+    start_gui
+  fi
+  exit 0
+fi
 if [ "${1:-}" = "--root-status" ]; then status_root; exit $?; fi
 if [ "${1:-}" = "--root-stop" ]; then stop_root; exit $?; fi
 [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] || { echo "KSU_SU=UNAVAILABLE"; exit 69; }
 [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ] || { echo "KSU_ROOT=FAIL"; exit 77; }
 case "${1:-status}" in
-  start) "$KSU_SU" -M -c "'$PREFIX/bin/bash' '$SCRIPT_PATH' --root-start";;
+  start) "$KSU_SU" -M -c "RUSTDESK_LOW_MEM='${RUSTDESK_LOW_MEM:-0}' '$PREFIX/bin/bash' '$SCRIPT_PATH' --root-start";;
   status) "$KSU_SU" -M -c "'$PREFIX/bin/bash' '$SCRIPT_PATH' --root-status";;
   stop) "$KSU_SU" -M -c "'$PREFIX/bin/bash' '$SCRIPT_PATH' --root-stop";;
   *) echo "usage: $SCRIPT_PATH {start|status|stop}"; exit 64;;

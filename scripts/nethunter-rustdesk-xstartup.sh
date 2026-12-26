@@ -50,15 +50,30 @@ EOF
 done
 echo "XFCE_XSTARTUP=BEGIN display=$DISPLAY pixbuf_cache=$GDK_PIXBUF_MODULE_FILE"
 if dbus-run-session -- /bin/sh -c '
+  start_once() {
+    name="$1"
+    shift
+    if ps -A -o comm= 2>/dev/null | grep -Fxq "$name"; then
+      return 0
+    fi
+    "$@" &
+  }
+  if [ "${RUSTDESK_LOW_MEM:-0}" = 1 ] || [ -f /root/.config/rustdesk-low-mem ]; then
+    # Bare window manager only. startxfce4 remains the default profile.
+    xfwm4 --replace &
+    XFCE_PID=$!
+    echo "XFCE_PROFILE=LOW_MEMORY"
+  else
   startxfce4 &
   XFCE_PID=$!
   sleep 2
-  # The saved rootfs session is empty; start the core XFCE clients explicitly.
-  xfwm4 --replace &
-  xfsettingsd &
-  xfce4-panel &
-  xfdesktop &
-  Thunar --daemon &
+  # The saved rootfs session is empty; start a core client only if it is not already running.
+  start_once xfwm4 xfwm4 --replace
+  start_once xfsettingsd xfsettingsd
+  start_once xfce4-panel xfce4-panel
+  start_once xfdesktop xfdesktop
+  start_once Thunar Thunar --daemon
+  fi
   sleep 4
   xfconf-query -c xsettings -p /Net/IconThemeName -s Adwaita --create -t string || true
   xfconf-query -c xsettings -p /Net/ThemeName -s Adwaita --create -t string || true

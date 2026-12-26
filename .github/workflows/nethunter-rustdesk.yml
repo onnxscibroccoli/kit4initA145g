@@ -12,6 +12,9 @@ on:
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - 'scripts/install-rustdesk-no-sysv-library.sh'
       - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/kali-chroot-healthcheck-remediate.sh'
+      - 'tests/kali-chroot-healthcheck-remediate-bist.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
       - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
       - 'tests/rustdesk-foreground-relay-capture-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
@@ -26,6 +29,9 @@ on:
       - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
       - 'scripts/install-rustdesk-no-sysv-library.sh'
       - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/kali-chroot-healthcheck-remediate.sh'
+      - 'tests/kali-chroot-healthcheck-remediate-bist.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
       - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
       - 'tests/rustdesk-foreground-relay-capture-bist.sh'
       - '.github/workflows/nethunter-rustdesk.yml'
@@ -49,3 +55,5 @@ jobs:
         run: bash tests/rustdesk-library-install-guard-mock.sh
       - name: Validate foreground relay capture
         run: bash tests/rustdesk-foreground-relay-capture-bist.sh
+      - name: Validate Kali chroot healthcheck and low-memory mode
+        run: bash tests/kali-chroot-healthcheck-remediate-bist.sh
