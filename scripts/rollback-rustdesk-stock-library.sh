@@ -35,7 +35,10 @@ MODE="$(stat -c '%a' "$TARGET")"
 run_root() { su -M -c "$1"; }
 
 # Stop only RustDesk. Keep the XFCE/VNC display and local rendezvous/relay untouched.
-"$SUPERVISOR" stop >/dev/null 2>&1 || true
+if ! "$SUPERVISOR" stop; then
+  echo "BLOCKED: RustDesk did not stop cleanly; stock file was not replaced."
+  exit 26
+fi
 run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"
 restored_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
 if [[ "$restored_sha" != "$STOCK_SHA256" ]]; then
