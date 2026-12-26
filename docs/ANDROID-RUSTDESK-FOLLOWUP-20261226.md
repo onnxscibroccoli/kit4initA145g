@@ -3,7 +3,7 @@
 **Repository:** `onnxscibroccoli/kit4initA145g`  
 **Branch:** `feat/nethunter-rustdesk-local`  
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64  
-**Status (latest checkpoint 2026-12-26 16:47 local):** RustDesk Server OSS is running and its IPv4/IPv6 local-only firewall passes. Kali RustDesk 1.5.5 is installed, its GUI process is running in a localhost-only TigerVNC display, and one Kali peer has registered with hbbs. The Android app's loopback rendezvous/relay settings and server public key now match. The Android app still has key_confirmed=false; the owner must complete the app-level trust confirmation and initiate the Android-to-Kali connection. XFCE SVG rendering remains broken, so stable desktop usability is NOT_PROVEN.
+**Status (latest checkpoint 2026-12-26 17:02 local):** RustDesk Server OSS is running and its IPv4/IPv6 local-only firewall passes. Kali RustDesk 1.5.5 is running in localhost-only TigerVNC display :1 under a minimal TWM + xterm session; one Kali peer is registered with hbbs. The Android app is foregrounded, its loopback rendezvous/relay settings and server public key match, and key_confirmed=false remains unchanged. The Android-to-Kali connection has not yet been initiated; the UI action is awaiting explicit user approval. XFCE was replaced by TWM because GdkPixbuf/GTK image loading remains broken.
 
 ## 1. Live device and root
 
@@ -160,15 +160,20 @@ Multiple Desktop Commander process trees were observed. A runit-managed service 
 | TigerVNC/XFCE packages installed | VERIFIED_BY_EXECUTION |
 | Active VNC display :1 bound to localhost only | VERIFIED_BY_EXECUTION |
 | RustDesk GUI process present in Kali display | VERIFIED_BY_EXECUTION |
-| Stable XFCE/window-manager and SVG rendering | NOT_PROVEN |
+| Minimal TWM window manager + xterm | VERIFIED_BY_EXECUTION |
+| XFCE/GdkPixbuf SVG rendering | NOT_PROVEN |
 | Kali client peer registration in hbbs | VERIFIED_BY_EXECUTION |
 | Android app loopback endpoints and server key match | VERIFIED_BY_EXECUTION |
 | Android app server-key confirmation in UI | NOT_PROVEN |
+| Android app foreground/MainActivity | VERIFIED_BY_EXECUTION |
+| Android-to-Kali UI connection attempt | NOT_PROVEN |
 | Android Share Screen service | NOT_PROVEN |
 | Android MediaProjection consent | NOT_PROVEN |
 | RustDesk Input Accessibility | NOT_PROVEN |
 | Android host registered in hbbs | NOT_PROVEN |
 | Android-to-Kali end-to-end RustDesk session | NOT_PROVEN |
+| PRoot default DNS resolver (127.0.0.1) | NOT_PROVEN |
+| Rootless Termux-app PRoot execution of Kali rootfs | NOT_PROVEN |
 | RDC single-instance cleanup | NOT_PROVEN |
 | Reboot persistence | NOT_TESTED |
 
@@ -209,3 +214,13 @@ The minimal XFCE startup no longer hits the earlier XDG runtime-directory owners
 ### Resource sample
 
 At the latest check, MemAvailable was approximately 1.0 GiB, SwapFree approximately 1.1 GiB, and internal free space approximately 1.9 GiB. No reboot, SELinux mode change, or broad process cleanup was performed.
+
+## 12. TWM fallback and Android app handoff — 2026-12-26 17:02 local
+
+- Installed TWM 1:1.0.10-1+b4 and menu 2.1.51; dpkg --audit is clean. TWM starts without the XFWM GTK crash. Current display :1 remains localhost-only on 127.0.0.1:5901; TWM, xterm and the RustDesk GUI process are present. The stale XFCE D-Bus/session processes were terminated.
+- RustDesk GUI still logs a GTK warning that the pixbuf/icon loader cannot load an icon theme. This is non-fatal for process startup, but full desktop rendering and a five-minute soak are not yet proven.
+- PRoot's default DNS_SERVER remains 127.0.0.1, but no DNS listener on port 53 or 5353 was observed. Kali apt could not resolve through that default. A temporary KIT_NH_DNS_SERVER=1.1.1.1 override was used only for apt update/TWM installation; the launcher default was not changed. DNS overlay/default-on behavior remains a separate NOT_PROVEN gate.
+- A rootless Termux-app PRoot attempt could not execute the Kali rootfs /usr/bin/env. A KSU-context PRoot process dropped to host UID 10347 and ran guest commands, but GdkPixbuf decoding still failed. Do not claim fully rootless NetHunter GUI execution.
+- Android RustDesk package com.carriez.flutter_hbb is now foreground on MainActivity. The app config still points to 127.0.0.1:21116 and 127.0.0.1:21117; its server key matches hbbs and key_confirmed=false remains untouched.
+- UI hierarchy inspection identified the remote-ID field and adjacent connect control. No ID entry or connect tap has been executed. The exact Android UI action is awaiting explicit approval through the Desktop Commander review prompt. Do not accept any server-key trust prompt on the user's behalf.
+- The registered Kali peer ID is intentionally omitted from this repository. No private key, password, server key, database, or raw app config was committed.
