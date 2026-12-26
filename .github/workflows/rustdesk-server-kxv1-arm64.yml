@@ -10,6 +10,10 @@ on:
       - docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md
       - scripts/verify-rustdesk-server-kxv1-artifact.sh
 
+concurrency:
+  group: rustdesk-server-kxv1-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -22,6 +26,7 @@ jobs:
       SERVER_REV: 691a45e851f68fd7144d5936990a7f7eab9278b4
       HBB_COMMON_REV: 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae
       TARGET: aarch64-unknown-linux-musl
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - name: Checkout build recipe
         uses: actions/checkout@v4
