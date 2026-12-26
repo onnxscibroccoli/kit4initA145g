@@ -668,4 +668,4 @@ The next workflow revision restores the exact upstream scrap dependency feature,
 
 The Ubuntu 22.04 ARM runner also reproduced the libunwind-dev dependency conflict previously reported for GitHub-hosted Jammy runners; the build jobs now move to Ubuntu 24.04 ARM and explicitly install libunwind-dev. See openFrameworks issue #8543 for the same Jammy runner issue and its 24.04 workaround: https://github.com/openframeworks/openFrameworks/issues/8543.
 
-Both first native builds (#51999396288 and #51999396334) are FAILED; the corrected workflows are queued by the follow-up commit. The stock RustDesk library remains installed and unchanged. First-frame delivery remains NOT_PROVEN.
+Both first native builds (#51999396288 and #51999396334) are FAILED. The corrected workflows, including the preserved upstream Wayland compile feature, GStreamer headers, Ubuntu 24.04 ARM runner, static codec metadata and ldd checks, were pushed in commit 0332ee5; fresh native runs are pending. The stock RustDesk library remains installed and unchanged. First-frame delivery remains NOT_PROVEN.

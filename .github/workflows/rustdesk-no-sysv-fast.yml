@@ -1,4 +1,5 @@
 name: RustDesk ARM64 build using verified bridge artifact
+# Trigger ARM64 capture build when this workflow or the capture patch changes.
 
 on:
   push:

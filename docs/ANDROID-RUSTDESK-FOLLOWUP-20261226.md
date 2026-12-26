@@ -527,7 +527,7 @@ The Jammy ARM64 runner reproduced the libunwind-dev dependency conflict seen in 
 - First full native build #51999396334: FAILED — same compile-time feature-gating errors.
 - Static validation #51999401274: success.
 - Follow-up static validation #52000941715: success.
-- Corrected native build: pending commit-triggered Actions run.
+- Corrected workflows pushed in commit 0332ee5; fresh fast/full native Actions runs pending.
 - Installed library: still stock SHA-256 53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c.
 
 The Android app's Connected, waiting for image state remains a capture failure after peer connection. Do not change rendezvous/relay, password, peer trust, server keys, firewall policy or SELinux mode. Next gate is a successful corrected ARM64 build, artifact inspection, guarded library-only deployment, and a visible Android first frame.

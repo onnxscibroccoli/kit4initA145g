@@ -106,7 +106,7 @@ The first native ARM64 runs then exposed a second compile issue: the workflow ha
 - Full build #51999396334: failed at Cargo compilation.
 - Static validation #51999401274 and follow-up #52000941715: `VERIFIED_BY_EXECUTION`.
 
-The current uncommitted workflow correction restores the upstream Wayland feature, adds GStreamer/Wayland development headers and pkg-config preflight checks, moves the ARM64 native jobs to `ubuntu-24.04-arm` with `libunwind-dev`, records `ldd` and `DT_NEEDED`, and records all static codec linkage modes. The Kali rootfs already has the matching GStreamer, gstapp, gstvideo, DBus, Wayland, and xkbcommon runtime packages. The corrected native workflows have not yet been pushed or re-run. The custom ARM64 library remains `NOT_PROVEN` until a new build succeeds and its SHA-256, AArch64 ELF, `DT_NEEDED`, runtime dependencies, and XCB GetImage linkage are inspected.
+The committed workflow correction (commit 0332ee5) restores the upstream Wayland feature, adds GStreamer/Wayland development headers and pkg-config preflight checks, moves the ARM64 native jobs to `ubuntu-24.04-arm` with `libunwind-dev`, records `ldd` and `DT_NEEDED`, and records all static codec linkage modes. The Kali rootfs already has the matching GStreamer, gstapp, gstvideo, DBus, Wayland, and xkbcommon runtime packages. Fresh fast/full native runs are pending. The custom ARM64 library remains `NOT_PROVEN` until a new build succeeds and its SHA-256, AArch64 ELF, `DT_NEEDED`, runtime dependencies, and XCB GetImage linkage are inspected.
 
 ## Acceptance matrix
 
@@ -131,7 +131,7 @@ The current uncommitted workflow correction restores the upstream Wayland featur
 
 ## Next engineering steps
 
-1. Commit and push the current workflow correction: restore upstream `scrap/wayland`, add GStreamer/Wayland build dependencies, keep the Ubuntu 24.04 ARM runner, and retain the `ldd`/static-codec artifact checks.
+1. Trigger and monitor the corrected fast/full ARM64 workflows pushed in commit 0332ee5: restore upstream `scrap/wayland`, add GStreamer/Wayland build dependencies, keep the Ubuntu 24.04 ARM runner, and retain the `ldd`/static-codec artifact checks.
 2. Monitor the new fast and full ARM64 Actions runs; inspect the artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, and XCB GetImage linkage.
 3. Confirm every dynamic dependency exists in the Kali rootfs; the current rootfs already has the GStreamer, DBus, Wayland, and xkbcommon runtime packages.
 4. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.

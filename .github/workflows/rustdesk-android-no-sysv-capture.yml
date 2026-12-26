@@ -1,4 +1,5 @@
 name: RustDesk ARM64 no-SysV screen-capture build
+# Trigger ARM64 capture build when this workflow or the capture patch changes.
 
 on:
   workflow_dispatch:
