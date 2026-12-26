@@ -97,3 +97,6 @@ Firefox ESR is for normal GUI browsing. Playwright's Firefox build is patched; d
 8. Install `~/initrdknh`, run it manually, verify service stays inactive before manual invocation after reboot, then verify live screen/input and reconnection.
 
 No step above should auto-start RustDesk at Android boot.
+
+
+Documentation correction: the existing `broccoli-core/docs/TERMUX_LIVE_SCRAPE.md` contained an invalid Python install command (`pip install playwright-core`). A draft documentation correction is tracked in [broccoli-core PR #137](https://github.com/onnxscibroccoli/broccoli-core/pull/137): Node uses `playwright-core`; Python uses `playwright`. The PR documents loopback-only CDP to the existing Chromium instance and avoids downloading another browser bundle.
