@@ -123,7 +123,7 @@ The committed workflow correction (commit 0332ee5) restores the upstream Wayland
 | Five-minute XFCE/VNC host-process soak, 30/30 samples | `VERIFIED_BY_EXECUTION` |
 | RustDesk daemon/IPC/password mode/local ports | `VERIFIED_BY_EXECUTION` |
 | Static codec/workflow validation | `VERIFIED_BY_EXECUTION` (Actions runs #51999401274 and #52000941715) |
-| Fast/full ARM64 native library builds | `NOT_PROVEN` (first runs failed on scrap/wayland; corrected workflows pending new run) |
+| Fast/full ARM64 native library builds | `NOT_PROVEN` (c89b419 pair in progress; 0332ee5 pair queued) |
 | Patched ARM64 `librustdesk.so` build | `NOT_PROVEN` |
 | Guarded library deployment and Android first frame | `NOT_PROVEN` |
 | Mouse/keyboard round-trip and reconnect | `NOT_PROVEN` |
@@ -131,9 +131,9 @@ The committed workflow correction (commit 0332ee5) restores the upstream Wayland
 
 ## Next engineering steps
 
-1. Trigger and monitor the corrected fast/full ARM64 workflows pushed in commit 0332ee5: restore upstream `scrap/wayland`, add GStreamer/Wayland build dependencies, keep the Ubuntu 24.04 ARM runner, and retain the `ldd`/static-codec artifact checks.
-2. Monitor the new fast and full ARM64 Actions runs; inspect the artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, and XCB GetImage linkage.
-3. Confirm every dynamic dependency exists in the Kali rootfs; the current rootfs already has the GStreamer, DBus, Wayland, and xkbcommon runtime packages.
+1. Monitor the active `c89b419` fast/full runs #52001396327 and #52001396332, then the queued `0332ee5` fast/full runs #52001832979 and #52001833050.
+2. Inspect any completed artifact manifest, SHA-256, AArch64 ELF header, `DT_NEEDED`, `ldd`, and XCB GetImage linkage.
+3. Confirm every dynamic dependency exists in the Kali rootfs; GStreamer, DBus, Wayland, and xkbcommon runtime packages are already present.
 4. Deploy only through `scripts/install-rustdesk-no-sysv-library.sh` with its explicit replacement guard and stock-library rollback.
 5. Restart only the RustDesk chroot supervisor and verify the server log no longer reports `shmget ENOSYS`; require a visible first frame in the Android RustDesk app.
 6. After first-frame success, test mouse/keyboard input, reconnect, a RustDesk video-session soak, and reboot persistence. Keep PR #10 in draft until all end-to-end gates pass.
