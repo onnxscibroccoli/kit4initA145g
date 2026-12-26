@@ -3,154 +3,174 @@
 **Repository:** `onnxscibroccoli/kit4initA145g`  
 **Branch:** `feat/nethunter-rustdesk-local`  
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15 / SDK 35 / ARM64  
-**RDC device ID:** intentionally omitted from durable documentation  
-**Status:** RustDesk server is live and loopback checks pass. Android host sharing and Kali client are not yet accepted. RDC duplicate cleanup caused a disconnect and remains unverified.
+**Status:** RustDesk server is live and local-only firewall checks pass. Android host sharing, Kali client installation, KeX/VNC, and end-to-end control are not yet accepted. The bounded OOM guard has been strengthened and is live.
 
-## 1. Current live device facts
+## 1. Live device and root
 
 A fresh RDC session verified:
-- `getprop ro.product.model` → SM-A146U; Android release 15.
-- KernelSU command returned UID/GID 0 and SELinux context `u:r:ksu:s0`.
-- SELinux was Enforcing.
-- KernelSU OOM monitor PID 7403 existed and returned its status successfully.
+- SM-A146U / Android 15.
+- KernelSU `su -M` returns UID/GID 0 in `u:r:ksu:s0`.
+- SELinux is Enforcing.
 - The device has 3,688,564 kB MemTotal and 3,145,724 kB SwapTotal.
-- Samples during the session:
-  - MemAvailable: 523,300 → 964,232 → 869,240 kB.
-  - SwapFree: 691,624 → 1,189,956 → 1,248,340 kB.
-- Internal storage was approximately 96% used, with about 2.4 GB free.
+- Memory samples during the session varied; latest captured before the PRoot permission failure was approximately 906,956 kB MemAvailable and 1,178,380 kB SwapFree.
+- Internal storage was approximately 96% used, with about 2.36 GB free.
 
-These are time-stamped samples, not a claim that memory pressure has permanently resolved.
+No reboot, SELinux mode change, Zygote restart, or baseline `~/init` execution was performed.
 
-## 2. OOM guard
+## 2. LMKD and stronger bounded app protection
 
-The active monitor reported:
-- PID 7403.
-- Targets: ChatGPT, Termux, RustDesk Android, Chrome.
-- Minimum MemAvailable: 196,608 kB.
-- Minimum SwapFree: 524,288 kB.
-- Maximum target RSS: 524,288 kB.
-- Target score: `oom_score_adj=-100`.
-- Five-second scan interval.
+A fresh Android `dumpsys activity exit-info com.carriez.flutter_hbb` recorded another RustDesk Android process exit at 11:19:59 with `reason=3 (LOW_MEMORY)`. The prior monitor had reapplied `oom_score_adj=-100` to that process at 11:19:56. Therefore the previous `-100` policy was not strong enough to prevent LMKD reclaim.
 
-Termux was verified at `oom_score_adj=-100`; Chrome was also observed at -100 in one scan. The ChatGPT process's score was not independently verified in this session. RustDesk Android was not shown as protected in the initial target scan because it had not yet been launched. The monitor is bounded and reversible; it does not make processes unkillable and does not disable LMKD.
+The monitor was then upgraded and restarted under KSU root.
 
-The hardened guard source and tests were being developed on a separate local worktree. Do not assume it has been merged into the baseline init or made reboot-persistent.
+**Current monitor policy — VERIFIED_BY_EXECUTION:**
+
+| Setting | Value |
+|---|---:|
+| Targets | ChatGPT, Termux, RustDesk Android |
+| Target `oom_score_adj` | `-900` |
+| Monitor `oom_score_adj` | `-1000` |
+| Minimum MemAvailable | 393,216 kB (384 MiB) |
+| Minimum SwapFree | 786,432 kB (768 MiB) |
+| Maximum target RSS | 524,288 kB (512 MiB) |
+| Poll interval | 2 seconds |
+
+- Live guard PID: 4294 at the last check.
+- Live status reports `APP_OOM_GUARD_ACTIVE=YES`.
+- ChatGPT, Termux and RustDesk were each observed at `oom_score_adj=-900`.
+- Their sampled `oom_score` values after the change were approximately 100, 78 and 85 respectively, compared with 634, 611 and 618 under the previous `-100` policy.
+- The guard removes Chrome from its target set so LMKD may reclaim it if needed.
+- If memory or swap drops below the configured safety gates, or a target exceeds 512 MiB RSS, the guard restores the original score for that exact process identity.
+- Process state is tied to boot ID, PID starttime, UID and `comm`; stale PID reuse is not allowed to restore a score onto another process.
+
+**Tests:** `OOM_GUARD_TESTS=PASS` on-device. The KSU services initializer fixture test also passes with the new idempotent guard-start wiring.
+
+This is a strong, bounded priority adjustment, not an unconditional immunity guarantee. LMKD remains enabled. No target is set to `-1000`.
+
+### Manual KSU init integration
+
+The feature branch adds guarded startup to `scripts/ksu-services-init.sh`, after KSU UID/context, disabled-module and SELinux gates pass. It uses Termux's `nohup` and verifies `APP_OOM_GUARD_ACTIVE=YES`. No Termux:Boot root-reattach hook is introduced.
+
+The unit fixture confirms the guard launch is wired. The full services initializer has not been run on this boot because SELinux is Enforcing and the full hosts/OverlayFS path has a separate explicit opt-in requirement.
 
 ## 3. RustDesk Server OSS
 
-**VERIFIED_BY_EXECUTION during the live session:**
+**VERIFIED_BY_EXECUTION:**
 - runit reports `rustdesk-hbbs` and `rustdesk-hbbr` running.
-- Manager status: `FIREWALL_LOCAL_ONLY=PASS`.
+- Local manager reports `FIREWALL_LOCAL_ONLY=PASS`.
 - TCP 21116 (hbbs) and TCP 21117 (hbbr) checks pass.
-- Server public and private key files are present locally.
-- The manager's IPv4 and IPv6 `BROCCOLI_RD_LOCAL` chains contain loopback ACCEPT followed by DROP for other ingress.
+- Server public/private key files are present locally.
+- IPv4 and IPv6 `BROCCOLI_RD_LOCAL` chains accept loopback and drop other ingress.
 - Listener inspection showed hbbs TCP 21115, 21116 and 21118, UDP 21116; hbbr TCP 21117.
-- Android RustDesk config's public key matched the server public key.
-- Kali RustDesk config's public key also matched the server public key.
-- Android and Kali ID/rendezvous setting was `127.0.0.1:21116`; relay was `127.0.0.1:21117`.
+- Android RustDesk config uses rendezvous `127.0.0.1:21116`, relay `127.0.0.1:21117`, and a public key matching the server.
+- Kali RustDesk config contains the same public key and loopback rendezvous/relay values.
 
-A listening socket and matching key are not proof of Android registration or a completed session.
+A listening socket and matching key do not prove host registration or a completed session.
 
 ## 4. Android RustDesk host
 
 - Package: `com.carriez.flutter_hbb`.
 - Installed version: 1.5.0 (versionCode 2068).
-- App was launched into its main activity and its process appeared.
-- No RustDesk Android Share Screen/Input foreground service was running at inspection.
-- `enabled_accessibility_services` was empty.
-- No Android host registration/heartbeat was proven from hbbs.
+- The app was launched and its process was visible.
+- No RustDesk Android Share Screen/Input service was running at inspection.
+- Android's `enabled_accessibility_services` setting was empty at inspection.
+- No hbbs registration/heartbeat or host ID was proven.
 
-The Android app requires explicit user interaction:
-1. Open **Share Screen**.
+Required user-controlled steps:
+1. Open **Share Screen** in RustDesk.
 2. Start the service and accept Android's MediaProjection screen-capture prompt.
 3. If Android blocks RustDesk Input as a restricted setting, allow restricted settings from App info, then enable RustDesk Input in Accessibility.
-4. Read the device's RustDesk ID from the Share Screen page.
-5. Verify hbbs registration and then complete a client session.
+4. Read the host ID from the Share Screen page.
+5. Verify registration at hbbs and complete an actual connection.
 
-Do not write secure settings or bypass MediaProjection/Accessibility consent programmatically.
+Do not write secure settings or bypass MediaProjection/Accessibility consent.
 
 Official Android guide: https://rustdesk.com/docs/en/client/android/
 
 ## 5. Kali PRoot / KeX client
 
-Read-only root inspection found:
-- Existing Kali rootfs: `/data/local/tmp/kali/rootfs`.
+- Kali rootfs: `/data/local/tmp/kali/rootfs`.
 - XFCE startup binary exists.
 - RustDesk client package/binary is absent.
-- VNC server/Xvnc binary is absent.
-- Thus no runnable Kali RustDesk desktop client currently exists.
+- TigerVNC/Xvnc server binaries/packages are absent.
+- No Kali GUI/client session is currently available.
 
-The official RustDesk 1.5.5 ARM64 .deb remains pinned in the feature installer:
+The official RustDesk 1.5.5 ARM64 .deb is cached and checksum-pinned:
+- Asset: `rustdesk-1.5.5-aarch64.deb`.
 - SHA-256: `3d9e5f106b7844a306f6b7041075c47510693b62b3aff3b37d69edb99e5d2520`.
+- Cached size: 23,932,356 bytes.
 
-The installer gate requires at least 768 MiB MemAvailable and 1.25 GiB SwapFree. At the latest pre-disconnect sample, RAM passed but swap was approximately 1,248,340 kB, slightly below the configured 1,280,000 kB threshold. The install was not run. Re-measure immediately before installation. Storage was nearly full; inspect package dependency/disk requirements before apt/dpkg writes.
+### PRoot write-access blocker
 
-## 6. RDC duplicate-process finding
+The existing reversible directory-group helper had previously applied group 10347 and mode 0775 to the required rootfs directories. A new unprivileged `--check` nevertheless failed because the Termux process runs as `u:r:untrusted_app_27:s0` and SELinux denies access to `/data/local/tmp/kali/rootfs`, despite the POSIX group bits.
 
-The fresh session showed three Desktop Commander trees initially: one runit-managed tree and two manually launched trees. After the device reconnected, two trees remained. `get_config` reported processInfo PID 14359 for the runit-managed instance.
+The DISU broker socket currently refuses connections (`Connection refused`). KernelSU root works.
 
-A SIGTERM was attempted against the separately launched tree while preserving the reported runit-managed PID. The RDC connection closed during that call. Subsequent inventory showed the device offline. On a later reconnect, the runit-managed tree and a newly launched unsupervised tree were both visible. Therefore the attempt did not establish a stable single-instance state.
+The helper is being corrected to perform check/apply/restore operations through verified KSU `su -M` first, with DISU as fallback. The RustDesk client installer itself already launches the Kali PRoot command through KSU `su -M`, so the correct validation context is the same KSU root context, not the unprivileged Termux shell.
 
-**Current classification:**
-- Multiple concurrent RDC trees existed: VERIFIED_BY_EXECUTION.
-- Runit-managed process identity returned by `get_config`: VERIFIED_BY_EXECUTION at that point in time.
-- Removal of all duplicate trees: NOT_PROVEN.
-- A stable one-instance lifecycle after reconnect: NOT_PROVEN.
+**Status:** helper source and fixture tests were updated; live KSU-context `--check` has not yet returned a result. The installer stopped at the permission preflight; no apt/dpkg package installation was attempted.
 
-Do not kill a Commander process solely from a stale PID. Before cleanup:
-1. Read `get_config` and record its process PID.
-2. Capture each tree's PID, PPID, PGID, SID, start time, and established sockets.
-3. Correlate the active transport's PID with `get_config`.
-4. Preserve that active process and the canonical runit-managed service.
-5. Terminate only a positively identified unsupervised duplicate.
-6. Verify a harmless read-only round trip, device online status, runit state, and exactly one intended server tree after reconnect.
+The client installer enforces:
+- MemAvailable >= 262,144 kB (256 MiB).
+- SwapFree >= 524,288 kB (512 MiB).
 
-Official Desktop Commander Android setup says the remote agent works only while its Termux command is running; keep Termux open, acquire the Termux notification wakelock, and disable battery optimization for Termux. Android support is described as experimental:
-https://desktopcommander.app/help/devices/connect-android-phone
+The last measured memory sample exceeded both thresholds, but disk usage is high (96%); inspect dependency and disk requirements before installation. Do not repeat a directory permission apply if the existing recovery manifest is present; the Python helper deliberately refuses to overwrite it.
 
-## 7. External RustDesk architecture research
+## 6. RDC process supervision
 
-RustDesk's official self-host documentation describes:
-- `hbbs` as rendezvous/signaling (TCP/UDP 21116; TCP 21115; optional WebSocket 21118).
-- `hbbr` as relay (TCP 21117; optional WebSocket 21119).
-- Clients register/heartbeat with hbbs; hbbs coordinates direct peer connections and hbbr relays when direct connectivity fails.
+Three Desktop Commander process trees were initially observed. After reconnect, the runit-managed tree and a separate interactive tree were both present. `get_config` reported the runit-managed server process PID 14359 at that point.
+
+A targeted SIGTERM against the other tree caused the RDC connection to close. The subsequent reconnect showed a newly launched interactive tree alongside the runit-managed tree. The device owner had warned that the same physical device might connect through a different endpoint. Therefore do not kill either remaining tree without positively identifying its active transport and user intent.
+
+**Classification:**
+- Multiple concurrent Commander trees: VERIFIED_BY_EXECUTION.
+- Runit-managed service exists: VERIFIED_BY_EXECUTION.
+- Stable single-instance cleanup: NOT_PROVEN.
+- The OOM guard protects ChatGPT, Termux and RustDesk; it does not replace correct RDC endpoint supervision.
+
+## 7. External RustDesk architecture
+
+RustDesk's official self-host documentation describes `hbbs` as the rendezvous/signaling server and `hbbr` as the relay server. Clients register/heartbeat with hbbs; hbbs coordinates direct peer connections and hbbr relays when direct connectivity fails.
 
 Official source: https://rustdesk.com/docs/en/self-host/
 
-The official Android guide states that screen capture permission is requested on each start, and that Input Control is an Accessibility special permission. After the host service starts, the app obtains a unique ID and password. This supports the explicit-consent acceptance sequence above.
+The official Android guide states that screen capture requires explicit MediaProjection consent and Input Control uses an Accessibility special permission. The host receives a unique ID after the Share Screen service starts.
 
-## 8. Acceptance gates — not complete
+## 8. Acceptance gates
 
 | Gate | Status |
 |---|---|
 | KernelSU root / Enforcing state | VERIFIED_BY_EXECUTION |
-| OOM guard process exists | VERIFIED_BY_EXECUTION |
-| Termux priority at -100 | VERIFIED_BY_EXECUTION |
+| Strong bounded OOM guard active | VERIFIED_BY_EXECUTION |
+| ChatGPT, Termux and RustDesk at -900 | VERIFIED_BY_EXECUTION |
+| OOM guard regression tests | PASS |
+| KSU services init guard-start fixture | PASS |
 | RustDesk hbbs/hbbr runit services | VERIFIED_BY_EXECUTION |
 | Local TCP 21116/21117 | VERIFIED_BY_EXECUTION |
 | Local-only IPv4/IPv6 firewall rules | VERIFIED_BY_EXECUTION |
 | Android public key matches server | VERIFIED_BY_EXECUTION |
 | Kali config public key matches server | VERIFIED_BY_EXECUTION |
-| Android host Share Screen service | NOT_PROVEN |
+| Android Share Screen service | NOT_PROVEN |
 | Android MediaProjection consent | NOT_PROVEN |
 | RustDesk Input Accessibility | NOT_PROVEN |
 | Android host registered in hbbs | NOT_PROVEN |
 | Kali RustDesk client installed | NOT_PROVEN |
-| Kali VNC/KeX desktop session | NOT_PROVEN |
+| PRoot KSU-context write check | PENDING |
+| TigerVNC/Xvnc installed | NOT_PROVEN |
+| KeX/XFCE RustDesk session | NOT_PROVEN |
 | End-to-end RustDesk session | NOT_PROVEN |
-| Duplicate RDC cleanup / one-instance stability | NOT_PROVEN |
+| RDC single-instance cleanup | NOT_PROVEN |
 | Reboot persistence | NOT_TESTED |
 
 ## 9. Next execution order
 
-1. Reconnect RDC and verify current process trees; preserve the active transport.
-2. Confirm the Android RustDesk app is foregrounded and complete user-controlled Share Screen, MediaProjection, Restricted Settings and Accessibility steps.
-3. Verify hbbs registration and obtain the Android host ID.
-4. Capture a fresh memory, swap, PSI, PSS, CPU and disk snapshot.
-5. Verify Kali PRoot writable directories and the existing restore manifest; do not repeat the permission mutation if already applied.
-6. Check the pinned .deb cache and dependency sizes. Install RustDesk and the lightest compatible VNC/X11 stack only after both memory gates and disk checks pass.
-7. Start one supervised KeX/XFCE session and launch RustDesk from that same display environment.
-8. Test Android host registration, connection, screen capture, input, relay fallback, stop/start and app relaunch.
-9. Only after manual acceptance, design any guarded integration with `~/init`. Do not add a boot hook in this feature branch yet.
+1. Resolve the KSU-context PRoot permission check and prove it against the existing rootfs without overwriting the recovery manifest.
+2. Inspect RustDesk .deb dependencies and available disk space; install the pinned ARM64 client only after preflight passes.
+3. Install the lightest compatible TigerVNC/X11 stack, then launch one KeX/XFCE session.
+4. Complete Android Share Screen, MediaProjection and Accessibility consent with the device owner.
+5. Verify hbbs registration, host ID, and an actual client-to-Android session.
+6. Test relay fallback, stop/start, app relaunch and server restart while confirming the local-only firewall remains active.
+7. Reconcile RDC endpoints without terminating the active transport.
+8. Only after manual acceptance, consider guarded `~/init` integration. No boot hook or reboot is part of this feature branch.
 
 Never commit private keys, app config, peer IDs, peer database, passwords, tokens, or raw credential-bearing logs.
