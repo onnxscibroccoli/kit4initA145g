@@ -9,7 +9,7 @@
 
 The earlier `ANDROID-MEMORY-RDC-INVESTIGATION-20261226.md` records the initial root-level diagnosis and correctly marks the attempted duplicate-daemon termination as NOT_PROVEN at that collection point. A later comment on Broccoli Core issue #135 records additional device-side remediation performed after that snapshot. This document preserves the later evidence without retroactively changing the original timestamped report.
 
-## Later device-side remediation recorded in Broccolli Core issue #135
+## Later device-side remediation recorded in Broccoli Core issue #135
 
 Source: https://github.com/onnxscibroccoli/broccoli-core/issues/135#issuecomment-8085627009
 
