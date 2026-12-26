@@ -54,7 +54,9 @@ jobs:
           Libs: -L${libdir} -lyuv
           Cflags: -I${includedir}
           EOF
-          pkg-config --libs --cflags libyuv
+          export PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:${PKG_CONFIG_PATH:-}"
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+          pkg-config --static --libs --cflags libyuv
           ls -l /usr/lib/aarch64-linux-gnu/libyuv*
           if [ -f /usr/lib/aarch64-linux-gnu/libyuv.a ]; then
             echo "LIBYUV_STATIC=1" >> "$GITHUB_ENV"
@@ -171,6 +173,8 @@ jobs:
           components: rustfmt
 
       - name: Build patched ARM64 RustDesk native library
+        env:
+          CARGO_BUILD_JOBS: 3
         shell: bash
         run: |
           set -euo pipefail
