@@ -173,7 +173,7 @@ for required in \
 done
 
 # Verify that a fresh server process mapped the exact installed library (not a stale/deleted mapping).
-new_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\\([0-9][0-9]*\\)$/\\1/p' <<<"$status" | head -n 1)"
+new_server_pid="$(sed -n 's/^RUSTDESK_SERVER=RUNNING pid=\([0-9][0-9]*\)$/\\1/p' <<<"$status" | head -n 1)"
 if [[ -z "$new_server_pid" || -z "$old_server_pid" || "$new_server_pid" == "$old_server_pid" ]]; then
   if ! rollback_stock; then
     echo "FAIL: server PID did not change; automatic stock rollback INCOMPLETE."
