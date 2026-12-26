@@ -375,7 +375,7 @@ The Android client message `Connected, waiting for image...` is caused by host-s
 
 1. The RustDesk 1.5.5 server log records `Create capturer from scrap` followed by `Failed to create capturer` for the active display. The upstream 1.5.5 video service calls `Capturer::new(display)` for the non-Windows capture path.
 2. The pinned RustDesk 1.5.5 `libs/scrap/src/x11/capturer.rs` unconditionally calls `libc::shmget(IPC_PRIVATE, size, IPC_CREAT | 0o777)` and then `shmat` before attaching the segment to XCB.
-3. A direct `shmget`/`shmat` probe executed under KernelSU root on this device returned `shmget=-1`, `errno=38`, `ENOSYS` (`Function not implemented`). The kernel does not provide the SysV shared-memory syscall required by this capture implementation.
+3. A direct `shmget` probe executed as UID 0 inside the Kali chroot returned `shmget=-1`, `errno=38`, `ENOSYS` (`Function not implemented`). The live RustDesk process and the root probe both report `Seccomp=0` and `Seccomp_filters=0`, ruling out a seccomp denial. SysV shared memory is unavailable to this Android kernel process context.
 4. X11 itself is healthy: `xdpyinfo`, `xrandr`, and the RustDesk XCB display enumeration report the live `:1` / `VNC-0` 1280×720 display. The relevant X11 extensions are present. This isolates the failure to the RustDesk MIT-SHM capturer allocation path.
 
 ### Targeted workaround added to this branch
