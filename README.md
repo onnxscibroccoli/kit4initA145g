@@ -699,3 +699,8 @@ Detailed evidence and remaining gates: [RustDesk Android ↔ Kali acceptance rep
 ## Manual post-reboot RustDesk/Kali initialization
 
 After SamsungRootKit and the manually started DirtyInit relay are ready, open Termux and run `~/initrdknh`. This entrypoint runs the existing `~/init` bootstrap first, then explicitly authorizes and starts the RustDesk/Kali desktop supervisor for the current Android boot. It is not installed in Termux:Boot or any Android boot receiver; a new boot requires a fresh manual invocation. See [docs/MANUAL-INITRDKNH-RUSTDESK.md](docs/MANUAL-INITRDKNH-RUSTDESK.md).
+
+
+## Android storage and browser automation audit
+
+The current Termux/Kali filesystem inventory, duplicate-rootfs safety gate, storage recovery requirements, Firefox ESR plan, and Grasshopper/Playwright integration findings are tracked in [docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md](docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md).
