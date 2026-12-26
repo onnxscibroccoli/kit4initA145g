@@ -136,7 +136,7 @@ jobs:
             libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
             libxcb-shape0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcomposite-dev \
             libxdamage-dev libxdo-dev libxext-dev libxfixes-dev libxinerama-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libyuv-dev libxrandr-dev libxss-dev libxtst-dev \
             llvm-dev nasm ninja-build pkg-config
 
       - name: Install Rust 1.75
@@ -166,6 +166,7 @@ jobs:
             echo "TARGET=aarch64-unknown-linux-gnu"
             echo "FEATURES=default,flutter,unix-file-copy-paste,linux-pkg-config"
             echo "PATCH=XCB-GetImage-fallback"
+            echo "LIBYUV_LINKAGE=static"
             echo "BUILD_RUST=$(rustc --version)"
           } > ../rustdesk-artifact/build-manifest.txt
           cat ../rustdesk-artifact/librustdesk.so.sha256
