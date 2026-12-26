@@ -14,7 +14,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 The approved hosts bind is active with SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954. The IPv6 companion contains 217,912 entries. DNS-over-TLS (dns.google) → dnsproxy 127.0.0.1:5354 → dnsmasq 127.0.0.1:5353 is active under Termux UID 10347; Kali's port-53 listener runs as UID 9999. The netd IPv4 redirect completed with APPLY_EXIT=0 and BRCL_DNS4_ACTIVE. Blocked A/AAAA lookups returned 0.0.0.0 / ::; normal example.com resolution succeeded.
 
-Kali PRoot 2025.4 attaches through ~/bin/nh-disu; the DISU shim successfully returned host UID 0. Guest UID 0 is emulated and host-root operations remain broker-authorized. Sui and NeoZygisk remain disabled. SELinux is currently Permissive as explicitly requested for this repair; it may revert after reboot. The mounted scratch image was not copied or fscked; the LKG backup was deferred safely.
+Kali PRoot 2025.4 attaches through ~/nh-disu (also installed at ~/bin/nh-disu); the DISU shim successfully returned host UID 0. Guest UID 0 is emulated and host-root operations remain broker-authorized. Sui and NeoZygisk remain disabled. SELinux is currently Permissive as explicitly requested for this repair; it may revert after reboot. The mounted scratch image was not copied or fscked; the LKG backup was deferred safely.
 
 Use **[the rollback, hosts, DNS and Kali runbook](docs/KERNELSU-ROLLBACK-HOSTS-DNS-KALI.md)** for exact commands, implementation details and reboot acceptance criteria. Post-reboot automatic restoration remains NOT_PROVEN.
 
