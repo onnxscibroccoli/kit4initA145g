@@ -80,7 +80,7 @@ jobs:
 
   build-arm64:
     needs: generate-bridge
-    runs-on: ubuntu-22.04-arm
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 55
     steps:
       - name: Checkout Broccoli kit
@@ -95,18 +95,6 @@ jobs:
           git -C rustdesk-src checkout --detach c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
           git -C rustdesk-src submodule update --init --recursive
           git -C rustdesk-src apply --unidiff-zero "$GITHUB_WORKSPACE/patches/rustdesk-1.5.5-android-no-sysv-shm.patch"
-          # This host is a TigerVNC/X11 desktop. Disable the unused scrap Wayland
-          # capture backend so the ARM64 build does not pull in GStreamer/PipeWire.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("rustdesk-src/Cargo.toml")
-          s = p.read_text()
-          old = 'scrap = { path = "libs/scrap", features = ["wayland"] }'
-          new = 'scrap = { path = "libs/scrap" }'
-          if old not in s:
-              raise SystemExit("expected RustDesk 1.5.5 scrap dependency not found")
-          p.write_text(s.replace(old, new, 1))
-          PY
           git -C rustdesk-src diff --check
 
       - name: Download generated bridge files
@@ -133,7 +121,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang cmake curl git g++ libaom-dev libasound2-dev libayatana-appindicator3-dev \
-            libclang-dev libdbus-1-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev libudev-dev \
+            libclang-dev libdbus-1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev libopus-dev libpulse-dev libssl-dev libudev-dev \
             libvpx-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-randr0-dev \
             libxcb-shape0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcomposite-dev \
             libxdamage-dev libxdo-dev libxext-dev libxfixes-dev libxinerama-dev \
