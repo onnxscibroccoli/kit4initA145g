@@ -1,7 +1,7 @@
 # RustDesk installer and rollback hardening — 2026-12-26
 
 **Branch:** `feat/nethunter-rustdesk-local`  
-**Status:** Code changes committed; static workflow #52003926503 queued at last check. No device deployment performed.
+**Status:** Code changes committed; static workflow #52004018541 passed. No device deployment performed.
 
 ## Changes
 
@@ -25,7 +25,7 @@ Two generated shell-string mistakes were found by inspecting the committed sourc
 - The first libxcb match used an over-escaped ERE. It was replaced with the simpler exact fixed-string test `grep -Fq 'libxcb.so.1 => '`.
 - The first status `printf` format had an over-escaped newline. It was corrected to the normal `printf '%s\n' "$status"`.
 
-The installer was further tightened after that inspection: clean-stop gates, same-hash health verification, and verified automatic rollback were added. These mistakes were caught before deployment; neither the installer nor rollback script has been run on the phone.
+The installer was further tightened after that inspection: clean-stop gates, same-hash health verification, and verified automatic rollback were added. The first static workflow attempt (#52003926503) caught a real shell syntax error: five continuation lines in the idempotency health loop had two backslashes instead of one. I corrected all five in commit `ad6e807`, then reran the workflow. Run #52004018541 passed both `bash -n` and the full static acceptance script, including XCB, health, clean-stop, idempotency, and rollback checks. These mistakes were caught before deployment; neither the installer nor rollback script has been run on the phone.
 
 ## Commits
 
