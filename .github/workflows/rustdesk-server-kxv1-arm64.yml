@@ -147,7 +147,7 @@ jobs:
           (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch rustdesk-server-kxv1-vendored-openssl.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
           bash dist/verify-rustdesk-server-kxv1-artifact.sh dist
           zip -j -9 dist/rustdesk-server-kxv1-aarch64-musl.zip dist/hbbs dist/hbbr dist/build-manifest.txt dist/SHA256SUMS dist/hbbs-version.txt dist/hbbr-version.txt dist/server-Cargo.lock dist/rustdesk-server-kxv1-hbb-common.patch dist/rustdesk-server-kxv1-vendored-openssl.patch dist/verify-rustdesk-server-kxv1-artifact.sh
-          sha256sum dist/rustdesk-server-kxv1-aarch64-musl.zip | tee dist/ZIP.sha256
+          (cd dist && sha256sum rustdesk-server-kxv1-aarch64-musl.zip > ZIP.sha256)
           cat dist/build-manifest.txt
           cat dist/SHA256SUMS
           cat dist/ZIP.sha256
