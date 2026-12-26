@@ -83,6 +83,19 @@ root_fw() {
   [ -x "$DISU_SU" ] || { echo "DISU root bridge unavailable" >&2; return 69; }
   "$DISU_SU" -u 0 -g 0 -c "sh '$SCRIPT_PATH' firewall '$1'"
 }
+resource_guard() {
+  mem_available="$(awk '$1 == "MemAvailable:" {print $2}' /proc/meminfo)"
+  swap_free="$(awk '$1 == "SwapFree:" {print $2}' /proc/meminfo)"
+  [ -n "$mem_available" ] && [ -n "$swap_free" ] || {
+    echo "RUSTDESK_SERVER_START=BLOCKED_RESOURCE_METRICS_UNAVAILABLE" >&2
+    return 78
+  }
+  if [ "$mem_available" -lt 512000 ] || [ "$swap_free" -lt 1228800 ]; then
+    echo "RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY MemAvailable_kB=$mem_available SwapFree_kB=$swap_free"
+    return 75
+  fi
+  echo "RUSTDESK_SERVER_RESOURCE_GUARD=PASS MemAvailable_kB=$mem_available SwapFree_kB=$swap_free"
+}
 tcp_up() {
   python - "$1" <<'PY'
 import socket, sys
@@ -184,6 +197,7 @@ status() {
   return "$rc"
 }
 start_server() {
+  resource_guard || exit $?
   [ -x "$BIN_DIR/hbbs" ] && [ -x "$BIN_DIR/hbbr" ] || { echo "RustDesk Server binaries missing; run installer first" >&2; exit 69; }
   if status >/dev/null 2>&1; then status; return 0; fi
   install_services

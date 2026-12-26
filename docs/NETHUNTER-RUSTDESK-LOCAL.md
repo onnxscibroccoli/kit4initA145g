@@ -94,6 +94,52 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 - KeX/XFCE visual connection, RustDesk Android screen-capture consent, Accessibility input service, and an actual second-client remote-control session are not yet verified.
 - Reboot persistence is not tested and no reboot is requested by this feature.
 
+## Kali ARM64 desktop client
+
+The optional Kali-side RustDesk desktop client is pinned to official RustDesk
+1.5.5 ARM64 Debian package:
+
+- Asset: rustdesk-1.5.5-aarch64.deb
+- SHA-256: 3d9e5f106b7844a306f6b7041075c47510693b62b3aff3b37d69edb99e5d2520
+- Install entrypoint: scripts/nethunter-rustdesk-install-client.sh
+
+The installer downloads into Termux's private cache, verifies the official
+asset checksum and Debian package identity, then installs into the existing
+Kali PRoot rootfs. It does not start the GUI or enable a system service. Launch
+rustdesk from an already-running Kali KeX terminal so the client inherits the
+active display environment.
+
+### PRoot package-write prerequisite
+
+The existing Kali rootfs is stored under /data/local/tmp/kali/rootfs and its
+directories are owned by Android's shell account. PRoot guest UID 0 is
+emulated; it does not bypass Android filesystem DAC. Consequently, apt-get
+cannot create /var/lib/apt/lists/lock and package installation fails with
+Permission denied even though id inside Kali reports UID 0.
+
+Before installing packages, run:
+
+    sh scripts/nethunter-rustdesk-prepare-proot.sh --check
+    sh scripts/nethunter-rustdesk-prepare-proot.sh --apply
+    sh scripts/nethunter-rustdesk-prepare-proot.sh --check
+
+The explicit --apply operation uses the DISU root bridge to change only
+rootfs directory group ownership to the Termux app's primary group and add
+group rwx to directories. It does not change file ownership, file modes,
+file contents, or symlinks. A mode/owner/group manifest is written under
+~/.local/state/kit-nethunter/; --restore reverts the directory metadata.
+Do not use broad recursive chown or chmod over the rootfs.
+
+### Android memory-pressure guard
+
+Android ApplicationExitInfo recorded repeated LOW_MEMORY exits for Termux,
+ChatGPT, and the RustDesk Android app. The RustDesk server manager therefore
+refuses a new server start below 500 MB MemAvailable or 1.2 GB SwapFree. The
+Kali client installer uses higher thresholds (768 MB MemAvailable and 1.25 GB
+SwapFree) before running apt-get. These are conservative safety gates, not
+guarantees that Android will preserve any app. The GUI should be launched only
+after memory pressure has recovered.
+
 ## Acceptance sequence
 
 1. Run installer and syntax/static tests.
@@ -101,7 +147,7 @@ To host/control the Android screen, RustDesk still requires Android's screen-cap
 3. Save Android ID/Relay settings in the app; relaunch; verify key and server addresses persisted.
 4. Confirm hbbs registers the Android endpoint (server-side peer record/log evidence, not merely a displayed ID).
 5. Configure Android screen capture and Accessibility through explicit OS prompts.
-6. Bring up KeX/XFCE locally; install a matching ARM64 Linux RustDesk client in Kali only if needed for a same-device loopback end-to-end test.
+6. Prepare Kali PRoot directory-group access with the reversible helper, install the pinned ARM64 RustDesk 1.5.5 client, and bring up KeX/XFCE only after the memory guard passes.
 7. Connect from that second client to the Android endpoint and verify screen/input behavior. If the second client cannot run on-device, use a separate device on the same local network only after a deliberately scoped local-network test.
 8. Test service stop/start and app relaunch; only then consider a guarded manual `~/init` integration. No boot hook is part of this branch.
 
