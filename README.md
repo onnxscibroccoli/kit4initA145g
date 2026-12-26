@@ -681,3 +681,16 @@ Both first native builds (#51999396288 and #51999396334) are FAILED. The correct
 The KX-v1 server build now also pins the vendored static OpenSSL feature and ships an on-device artifact verifier: [vendored OpenSSL patch](patches/rustdesk-server-kxv1-vendored-openssl.patch), [artifact verifier](scripts/verify-rustdesk-server-kxv1-artifact.sh). Installer/supervisor stop, swap, rollback, path and live-map gates have been hardened and pass the expanded static acceptance suite. The KX-v1 server artifact is still pending; no hbbs/hbbr binaries have been replaced.
 
 The server build also pins the stale Ed25519 lock entry to the currently used compatible pair (ed25519 1.5.3 / signature 1.6.4), verifies Cargo metadata in locked mode, and retains the vendored static OpenSSL path.
+
+
+## RustDesk Android ↔ Kali live-session verification — 2026-12-26
+
+**First frame, touch, and keyboard are now VERIFIED_BY_EXECUTION.** The Android RustDesk client displays the Kali XFCE desktop; remote touch opened the XFCE Applications menu; a remote keyboard command executed in the Kali UID-0 terminal. The session remained foreground and visible for a 20-second hold.
+
+The working client transport setting is **Use WebSocket = OFF**. With it disabled, the Android client established a direct loopback TCP peer connection; `ALWAYS_USE_RELAY=N`. The server key and loopback ID/relay configuration were not changed.
+
+The live PTY repair created `/dev/ptmx -> pts/ptmx` and mounted devpts inside the Kali rootfs, allowing the root terminal to open. The mount is not yet startup-persistent. Xvnc/XFCE remains PRoot because Samsung DEFEX SafePlace blocks the chroot desktop path; RustDesk host and root terminal use the kernel chroot. Do not force or bypass the blocked desktop path.
+
+The guarded baseline found `/data` at **98% used / ~1.39 GiB free**. Low-memory remediation and reboot testing are paused until at least 2 GiB are free and usage is below 90%. The current session is working; reboot persistence and a five-minute soak remain NOT_PROVEN.
+
+Detailed evidence and remaining gates: [RustDesk Android ↔ Kali acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md). This update supersedes earlier first-frame NOT_PROVEN notes for the current live session only.
