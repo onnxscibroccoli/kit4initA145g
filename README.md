@@ -679,3 +679,5 @@ Both first native builds (#51999396288 and #51999396334) are FAILED. The correct
 - Detailed checkpoints: `docs/RUSTDESK-ENGINEERING-CHECKPOINT-20261226.md`, `docs/RUSTDESK-CI-ARTIFACT-AUDIT-20261226.md`, `docs/RUSTDESK-INSTALL-GUARD-HARDENING-20261226.md`, and `docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md`.
 
 The KX-v1 server build now also pins the vendored static OpenSSL feature and ships an on-device artifact verifier: [vendored OpenSSL patch](patches/rustdesk-server-kxv1-vendored-openssl.patch), [artifact verifier](scripts/verify-rustdesk-server-kxv1-artifact.sh). Installer/supervisor stop, swap, rollback, path and live-map gates have been hardened and pass the expanded static acceptance suite. The KX-v1 server artifact is still pending; no hbbs/hbbr binaries have been replaced.
+
+The server build also pins the stale Ed25519 lock entry to the currently used compatible pair (ed25519 1.5.3 / signature 1.6.4), verifies Cargo metadata in locked mode, and retains the vendored static OpenSSL path.

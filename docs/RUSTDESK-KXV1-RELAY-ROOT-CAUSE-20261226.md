@@ -43,6 +43,9 @@ The first AArch64 musl build reached the OpenSSL dependency and failed because t
 - The artifact remains aarch64-unknown-linux-musl, static, with no ELF interpreter and no DT_NEEDED entries. This matches the currently installed official ARM64 binaries.
 - The first build attempt that lacked the vendored patch failed; no server binary was changed on the phone.
 
+The first compile after the vendored-OpenSSL fix exposed a stale lockfile entry for ed25519 1.5.0. The current RustDesk client lockfile uses ed25519 1.5.3 with signature 1.6.4, which is the compatible pair. The server build now updates only ed25519 to 1.5.3, asserts both resolved crate versions, validates cargo metadata with --locked, and then builds/tests with --locked. This avoids a broad dependency refresh.
+
+
 ## Installer and supervisor guard hardening
 
 - Live /proc/<pid>/maps is read through su -M because the RustDesk server runs as KSU root; the same-hash idempotency path now requires the mapped library to be verified.
