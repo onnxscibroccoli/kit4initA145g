@@ -1,0 +1,81 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Manual, per-boot NetHunter + RustDesk desktop initializer.
+# This file is intended to be installed as ~/initrdknh.
+# It is NEVER installed under Termux:Boot and never starts services at boot.
+set -Eeuo pipefail
+
+HOME_TERMUX="${HOME:-/data/data/com.termux/files/home}"
+CORE_INIT="$HOME_TERMUX/init"
+RUST_INIT="$HOME_TERMUX/rust-init"
+RUST_REPO="$HOME_TERMUX/kit4initA145g-rustdesk"
+RUST_INIT_SOURCE="$RUST_REPO/scripts/rust-init"
+ACTION="${1:-start}"
+
+usage() {
+  cat <<'EOF'
+Usage: ~/initrdknh [start|status|stop|check]
+
+  start   Run the existing manual ~/init bootstrap, then authorize and start
+          the RustDesk/Kali desktop supervisor for this Android boot only.
+  status  Read current RustDesk desktop/service status. Starts nothing.
+  stop    Stop the RustDesk desktop/server supervisor. Leaves KSU, DNS,
+          OverlayFS, DISU and other core services untouched.
+  check   Verify prerequisites without starting or changing services.
+
+This is a manual post-authentication command. Do not add it to Termux:Boot.
+EOF
+}
+
+fail() { printf 'INITRDKNH=FAIL reason=%s\n' "$*" >&2; exit 1; }
+
+resolve_rust_init() {
+  if [[ ! -x "$RUST_INIT" ]]; then
+    [[ -f "$RUST_INIT_SOURCE" ]] || fail "rust-init missing at $RUST_INIT and source missing at $RUST_INIT_SOURCE"
+    [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing from $RUST_REPO"
+    install -m 700 "$RUST_INIT_SOURCE" "$RUST_INIT"
+    printf 'RUST_INIT_INSTALLED=YES path=%s\n' "$RUST_INIT"
+  fi
+  [[ -x "$RUST_INIT" ]] || fail "rust-init is not executable"
+  [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing"
+  # Guard against accidentally replacing the manual current-boot authorization model.
+  grep -Fq 'authorized_boot_id' "$RUST_INIT" || fail "rust-init lacks current-boot authorization gate"
+  grep -Fq 'current_boot' "$RUST_INIT" || fail "rust-init lacks boot identity check"
+}
+
+run_core_init() {
+  [[ -x "$CORE_INIT" ]] || fail "core manual initializer ~/init is missing or not executable"
+  printf 'CORE_INIT=START\n'
+  "$CORE_INIT"
+  printf 'CORE_INIT=PASS\n'
+}
+
+case "$ACTION" in
+  check)
+    [[ -x "$CORE_INIT" ]] || fail "~/init missing or not executable"
+    resolve_rust_init
+    printf 'INITRDKNH_CHECK=PASS\n'
+    printf 'AUTOSTART=DISABLED_BY_DESIGN\n'
+    ;;
+  status)
+    resolve_rust_init
+    exec "$RUST_INIT" status
+    ;;
+  stop)
+    resolve_rust_init
+    exec "$RUST_INIT" stop
+    ;;
+  start)
+    run_core_init
+    resolve_rust_init
+    printf 'RUSTDESK_MANUAL_AUTHORIZATION=STARTING_FOR_CURRENT_BOOT\n'
+    "$RUST_INIT" start
+    printf 'INITRDKNH=PASS\n'
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    usage >&2
+    fail "unknown action: $ACTION"
+    ;;
+esac
