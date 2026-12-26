@@ -15,3 +15,15 @@ grep -q 'Disable the unused scrap Wayland' "$WF"
 echo "RUSTDESK_NO_SYSV_PATCH_STATIC=PASS"
 grep -q 'rustdesk-src/Cargo.lock' "$WF"
 grep -q 'Normalize generated bridge artifact layout' "$WF"
+INSTALL="$ROOT/scripts/install-rustdesk-no-sysv-library.sh"
+grep -q 'ALLOW_RUSTDESK_LIBRARY_REPLACE' "$INSTALL"
+grep -q 'readelf -h' "$INSTALL"
+grep -q 'ldd' "$INSTALL"
+grep -q 'rollback_stock' "$INSTALL"
+bash -n "$INSTALL"
+set +e
+ALLOW_RUSTDESK_LIBRARY_REPLACE=NO "$INSTALL" >/dev/null 2>&1
+rc=$?
+set -e
+test "$rc" -eq 20
+echo "RUSTDESK_INSTALL_GUARD_STATIC=PASS"

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HOME_TERMUX="${HOME_TERMUX:-$HOME}"
+ROOTFS="${RUSTDESK_ROOTFS:-/data/local/tmp/kali/rootfs}"
+TARGET="$ROOTFS/usr/share/rustdesk/lib/librustdesk.so"
+BACKUP="$HOME_TERMUX/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226"
+SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroot-supervisor.sh"
+STOCK_SHA256="53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c"
+
+ARTIFACT="${1:-}"
+EXPECTED_SHA256="${2:-}"
+if [[ "${ALLOW_RUSTDESK_LIBRARY_REPLACE:-}" != "YES" ]]; then
+  echo "BLOCKED: set ALLOW_RUSTDESK_LIBRARY_REPLACE=YES after reviewing the verified backup."
+  exit 20
+fi
+if [[ -z "$ARTIFACT" || ! -f "$ARTIFACT" ]]; then
+  echo "Usage: ALLOW_RUSTDESK_LIBRARY_REPLACE=YES $0 /path/to/librustdesk.so <expected-sha256>"
+  exit 64
+fi
+case "$ARTIFACT" in *[!A-Za-z0-9_./-]*)
+  echo "BLOCKED: artifact path must not contain shell metacharacters or whitespace."
+  exit 64
+esac
+if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "BLOCKED: expected SHA-256 must be 64 lowercase hex characters."
+  exit 64
+fi
+if [[ ! -x "$SUPERVISOR" || ! -f "$TARGET" || ! -f "$BACKUP" ]]; then
+  echo "BLOCKED: supervisor, installed target, or verified stock backup is missing."
+  exit 21
+fi
+
+artifact_sha="$(sha256sum "$ARTIFACT" | awk '{print $1}')"
+target_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
+backup_sha="$(sha256sum "$BACKUP" | awk '{print $1}')"
+printf 'ARTIFACT_SHA256=%s\nTARGET_SHA256=%s\nBACKUP_SHA256=%s\n' "$artifact_sha" "$target_sha" "$backup_sha"
+
+if [[ "$artifact_sha" != "$EXPECTED_SHA256" ]]; then
+  echo "BLOCKED: downloaded artifact hash does not match the supplied workflow hash."
+  exit 22
+fi
+if [[ "$backup_sha" != "$STOCK_SHA256" ]]; then
+  echo "BLOCKED: stock backup hash mismatch."
+  exit 23
+fi
+if [[ "$target_sha" == "$EXPECTED_SHA256" ]]; then
+  echo "RUSTDESK_LIBRARY_ALREADY_INSTALLED=YES"
+  exit 0
+fi
+if [[ "$target_sha" != "$STOCK_SHA256" ]]; then
+  echo "BLOCKED: installed library differs from both the stock baseline and candidate."
+  exit 24
+fi
+
+CANDIDATE="$ROOTFS/root/librustdesk.so.candidate"
+OWNER="$(stat -c '%u' "$TARGET")"
+GROUP="$(stat -c '%g' "$TARGET")"
+MODE="$(stat -c '%a' "$TARGET")"
+
+run_root() { su -M -c "$1"; }
+rollback_stock() {
+  echo "ROLLBACK: restoring verified stock RustDesk library."
+  run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"
+  "$SUPERVISOR" stop >/dev/null 2>&1 || true
+  "$SUPERVISOR" start >/dev/null 2>&1 || true
+}
+
+cleanup() { run_root "rm -f '$CANDIDATE'" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+# Stage and inspect the candidate inside the Kali rootfs before touching the live file.
+run_root "cp '$ARTIFACT' '$CANDIDATE' && chown 0:0 '$CANDIDATE' && chmod 600 '$CANDIDATE'"
+elf_header="$(run_root "chroot '$ROOTFS' /usr/bin/readelf -h /root/librustdesk.so.candidate")"
+if ! grep -q 'Machine:.*AArch64' <<<"$elf_header"; then
+  echo "BLOCKED: candidate ELF is not AArch64."
+  exit 25
+fi
+deps="$(run_root "chroot '$ROOTFS' /usr/bin/env LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib /usr/bin/ldd /root/librustdesk.so.candidate")"
+printf '%s\n' "$deps"
+if grep -q 'not found' <<<"$deps"; then
+  echo "BLOCKED: candidate has unresolved runtime libraries."
+  exit 26
+fi
+
+# Atomic replacement; stock backup remains outside the application directory.
+run_root "cp '$ARTIFACT' '$TARGET.new' && chown $OWNER:$GROUP '$TARGET.new' && chmod $MODE '$TARGET.new' && mv -f '$TARGET.new' '$TARGET'"
+installed_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
+if [[ "$installed_sha" != "$EXPECTED_SHA256" ]]; then
+  rollback_stock
+  echo "FAIL: installed hash mismatch; stock library restored."
+  exit 27
+fi
+
+# Restart only the RustDesk chroot supervisor; VNC/X11 and loopback rendezvous stay up.
+"$SUPERVISOR" stop >/dev/null 2>&1 || true
+sleep 1
+if ! "$SUPERVISOR" start; then
+  rollback_stock
+  echo "FAIL: RustDesk supervisor did not start; stock library restored."
+  exit 28
+fi
+sleep 3
+status="$("$SUPERVISOR" status 2>&1 || true)"
+printf '%s\n' "$status"
+if ! grep -q 'RUSTDESK_SERVER=RUNNING' <<<"$status"; then
+  rollback_stock
+  echo "FAIL: RustDesk server not healthy; stock library restored."
+  exit 29
+fi
+
+echo "RUSTDESK_LIBRARY_INSTALL=PASS"
+echo "INSTALLED_SHA256=$installed_sha"
+echo "STOCK_BACKUP=$BACKUP"
+echo "FIRST_FRAME=NOT_YET_VERIFIED"

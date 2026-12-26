@@ -388,7 +388,7 @@ The Android client message `Connected, waiting for image...` is caused by host-s
 
 ### Deployment safety gate
 
-The first ARM64 build attempt stopped at package installation: the unused GStreamer/PipeWire Wayland dependencies could not resolve `libunwind-dev`. Because this device uses the TigerVNC/X11 backend, the workflow now disables the unused `scrap/wayland` capture feature in its temporary upstream checkout and installs only X11 build dependencies. A second build run is pending. The custom `.so` has **not** yet been built, downloaded, installed, or executed. The current installed `/usr/share/rustdesk/lib/librustdesk.so` baseline is 49,014,064 bytes, ELF64 AArch64, SHA-256 `53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c`. A byte-for-byte stock backup is verified at `~/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226`; `cmp` and SHA-256 both match the installed library. The live app library remains untouched. Install only after the ARM64 build completes and its ELF machine type and SHA-256 are verified. Restart the supervised RustDesk server, then require a new log without `Failed to create capturer` and a visibly rendered first frame in the Android app. Do not alter the permanent password, trust state, hbbs/hbbr keys, or loopback-only ports during this test.
+The first ARM64 build attempt stopped at package installation: the unused GStreamer/PipeWire Wayland dependencies could not resolve `libunwind-dev`. Because this device uses the TigerVNC/X11 backend, the workflow now disables the unused `scrap/wayland` capture feature in its temporary upstream checkout and installs only X11 build dependencies. A second build run is pending. `scripts/install-rustdesk-no-sysv-library.sh` is staged as the guarded deployment path. It requires explicit `ALLOW_RUSTDESK_LIBRARY_REPLACE=YES`, checks the artifact SHA-256 and AArch64 ELF header, checks runtime dependencies with `ldd`, confirms the stock target and backup hashes, atomically replaces only `librustdesk.so`, restarts only the RustDesk chroot supervisor, and restores the stock backup if the server does not return healthy. The first-frame check remains a separate acceptance gate. The custom `.so` has **not** yet been built, downloaded, installed, or executed. The current installed `/usr/share/rustdesk/lib/librustdesk.so` baseline is 49,014,064 bytes, ELF64 AArch64, SHA-256 `53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c`. A byte-for-byte stock backup is verified at `~/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20261226`; `cmp` and SHA-256 both match the installed library. The live app library remains untouched. Install only after the ARM64 build completes and its ELF machine type and SHA-256 are verified. Restart the supervised RustDesk server, then require a new log without `Failed to create capturer` and a visibly rendered first frame in the Android app. Do not alter the permanent password, trust state, hbbs/hbbr keys, or loopback-only ports during this test.
 
 ### Updated acceptance status
 
@@ -403,3 +403,36 @@ The first ARM64 build attempt stopped at package installation: the unused GStrea
 | Patched ARM64 library build | `NOT_PROVEN` |
 | Patched library deployment / runtime capture | `NOT_PROVEN` |
 | Android first frame, input, reconnect, soak, reboot persistence | `NOT_PROVEN` |
+
+
+## Android X11 capture blocker — SysV IPC unavailable (2026-12-26)
+
+**Current state: ROOT CAUSE VERIFIED_BY_EXECUTION; patched ARM64 library build PROPOSED; end-to-end image delivery NOT_PROVEN.**
+
+The Android RustDesk app now reaches Connected, waiting for image... after a fresh peer retry. The rendezvous/relay configuration is correct: Android app and Kali RustDesk2.toml both point to 127.0.0.1:21116 / 127.0.0.1:21117, and their configured public-key fingerprints match the local hbbs public key. The BROCCOLI_RD_LOCAL firewall chain accepts loopback and drops non-loopback traffic. The earlier one-off rendezvous error occurred during the service restart; a subsequent fresh peer attempt connected.
+
+The remaining failure is the Linux screen-capture backend, not authentication, relay, or hardware codec selection:
+
+- RustDesk server log repeatedly reports Failed to create capturer while starting monitor0 video service.
+- Direct SysV IPC probe from the same KSU/chroot execution context: shmget(IPC_PRIVATE, 3686400, IPC_CREAT|0777) returns ENOSYS (Function not implemented). The Android kernel does not provide the SysV shared-memory syscall required by RustDesk 1.5.5's X11 scrap capturer.
+- The X server itself is healthy: xdpyinfo succeeds, MIT-SHM extension is advertised, X11 windows are present, and xwd -root successfully captured the 1280×720 root window.
+- A separate direct XCB core xcb_get_image probe succeeded without SysV IPC and returned 3,686,400 bytes of nonzero framebuffer data. This proves a non-SysV X11 capture path is available.
+- Hardware codec and AV1 testing are disabled in RustDesk2.toml (enable-hwcodec=N, av1-test=N); RustDesk selected VP8. The capturer fails before video encoding, so changing codecs alone cannot fix the blank session.
+
+### Targeted compatibility patch
+
+The committed compatibility patch is patches/rustdesk-1.5.5-android-no-sysv-shm.patch. It adds an XCB core GetImage fallback when shmget/shmat are unavailable, including per-row stride handling, while preserving the existing MIT-SHM fast path on normal Linux hosts. The exact upstream RustDesk 1.5.5 source commit c8fcee54fa301850cbe22190e0c2dc38ba4f67bf is pinned in .github/workflows/rustdesk-android-no-sysv-capture.yml.
+
+The workflow uses a bridge-generation job followed by a native ARM64 build job. It rebuilds only librustdesk.so, leaving the installed Flutter runner and Dart bridge unchanged. Static assertions are in tests/rustdesk-no-sysv-patch-static.sh. GitHub Actions run 51994781660 is currently pending; build success, artifact download, and runtime deployment are not yet verified. The existing installed librustdesk.so remains untouched.
+
+### Separate findings
+
+- The earlier desktop-offline/restart loop was caused by a supervisor health-check false negative: the tray process was excluded from GUI detection, so the supervisor repeatedly reconciled the desktop and killed/recreated VNC display :1. The process matcher now counts the RustDesk --tray process; rust-init status reports server, IPC, GUI, X11 display, VNC, and local ports ready.
+- The previous five-minute soak harness used unprivileged ps, which cannot enumerate the KSU-owned processes. That run is INVALID_TEST_HARNESS, not evidence of an OOM kill. tests/nethunter-rustdesk-soak.py now queries process IDs through su -M; a corrected soak is running separately.
+- /dev/fuse is present on the Android host but is not accessible from the Kali chroot under the current SELinux label while SELinux is Enforcing. This is a separate clipboard/file-transfer limitation, not the screen-capture root cause. No global SELinux mode change was made, and no inaccessible device node is reported as ready.
+
+### Remaining acceptance
+
+- GitHub Actions patch test and ARM64 library build: NOT_PROVEN.
+- Atomic deployment with stock-library backup and ldd/symbol verification: NOT_PROVEN.
+- Android desktop image, mouse, keyboard, reconnect, and post-reboot ~/rust-init acceptance: NOT_PROVEN.
