@@ -38,6 +38,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ca-certificates clang cmake curl gcc git g++ libclang-dev libgtk-3-dev llvm-dev nasm ninja-build pkg-config wget
 
+      - name: Provide libyuv pkg-config metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ubuntu Jammy's libyuv-dev package does not ship libyuv.pc.
+          sudo mkdir -p /usr/lib/aarch64-linux-gnu/pkgconfig
+          sudo tee /usr/lib/aarch64-linux-gnu/pkgconfig/libyuv.pc > /dev/null <<'EOF'
+          prefix=/usr
+          libdir=${prefix}/lib/aarch64-linux-gnu
+          includedir=${prefix}/include
+          Name: libyuv
+          Description: YUV conversion and scaling
+          Version: 0.0
+          Libs: -L${libdir} -lyuv
+          Cflags: -I${includedir}
+          EOF
+          pkg-config --libs --cflags libyuv
+          ls -l /usr/lib/aarch64-linux-gnu/libyuv*
+          if [ -f /usr/lib/aarch64-linux-gnu/libyuv.a ]; then
+            echo "LIBYUV_STATIC=1" >> "$GITHUB_ENV"
+            echo "LIBYUV_LINKAGE=static" >> "$GITHUB_ENV"
+          else
+            echo "LIBYUV_LINKAGE=dynamic" >> "$GITHUB_ENV"
+          fi
+
       - name: Install Rust 1.75
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
@@ -166,7 +191,7 @@ jobs:
             echo "TARGET=aarch64-unknown-linux-gnu"
             echo "FEATURES=default,flutter,unix-file-copy-paste,linux-pkg-config"
             echo "PATCH=XCB-GetImage-fallback"
-            echo "LIBYUV_LINKAGE=static"
+            echo "LIBYUV_LINKAGE=${LIBYUV_LINKAGE:-dynamic}"
             echo "BUILD_RUST=$(rustc --version)"
           } > ../rustdesk-artifact/build-manifest.txt
           cat ../rustdesk-artifact/librustdesk.so.sha256
