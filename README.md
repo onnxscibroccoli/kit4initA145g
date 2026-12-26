@@ -97,7 +97,6 @@ SamsungRootKit v1.0.0 (used in the confirmed working procedure) embeds the prope
 | **KernelSU-Next** | `KernelSU_Next_v3.4.0_33294.apk` | `ksud-samsung-multi-kdp-next` | `com.rifsxd.ksunext` |
 
 These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit (u:r:init:s0) the primary path is user-space OverlayFS rather than kernel-level KernelSU, but the SamsungRootKit-first procedure is what provided stable sessions on this firmware.
-
 ### Key Observations
 
 - OverlayFS present in `/proc/filesystems` (`nodev overlay`).
@@ -197,7 +196,6 @@ The already-deployed `/system/etc/hosts` file is read directly. No hosts file co
 ### IPv4 REDIRECT — end-to-end after DoT integration
 
 A raw DNS query was issued from the netd domain to `1.1.1.1:53`, not to the local resolver. The dedicated IPv4 REDIRECT chain delivered it to dnsmasq, which matched the deployed hosts file and returned the block response.
-
 Observed response:
 - transaction ID: `0x1234`;
 - DNS RCODE: 0;
@@ -297,8 +295,7 @@ Tests:
 - a following successful netd invocation worked;
 - auto-label `/system/bin/id` transitioned to toolbox and exited 0;
 - `dexec-safe.sh` passed exit-0, exit-23, and argument-with-spaces tests;
-- the wrapper caps retries at 12 and does not retry after a child has started;
-- the `~/init` hook exports the stable DEXEC binary and `~/bin` path; optional `~/init --dns` starts the resolver stack. The hook passed `bash -n`; the resolver orchestrator was tested directly.
+- the wrapper caps retries at 12 and does not retry after a child has started;- the `~/init` hook exports the stable DEXEC binary and `~/bin` path; optional `~/init --dns` starts the resolver stack. The hook passed `bash -n`; the resolver orchestrator was tested directly.
 
 ### Startup orchestration repair
 
@@ -398,7 +395,6 @@ Important: the current production module package store validates and stages ZIPs
 A separate provider adapter now performs a filesystem-only candidate probe for Magisk and KernelSU and, when a candidate is detected, exposes an explicit confirmed handoff to the provider's own installer CLI. Magisk uses magisk --install-module; KernelSU uses ksud module install. DISU rechecks staged package identity and SHA-256 before delegation, captures provider output in a root-private log, and does not execute provider scripts itself. The probe is not a runtime health check; the response explicitly says runtime_install=not_verified. No module has yet been installed on the Galaxy A14 through this adapter. See docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and disu/README.md.
 
 ### 2026-12-20 provider adapter validation update
-
 The new provider adapter and Manager UI compile path are covered by local Java 8 lint-as-error tests; provider fake-executable tests, module archive safety tests, and broker request-queue tests passed. On-device, a synthetic no-op ZIP passed the production DISU inert-store lifecycle (stage/list/inspect/metadata enable-disable/remove), and its install/service hook sentinel remained absent. The fixture was removed and the store returned to empty. Privileged preflight confirmed no Magisk or KernelSU binaries/module root on this A14, so actual provider installation remains unavailable on this device. No third-party module was installed.
 
 ### Build and device acceptance closure — 2026-12-20
@@ -498,7 +494,6 @@ Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, i
 
 
 ### Sui current-boot gate — 2026-12-24
-
 NeoZygisk reports its monitor and Zygote64 healthy and lists Sui as its active module, and KernelSU reports both modules enabled. However, the Sui supervisor is still waiting for injection into the current SystemServer. Its persisted handoff boot ID is stale relative to the current kernel boot ID. Sui Binder/permission acceptance remains NOT_PROVEN. No framework restart or reboot was attempted; see [current-boot Sui diagnosis](docs/ZYGISK-RUNTIME-ACCEPTANCE.md).
 
 
@@ -598,7 +593,6 @@ Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemS
 
 
 ### Post-staging verification — 2026-12-24
-
 - Device read-only verifier: `pass=14 not_proven=7 fail=0`. It correctly distinguishes the staged v2.4-301 candidate from the still-running v2.4-289 tracer and reports current SystemServer/Sui Binder acceptance as NOT_PROVEN.
 - KernelSU LKM/DEX/libksud/script CI run [#51690252206](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51690252206): **4/4 jobs successful**.
 - No framework restart or reboot. The candidate remains staged for KernelSU-supported activation; external-SD rollback archive is verified.
@@ -626,3 +620,7 @@ The latest live RDC/Shizuku probe found Android boot completed and SELinux enfor
 ## Local NetHunter RustDesk (feature branch)
 
 The local-only RustDesk Server OSS implementation for the SM-A146U is developed on [`feat/nethunter-rustdesk-local`](https://github.com/onnxscibroccoli/kit4initA145g/tree/feat/nethunter-rustdesk-local). See [the deployment runbook](docs/NETHUNTER-RUSTDESK-LOCAL.md), [the 2026-12-26 Android memory/RDC investigation](docs/ANDROID-MEMORY-RDC-INVESTIGATION-20261226.md), [Termux service manager](scripts/nethunter-rustdesk-local.sh), and [checksum-verified ARM64 server installer](scripts/nethunter-rustdesk-install-server.sh), plus the [Kali ARM64 desktop-client installer](scripts/nethunter-rustdesk-install-client.sh). The PRoot permission helper changes directory group access only and keeps a restore manifest. This feature is isolated from the baseline `~/init` and does not enable external RustDesk access.
+
+## Android RustDesk and process-pressure follow-up — 2026-12-26
+
+Fresh SM-A146U verification, RustDesk server state, Android consent gates, Kali client blockers, OOM guard measurements, and the RDC duplicate-process investigation are recorded in [the follow-up acceptance report](docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md). The RustDesk server and local-only firewall pass; Android Share Screen/Input consent, Kali client installation, KeX session, end-to-end connection, and stable single-instance RDC cleanup remain explicit acceptance gates. Keep PR #10 in draft until these gates pass.
