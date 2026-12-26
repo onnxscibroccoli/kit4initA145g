@@ -8,6 +8,18 @@ BACKUP="$HOME_TERMUX/.local/share/rustdesk-backups/librustdesk.so.stock-1.5.5-20
 SUPERVISOR="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-chroot-supervisor.sh"
 STOCK_SHA256="53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c"
 
+for path_value in "$HOME_TERMUX" "$ROOTFS"; do
+  case "$path_value" in
+    /*) ;;
+    *) echo "BLOCKED: HOME_TERMUX and RUSTDESK_ROOTFS must be absolute paths."; exit 64 ;;
+  esac
+  case "$path_value" in
+    *[!A-Za-z0-9_./-]*) echo "BLOCKED: HOME_TERMUX and RUSTDESK_ROOTFS must not contain shell metacharacters or whitespace."; exit 64 ;;
+  esac
+done
+
+run_root() { su -M -c "$1"; }
+
 if [[ "${ALLOW_RUSTDESK_STOCK_ROLLBACK:-}" != "YES" ]]; then
   echo "BLOCKED: set ALLOW_RUSTDESK_STOCK_ROLLBACK=YES to authorize stock-library restoration."
   exit 20
@@ -25,6 +37,19 @@ if [[ "$backup_sha" != "$STOCK_SHA256" ]]; then
   exit 22
 fi
 if [[ "$target_sha" == "$STOCK_SHA256" ]]; then
+  status="$("$SUPERVISOR" status 2>&1 || true)"
+  printf '%s\\n' "$status"
+  for required in \
+    'RUSTDESK_SERVER=RUNNING' \
+    'RUSTDESK_MAIN_IPC=READY' \
+    'RUSTDESK_GUI=RUNNING' \
+    'RUSTDESK_DISPLAY=READY' \
+    'RUSTDESK_APPINDICATOR=READY'; do
+    if ! grep -qF "$required" <<<"$status"; then
+      echo "BLOCKED: stock library is installed but health marker is missing: $required"
+      exit 30
+    fi
+  done
   echo "RUSTDESK_STOCK_ALREADY_INSTALLED=YES"
   exit 0
 fi
@@ -32,14 +57,22 @@ fi
 OWNER="$(stat -c '%u' "$TARGET")"
 GROUP="$(stat -c '%g' "$TARGET")"
 MODE="$(stat -c '%a' "$TARGET")"
-run_root() { su -M -c "$1"; }
-
 # Stop only RustDesk. Keep the XFCE/VNC display and local rendezvous/relay untouched.
 if ! "$SUPERVISOR" stop; then
   echo "BLOCKED: RustDesk did not stop cleanly; stock file was not replaced."
   exit 26
 fi
-run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"
+if ! run_root "cp '$BACKUP' '$TARGET.rollback' && chown $OWNER:$GROUP '$TARGET.rollback' && chmod $MODE '$TARGET.rollback' && mv -f '$TARGET.rollback' '$TARGET'"; then
+  run_root "rm -f '$TARGET.rollback'" >/dev/null 2>&1 || true
+  if "$SUPERVISOR" start; then
+    echo "RUSTDESK_RESTART_AFTER_ROLLBACK_FAILURE=ATTEMPTED"
+    "$SUPERVISOR" status 2>&1 || true
+  else
+    echo "RUSTDESK_RESTART_AFTER_ROLLBACK_FAILURE=FAILED"
+  fi
+  echo "FAIL: stock swap failed; existing live library was retained and RustDesk restart was attempted."
+  exit 27
+fi
 restored_sha="$(sha256sum "$TARGET" | awk '{print $1}')"
 if [[ "$restored_sha" != "$STOCK_SHA256" ]]; then
   echo "FAIL: stock restoration hash mismatch."
