@@ -622,3 +622,43 @@ See [late-load activation and persistence record](notes/neozygisk-activation-202
 ### Post-boot root bridge status (2026-12-24)
 
 The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
+
+## Kali chroot device nodes and Firefox NSS
+
+Firefox ESR's network failure in the Kali chroot was traced to an incomplete
+/dev view: /dev/null was a regular file and /dev/zero, /dev/random, and
+/dev/urandom were not usable character devices. NSS/Firefox then failed to
+create socket transports (rv=804b0033, NS_ERROR_UNKNOWN_SOCKET_TYPE). This
+was not a general Android cellular-route, DNS-resolution, or CA trust failure:
+Kali curl already completed verified HTTPS requests.
+
+The manual KSU services initializer now calls
+scripts/ensure-kali-chroot-devices.sh after KSU root verification and before
+DNS startup. Its root helper bind-mounts only Android /dev/null, /dev/zero,
+/dev/random, and /dev/urandom into the existing Kali rootfs. It does not
+restart RustDesk, unmount the chroot, alter firewall rules, or install a boot
+hook. The hook runs only through the existing manual ~/init / ~/initrdknh path.
+
+Firefox's existing profile is kept intact. Its user.js now pins
+network.proxy.type=0 (direct connection) and network.trr.mode=5 (use the
+rootfs resolver instead of Firefox DoH). The Kali resolver remains
+1.1.1.1 and 1.0.0.1 while Broccoli DNS is in a separate, verified state.
+Do not redirect Kali to 127.0.0.1 until the Broccoli DNS listener on port 53
+and its upstream have passed the DNS integration test.
+
+Validation on 2026-12-26:
+- KALI_CHROOT_DEVICE_BIND=PASS from the live root helper.
+- KALI_CHROOT_DEVICE_NODES_STATIC=PASS.
+- Firefox ESR rendered the Google home page in the RustDesk-visible X11 desktop
+  using the preserved user profile.
+- Firefox log count for rv=804b0033: zero after the device-node bind.
+- The browser completed network requests (OnStopRequest status=0).
+- Broccoli DNS startup is NOT VERIFIED: the existing IPv6-hosts integrity
+  check rejected generated output hash
+  425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4.
+  The approved hosts source was not modified. The DoT proxy alone was observed
+  on 127.0.0.1:5354; ports 53 and 5353 were not active at the time of the
+  check. Firefox therefore stays on the direct rootfs resolver to avoid a
+  dependency on an incomplete DNS stack.
+- Reboot persistence has not yet been tested. The helper is wired into the
+  next manual KSU init; no automatic boot launch was added.
