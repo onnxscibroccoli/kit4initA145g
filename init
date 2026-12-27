@@ -433,6 +433,12 @@ print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopb
 PY
 status_class already-healthy "DNS functional queries passed"
 
+# Switch Kali to the filtered local port-53 resolver only after it passes
+# blocked A/AAAA and ordinary-domain tests. Public DNS remains as failover.
+KALI_DNS_HELPER="$SCRIPT_DIR/scripts/configure-kali-resolver.sh"
+[ -x "$KALI_DNS_HELPER" ] || fail "Kali DNS configuration helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" bash "$KALI_DNS_HELPER" || fail "Kali DNS resolver verification/configuration failed"
+
 # Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
 # For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
 # JNI library and control client through the already-initialized DirtyInit relay,
