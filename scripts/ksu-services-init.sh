@@ -77,6 +77,8 @@ fi
 [ "$MODE" = "Permissive" ] || { echo "Unexpected SELinux mode: $MODE" >&2; exit 77; }
 "$SU_BIN" -M -c "test -f '$IMAGE'" || { echo "Scratch image missing: $IMAGE" >&2; exit 69; }
 export KSU_SU_BIN="$SU_BIN"
+# Restore Android character devices required by NSS/Firefox before DNS services.
+bash "$SCRIPT_DIR/ensure-kali-chroot-devices.sh"
 export BROCCOLI_INIT_PROFILE=full
 export BROCCOLI_DIRTYINIT_BIN="$SCRIPT_DIR/dirtyinit-ksu-wrapper"
 export BROCCOLI_DEXEC_BIN="$SCRIPT_DIR/dexec-ksu-wrapper"
