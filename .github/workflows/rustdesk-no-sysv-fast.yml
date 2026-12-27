@@ -2,11 +2,13 @@ name: RustDesk ARM64 build using verified bridge artifact
 # Trigger ARM64 capture build when this workflow or the capture patch changes.
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feat/nethunter-rustdesk-local
     paths:
       - .github/workflows/rustdesk-no-sysv-fast.yml
+      - patches/rustdesk-1.5.5-android-no-sysv-shm.patch
 
 permissions:
   contents: read
