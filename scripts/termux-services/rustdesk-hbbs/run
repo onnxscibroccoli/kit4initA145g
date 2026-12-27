@@ -1,0 +1,55 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Runit-managed hbbs. The daemon is gated by the current-boot manual auth marker.
+set -eu
+HOME_TERMUX="/data/data/com.termux/files/home"
+BASE="$HOME_TERMUX/.local/share/broccoli-local-remote"
+SERVER_DIR="$BASE/server"
+LOG_DIR="$BASE/logs"
+STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
+AUTH_FILE="$STATE_DIR/authorized_boot_id"
+BIN="$HOME_TERMUX/.local/libexec/rustdesk-server/hbbs"
+mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
+exec >> "$LOG_DIR/hbbs.log" 2>&1
+
+authorized() {
+  current="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
+  [ -n "$current" ] && [ "$auth" = "$current" ]
+}
+
+child=""
+stop_child() {
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap stop_child TERM INT HUP
+
+[ -x "$BIN" ] || { echo "HBBS_BINARY=MISSING path=$BIN"; exit 69; }
+echo "HBBS_GATE=WAITING_FOR_CURRENT_BOOT_AUTH"
+while ! authorized; do sleep 5; done
+
+echo "HBBS_GATE=AUTHORIZED boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+cd "$SERVER_DIR"
+export RUST_LOG=info
+export ALWAYS_USE_RELAY=N
+"$BIN" -p 21116 -r 127.0.0.1:21117 &
+child=$!
+while kill -0 "$child" 2>/dev/null; do
+  if ! authorized; then
+    echo "HBBS_GATE=REVOKED stopping_pid=$child"
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+    child=""
+    exit 0
+  fi
+  sleep 2
+done
+if wait "$child"; then rc=0; else rc=$?; fi
+child=""
+if ! authorized; then exit 0; fi
+echo "HBBS_EXIT=UNEXPECTED rc=$rc"
+exit "$rc"
