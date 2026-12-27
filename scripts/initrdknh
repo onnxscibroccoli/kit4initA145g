@@ -28,9 +28,9 @@ EOF
 fail() { printf 'INITRDKNH=FAIL reason=%s\n' "$*" >&2; exit 1; }
 
 resolve_rust_init() {
+  [[ -f "$RUST_INIT_SOURCE" && -x "$RUST_INIT_SOURCE" ]] || fail "canonical rust-init implementation missing/not executable: $RUST_INIT_SOURCE"
   if [[ ! -e "$RUST_INIT" ]]; then
     [[ "$ACTION" == "start" ]] || fail "rust-init missing; install the project scripts before using status/stop"
-    [[ -f "$RUST_INIT_SOURCE" ]] || fail "rust-init source missing at $RUST_INIT_SOURCE"
     [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing from $RUST_REPO"
     install -m 700 "$RUST_INIT_SOURCE" "$RUST_INIT"
     printf 'RUST_INIT_INSTALLED=YES path=%s\n' "$RUST_INIT"
@@ -38,8 +38,10 @@ resolve_rust_init() {
     fail "existing rust-init path is not a regular executable; preserving it for inspection"
   fi
   [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing"
-  grep -Fq 'authorized_boot_id' "$RUST_INIT" || fail "rust-init lacks current-boot authorization gate"
-  grep -Fq 'current_boot' "$RUST_INIT" || fail "rust-init lacks boot identity check"
+  # Validate the canonical implementation, not ~/rust-init: that path may be
+  # a safe delegating wrapper which intentionally contains no boot logic.
+  grep -Fq 'authorized_boot_id' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks current-boot authorization gate"
+  grep -Fq 'current_boot' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks boot identity check"
 }
 
 run_core_init() {
