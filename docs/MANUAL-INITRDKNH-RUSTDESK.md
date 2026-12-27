@@ -29,6 +29,26 @@ The command performs two ordered operations:
 
 The runit service may supervise/recover the desktop for the remainder of the authorized boot. After a reboot the boot ID changes, so an old authorization marker does not start RustDesk. The operator must invoke `~/initrdknh` again after authentication.
 
+## Desktop readiness and GUI policy
+
+The host supervisor no longer treats an open X11 socket as sufficient. Before launching the RustDesk host or GUI, it waits for the selected desktop profile to be ready:
+
+- `full`: `xfce4-session`, `xfwm4`, `xfsettingsd`, `xfce4-panel`, and `xfdesktop` processes, plus mapped panel/desktop windows.
+- `lean` or `minimal`: the window manager (`xfwm4` or `twm`).
+
+A healthy full desktop reports `RUSTDESK_DESKTOP=READY profile=full`; the RustDesk GUI reports `RUSTDESK_GUI=RUNNING`.
+
+The supervisor is headless by default. To request the GUI, set the rootfs policy file to `1`:
+
+```bash
+ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
+mkdir -p "$ROOTFS/root/.config"
+printf '1\\n' > "$ROOTFS/root/.config/rustdesk-spawn-gui"
+chmod 600 "$ROOTFS/root/.config/rustdesk-spawn-gui"
+```
+
+`RUSTDESK_LOW_MEM=1` overrides this policy and forces headless mode. The GUI policy only affects what happens after an explicit manual start; it does not install a boot hook or start RustDesk before authentication. The current handset uses the `full` profile and GUI policy `1`.
+
 ## Commands
 
 - `~/initrdknh check`: verify script prerequisites; starts nothing.
