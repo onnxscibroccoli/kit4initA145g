@@ -662,3 +662,23 @@ Validation on 2026-12-26:
   dependency on an incomplete DNS stack.
 - Reboot persistence has not yet been tested. The helper is wired into the
   next manual KSU init; no automatic boot launch was added.
+
+
+### Kali Firefox network and shared ad-block hosts
+
+The manual `~/init` flow first restores the Kali chroot device nodes required
+for NSS/Firefox, then verifies and activates the approved Android hosts bind.
+Immediately after the Android `/system/etc/hosts` SHA-256 is verified,
+`scripts/ensure-kali-chroot-hosts.sh` bind-mounts that same file over
+`/data/local/tmp/kali/rootfs/etc/hosts`. Kali's NSS configuration must retain
+`files` in its `hosts:` lookup order, so blocked names are rejected locally
+before DNS. This does not change Kali's resolver or upstream route; the
+existing `1.1.1.1` / `1.0.0.1` resolver remains available for ordinary names,
+so Firefox network access does not depend on the Broccoli DNS listener being
+healthy. The bind is re-established by the next manual `~/init` after reboot;
+no boot-time service or automatic server launch is added.
+
+The helper refuses to bind unless the Android source matches the approved
+SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+It does not replace the approved source, rewrite Kali's resolver, or bypass
+Broccoli DNS integrity checks.
