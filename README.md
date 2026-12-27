@@ -4,7 +4,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## Manual authenticated desktop initialization — `~/initrdknh`
 
-`~/initrdknh` is an operator-invoked post-authentication entrypoint, not an Android boot receiver or Termux:Boot hook. It preserves the existing `~/init` and `~/rust-init` entrypoints. The `check`, `status`, and `stop` actions do not start the desktop. Only an explicit `start` action runs the existing `~/init` bootstrap and then authorizes the RustDesk/Kali supervisor for the current kernel boot ID. The supervisor's per-boot authorization marker is invalid after reboot.
+`~/initrdknh` is an operator-invoked post-authentication entrypoint, not an Android boot receiver or Termux:Boot hook. It preserves the existing `~/init` and `~/rust-init` entrypoints. The `check`, `status`, and `stop` actions do not start the desktop. Only an explicit `start` action runs the existing `~/init` bootstrap and then authorizes the RustDesk rendezvous (`hbbs`), relay (`hbbr`), and Kali desktop supervisors for the current kernel boot ID. The runit service wrappers may be supervised while waiting, but the network daemons remain stopped until the marker matches the current boot. Revoking the marker stops the daemons; the marker is invalid after reboot.
 
 ```bash
 ~/initrdknh check   # prerequisite/safety checks; no startup
@@ -15,7 +15,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` implementation rather than requiring boot-marker code inside a delegating `~/rust-init` shim. It never overwrites an existing non-regular or non-executable `~/rust-init` path. Do not add `~/initrdknh start` to any boot hook.
 
-**2026-12-26 device verification:** `bash -n ~/initrdknh` and `~/initrdknh check` pass; the autostart guard passes. `~/initrdknh status` correctly reports `RUSTDESK_AUTHORIZED_THIS_BOOT=NO`, `RUSTDESK_SERVER=STOPPED`, and `RUSTDESK_GUI=NOT_RUNNING`. The explicit `start` action was not invoked, so no desktop/server startup was triggered by installation or validation.
+**2026-12-26 device verification:** the wrapper syntax, prerequisite check, and autostart guard pass. The initial audit found that the existing `hbbs` and `hbbr` runit entries were enabled without an authorization gate; the manual-gate service scripts and `rust-init` reconciliation now address this. Before the relay-gate deployment, the current-boot marker was absent while both network daemons were running. Final relay shutdown/gating verification is pending the on-device service-script installation. The explicit `start` action has not been invoked.
 
 ## NetHunter RustDesk local feature
 
