@@ -38,7 +38,12 @@ resolve_rust_init() {
     fail "existing rust-init path is not a regular executable; preserving it for inspection"
   fi
   [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing"
-  # Validate the canonical implementation, not ~/rust-init: that path may be
+  # Accept either the canonical script or the known home-level delegating shim.
+  if ! cmp -s "$RUST_INIT" "$RUST_INIT_SOURCE" &&
+     ! grep -Fq 'kit4initA145g-rustdesk/scripts/rust-init' "$RUST_INIT"; then
+    fail "existing ~/rust-init is not the canonical implementation or approved delegating shim; preserving it"
+  fi
+  # Validate the canonical implementation, not ~/rust-init: the latter may be
   # a safe delegating wrapper which intentionally contains no boot logic.
   grep -Fq 'authorized_boot_id' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks current-boot authorization gate"
   grep -Fq 'current_boot' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks boot identity check"
@@ -67,8 +72,8 @@ case "$ACTION" in
     exec "$RUST_INIT" stop
     ;;
   start)
-    run_core_init
     resolve_rust_init
+    run_core_init
     printf 'RUSTDESK_MANUAL_AUTHORIZATION=STARTING_FOR_CURRENT_BOOT\n'
     "$RUST_INIT" start
     printf 'INITRDKNH=PASS\n'
