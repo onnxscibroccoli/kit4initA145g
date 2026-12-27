@@ -17,6 +17,35 @@ The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` i
 
 **2026-12-26 post-reboot verification:** `bash tests/initrdknh-static.sh`, `~/initrdknh check`, `BROCCOLI_INIT_PROFILE=ksu-only ~/initrdknh start`, and `~/initrdknh status` pass on the current boot. HBBS/HBBR and ports 21116/21117, RustDesk server/main IPC/GUI, X11 display `:1`, full XFCE, TigerVNC `:1`/5901, and one PRoot launcher are ready. Startup remains manual; no boot hook was added. A remote peer did connect but first-frame delivery still fails with `encode fail: no valid frame`, so remote video/input/reconnect remain `NOT_PROVEN`. SysV `shmget` returns `ENOSYS`; standalone XCB GetImage succeeds. Instrumented ARM64 rebuild `52034584300` is in progress; no replacement library has been installed. See [the current acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md) and [manual recovery runbook](docs/MANUAL-INITRDKNH-RUSTDESK.md).
 
+## One-shot post-boot reinit — `~/krdnh`
+
+After a phone reboot (once SamsungRootKit and the manual DirtyInit step are done), open Termux and run one command:
+
+```bash
+~/krdnh
+```
+
+It brings back the proven-working Kali + RustDesk local stack from REPORT-017, and leaves anything that is already running alone:
+
+1. Takes a Termux wake lock when `termux-wake-lock` exists.
+2. Prints a warning if `/data` is 95% full or more, but keeps going.
+3. Starts `hbbs` (`127.0.0.1:21116`, `ALWAYS_USE_RELAY=N`) and `hbbr` (`127.0.0.1:21117`) from `~/.local/libexec/rustdesk-server/`, using the existing keys and database in `~/.local/share/broccoli-local-remote/server`. Skips either one if its port is already listening.
+4. Uses `su -M` to bind `/proc` (and `/sys` when possible) into `/data/local/tmp/kali/rootfs`, then applies the live PTY fix: mounts devpts on `<rootfs>/dev/pts` with `newinstance,mode=620,ptmxmode=666,gid=5` and links `<rootfs>/dev/ptmx -> pts/ptmx`. Skips either one if it is already in place.
+5. Starts the PRoot `Xvnc :1` desktop with the verified `kit-nethunter start --mode proot` + `vncserver :1` command, unless `:1` already answers.
+6. Starts the kernel-chroot `rustdesk --server` on `DISPLAY=:1`, unless it is already running.
+7. Prints a short status summary and the reminder `Open RustDesk app (Use WebSocket = OFF).`
+
+Options: `~/krdnh --status` (read-only), `~/krdnh --dry-run` (shows actions, changes nothing), `~/krdnh --restart` (stops and starts hbbs, hbbr, Xvnc :1 and rustdesk --server; keeps mounts and the PTY fix).
+
+Install from the repository checkout:
+
+```bash
+install -m 755 "$HOME/kit4initA145g-rustdesk/scripts/krdnh" "$HOME/krdnh"
+~/krdnh --status
+```
+
+`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. It does not write the runit boot-authorization marker, so it will not wake the `rustdesk-desktop` supervisor. Off-device test: `bash tests/krdnh-bist.sh`.
+
 ## NetHunter RustDesk local feature
 
 The X11 capture failure was addressed with the XCB GetImage fallback; its AArch64 library is installed, target-Kali `ldd` passes, all required XCB symbols are present, and the live RustDesk server maps the non-deleted installed library. XFCE/X11/VNC reports READY, and a root-window `xwd` capture succeeds. The RustDesk main GUI process was initially misreported as healthy because the supervisor counted the `--tray` child; the supervisor now excludes `--tray`, and the main GUI was started. The Android client still remains at Connecting. New runtime logs identify a separate transport blocker: RustDesk 1.5.5 requests relay at `127.0.0.1:21117`, then fails with `Failed to receive public key`, while hbbr logs the matching relay request. Host ID, loopback ports, and client/host/hbbs/hbbr public-key alignment have been checked. The installed hbbs/hbbr binaries are byte-for-byte the official 1.1.16 ARM64 release; that server source pins hbb_common `69cea8d`, which lacks KX-v1, while hbb_common `4aa4ed2` adds `KX_VERSION_LATEST=1` and transcript negotiation. Upstream issue #770 proposes the same dependency update and the single `IdPk` namespace move; it remains open. A source-pinned AArch64 musl build workflow now targets hbbs/hbbr only, preserving the existing key pair and ID database. The server binaries have not yet been replaced. The app remains disconnected and first frame/input/reconnect/reboot acceptance is NOT_PROVEN. See [KX-v1 relay root cause](docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md), [build workflow](.github/workflows/rustdesk-server-kxv1-arm64.yml), [import patch](patches/rustdesk-server-kxv1-hbb-common.patch), and [artifact/guard review](docs/RUSTDESK-ARTIFACT-AND-GUARD-REVIEW-20261226.md). Keep PR #10 in draft.

@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'scripts/initrdknh'
+      - 'scripts/krdnh'
+      - 'tests/krdnh-bist.sh'
       - 'tests/initrdknh-static.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
@@ -28,6 +30,8 @@ on:
     paths:
       - 'scripts/nethunter-rustdesk-*.sh'
       - 'scripts/initrdknh'
+      - 'scripts/krdnh'
+      - 'tests/krdnh-bist.sh'
       - 'tests/initrdknh-static.sh'
       - 'tests/nethunter-rustdesk-static.sh'
       - 'tests/nethunter-rustdesk-session-static.sh'
@@ -57,6 +61,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate manual initrdknh boot authorization contract
         run: bash tests/initrdknh-static.sh
+      - name: Validate one-shot krdnh post-boot reinit (fake-su BIST)
+        run: |
+          bash -n scripts/krdnh tests/krdnh-bist.sh
+          shellcheck -S warning scripts/krdnh tests/krdnh-bist.sh
+          bash tests/krdnh-bist.sh
       - name: Validate existing RustDesk scripts and local-only policy
         run: sh tests/nethunter-rustdesk-static.sh
       - name: Validate PRoot IPC daemon and password workflow

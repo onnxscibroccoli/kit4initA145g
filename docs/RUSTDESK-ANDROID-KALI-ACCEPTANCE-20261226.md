@@ -86,3 +86,7 @@ Mount/status observations: `/proc=OK`, `devpts=OK`, `/sys=MISSING`, `/dev=SKIPPE
 6. Optionally resolve `/dev/fuse`, logind/wakelock, and screen-blanking warnings without weakening authentication or exposing non-loopback listeners.
 
 No RustDesk IDs, passwords, server keys, or private tokens are included in this report.
+
+## Post-boot reinit command
+
+`scripts/krdnh` (installed as `~/krdnh`) applies the PTY/devpts repair above idempotently and starts hbbs, hbbr, the PRoot Xvnc :1 desktop and the kernel-chroot `rustdesk --server` only when they are not already running. `--status` and `--dry-run` are read-only. Device reboot acceptance is still NOT_PROVEN until it is run after a real reboot.
