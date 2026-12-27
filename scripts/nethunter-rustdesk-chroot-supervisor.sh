@@ -38,9 +38,64 @@ gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $
 # Enumerate every live RustDesk process so stop verifies server, GUI and tray are gone.
 rustdesk_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ {print $1}'; }
 ipc_ready() { [ -S "$IPC_HOST" ] && grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; }
+desktop_profile() {
+  local profile
+  profile="$(tr -dc 'a-z' < "$ROOTFS/root/.config/kali-desktop-profile" 2>/dev/null || true)"
+  case "$profile" in
+    full|lean|minimal) printf '%s' "$profile" ;;
+    *) printf 'lean' ;;
+  esac
+}
+proc_running() {
+  local wanted="$1"
+  ps -A -o pid,args | awk -v wanted="$wanted" -v self="$$" '
+    NR == 1 { next }
+    $1 != self {
+      cmd = $2
+      sub(/^.*\//, "", cmd)
+      if (cmd == wanted) found = 1
+    }
+    END { exit !found }
+  '
+}
+desktop_ready() {
+  local profile tree p
+  profile="$(desktop_profile)"
+  case "$profile" in
+    full)
+      for p in xfce4-session xfwm4 xfsettingsd xfce4-panel xfdesktop; do
+        proc_running "$p" || return 1
+      done
+      tree="$(chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 1s /usr/bin/xwininfo -root -tree 2>/dev/null)" || return 1
+      printf '%s\n' "$tree" | grep -Fq '"xfce4-panel"' || return 1
+      printf '%s\n' "$tree" | grep -Fq '"xfdesktop"' || return 1
+      ;;
+    lean|minimal)
+      proc_running xfwm4 || proc_running twm || return 1
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+  return 0
+}
 display_ready() {
   [ -S "$ROOTFS/tmp/.X11-unix/X1" ] || return 1
-  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 3s /usr/bin/xdpyinfo >/dev/null 2>&1
+  chroot "$ROOTFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/timeout 1s /usr/bin/xdpyinfo >/dev/null 2>&1 || return 1
+  desktop_ready
+}
+wait_display_ready() {
+  local n=0
+  while [ "$n" -lt 20 ]; do
+    if display_ready; then
+      echo "RUSTDESK_DESKTOP=READY profile=$(desktop_profile)"
+      return 0
+    fi
+    n=$((n+1))
+    sleep 0.5
+  done
+  echo "RUSTDESK_DESKTOP=NOT_READY profile=$(desktop_profile)"
+  return 1
 }
 mounted_at() {
   grep -Fq " $1 " "${SUPERVISOR_MOUNTS:-/proc/mounts}"
@@ -148,7 +203,7 @@ ensure_proc() {
 start_server() {
   local pid n
   ensure_proc
-  display_ready || { echo "RUSTDESK_SERVER=BLOCKED_DISPLAY_NOT_READY"; return 1; }
+  wait_display_ready || { echo "RUSTDESK_SERVER=BLOCKED_DESKTOP_NOT_READY"; return 1; }
   mkdir -p "$ROOTFS/tmp/RustDesk-0" "$ROOTFS/root" "$ROOTFS/tmp/runtime-root-rustdesk"
   chmod 700 "$ROOTFS/tmp/runtime-root-rustdesk"
   pid="$(server_pid || true)"
@@ -174,7 +229,7 @@ start_gui() {
     return 1
   fi
   echo "RUSTDESK_APPINDICATOR=READY"
-  display_ready || { echo "RUSTDESK_GUI=BLOCKED_DISPLAY_NOT_READY"; return 1; }
+  wait_display_ready || { echo "RUSTDESK_GUI=BLOCKED_DESKTOP_NOT_READY"; return 1; }
   pid="$(gui_pid || true)"
   if [ -n "$pid" ]; then echo "RUSTDESK_GUI=RUNNING pid=$pid"; return 0; fi
   mkdir -p "$ROOTFS/tmp/runtime-root-rustdesk"
@@ -202,7 +257,8 @@ status_root() {
   if ipc_ready; then echo "RUSTDESK_MAIN_IPC=READY"; else echo "RUSTDESK_MAIN_IPC=NOT_READY"; rc=1; fi
   # AppIndicator only matters for the optional tray/GUI; never fail headless health on it.
   if chroot "$ROOTFS" /usr/sbin/ldconfig -p 2>/dev/null | grep -Eq 'libayatana-appindicator3.so.1|libappindicator3.so.1'; then echo "RUSTDESK_APPINDICATOR=READY"; else echo "RUSTDESK_APPINDICATOR=NOT_READY"; [ "$(spawn_gui_wanted)" = 0 ] || rc=1; fi
-  if display_ready; then echo "RUSTDESK_DISPLAY=READY"; else echo "RUSTDESK_DISPLAY=NOT_READY"; rc=1; fi
+  echo "RUSTDESK_DESKTOP_PROFILE=$(desktop_profile)"
+  if display_ready; then echo "RUSTDESK_DISPLAY=READY"; echo "RUSTDESK_DESKTOP=READY"; else echo "RUSTDESK_DISPLAY=NOT_READY"; echo "RUSTDESK_DESKTOP=NOT_READY"; rc=1; fi
   pid="$(gui_pid || true)"
   if [ "$(spawn_gui_wanted)" = 0 ]; then
     if [ -n "$(gui_tree_pids || true)" ]; then
