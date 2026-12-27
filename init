@@ -250,6 +250,13 @@ fi
 LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
 [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
 
+# Kali's glibc/NSS resolver checks /etc/hosts before DNS. Bind the exact
+# approved Android hosts file into Kali after the Android mount is verified.
+KALI_HOSTS_HELPER="$SCRIPT_DIR/scripts/ensure-kali-chroot-hosts.sh"
+[ -x "$KALI_HOSTS_HELPER" ] || fail "Kali hosts bind helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" BROCCOLI_DIRTYINIT_BIN="$DIRTYINIT" \
+  bash "$KALI_HOSTS_HELPER" || fail "Kali approved hosts bind failed"
+
 reconcile_disu_broker() {
   local base="/data/local/tmp/disu"
   local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
