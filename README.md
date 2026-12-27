@@ -672,11 +672,15 @@ Immediately after the Android `/system/etc/hosts` SHA-256 is verified,
 `scripts/ensure-kali-chroot-hosts.sh` bind-mounts that same file over
 `/data/local/tmp/kali/rootfs/etc/hosts`. Kali's NSS configuration must retain
 `files` in its `hosts:` lookup order, so blocked names are rejected locally
-before DNS. This does not change Kali's resolver or upstream route; the
-existing `1.1.1.1` / `1.0.0.1` resolver remains available for ordinary names,
-so Firefox network access does not depend on the Broccoli DNS listener being
-healthy. The bind is re-established by the next manual `~/init` after reboot;
-no boot-time service or automatic server launch is added.
+before DNS. After the full Broccoli DNS stack starts, `scripts/configure-kali-resolver.sh`
+verifies that the Kali port-53 listener blocks both A and AAAA records for a
+known advertising domain and resolves an ordinary domain. Only then does it
+set `127.0.0.1` as Kali's primary resolver, retaining `1.1.1.1` and
+`1.0.0.1` as failover so Firefox can still resolve ordinary sites if the
+local listener is unavailable. If the DNS stack fails its checks, the helper
+does not alter the existing resolver. The hosts bind and resolver setup are
+re-established by the next manual `~/init` after reboot; no boot-time service
+or automatic server launch is added.
 
 The helper refuses to bind unless the Android source matches the approved
 SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
