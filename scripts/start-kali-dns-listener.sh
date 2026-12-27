@@ -74,7 +74,7 @@ root_kill() {
 root_start() {
   case "$ROOT_MODE" in
     direct)
-      "$DNSMASQ_BIN" --conf-file="$CONF" --pid-file="$PIDFILE" --user=nobody --group=nobody
+      LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$DNSMASQ_BIN" --conf-file="$CONF" --pid-file="$PIDFILE" --user=nobody --group=nobody
       ;;
     ksu)
       "$KSU_SU" -M -c "export LD_LIBRARY_PATH='$PREFIX/lib'; exec '$DNSMASQ_BIN' --conf-file='$CONF' --pid-file='$PIDFILE' --user=nobody --group=nobody"
@@ -84,17 +84,6 @@ root_start() {
       ;;
   esac
 }
-root_set_oom() {
-  case "$ROOT_MODE" in
-    direct)
-      [ -w "/proc/$1/oom_score_adj" ] && echo -1000 > "/proc/$1/oom_score_adj"
-      ;;
-    ksu)
-      "$KSU_SU" -M -c "echo -1000 > /proc/$1/oom_score_adj" >/dev/null 2>&1 || true
-      ;;
-  esac
-}
-
 [ -r "$CONF" ] || fail "config missing: $CONF"
 [ -x "$DNSMASQ_BIN" ] || fail "dnsmasq binary unavailable: $DNSMASQ_BIN"
 if [ "$ROOT_MODE" = disu ]; then
@@ -117,12 +106,17 @@ if listener_present; then
   [ "$PROC_NAME" = "dnsmasq" ] || fail "port 53 is occupied by an unknown process (pid=$PID name=$PROC_NAME)"
   PROC_UID="$(root_cat "/proc/$PID/status" 2>/dev/null | awk '/^Uid:/ {print $2; exit}')"
   [ "$PROC_UID" = "9999" ] || fail "existing dnsmasq is not running as nobody (uid=${PROC_UID:-unknown})"
-  if [ -r "$HASHFILE" ] && [ "$(cat "$HASHFILE")" = "$CONF_HASH" ]; then
-    root_set_oom "$PID"
-    echo "KALI_DNSMASQ_ALREADY_LISTENING pid=$PID uid=$PROC_UID binary=$DNSMASQ_BIN version=$DNSMASQ_VERSION config_sha256=$CONF_HASH"
+  PROC_CMDLINE="$(root_cat "/proc/$PID/cmdline" 2>/dev/null | tr '\\000' ' ' || true)"
+  PROC_BIN="${PROC_CMDLINE%% *}"
+  if [ -r "$HASHFILE" ] && [ "$(cat "$HASHFILE")" = "$CONF_HASH" ] && [ "$PROC_BIN" = "$DNSMASQ_BIN" ]; then
+    echo "KALI_DNSMASQ_ALREADY_LISTENING pid=$PID uid=$PROC_UID binary=$PROC_BIN version=$DNSMASQ_VERSION config_sha256=$CONF_HASH"
     exit 0
   fi
-  echo "KALI_DNSMASQ_CONFIG_CHANGED restarting_owned_pid=$PID"
+  case "$PROC_BIN" in
+    "$DNSMASQ_BIN"|/system/bin/dnsmasq|"$PREFIX/bin/dnsmasq") ;;
+    *) fail "owned PID $PID has unexpected executable '$PROC_BIN'; refusing to stop it" ;;
+  esac
+  echo "KALI_DNSMASQ_RUNTIME_MISMATCH restarting_owned_pid=$PID old_binary=$PROC_BIN new_binary=$DNSMASQ_BIN"
   root_kill "$PID" >/dev/null 2>&1 || fail "could not stop owned dnsmasq pid=$PID for config refresh"
   for attempt in $(seq 1 20); do
     if ! listener_present; then break; fi
@@ -155,7 +149,9 @@ PROC_NAME="$(root_cat "/proc/$PID/comm" 2>/dev/null | tr -d '\r\n' || true)"
 [ "$PROC_NAME" = "dnsmasq" ] || fail "listener PID does not identify dnsmasq (pid=$PID name=$PROC_NAME)"
 PROC_UID="$(root_cat "/proc/$PID/status" 2>/dev/null | awk '/^Uid:/ {print $2; exit}' || true)"
 [ "$PROC_UID" = "9999" ] || fail "dnsmasq did not drop to nobody (observed uid=${PROC_UID:-unknown})"
-root_set_oom "$PID"
+PROC_CMDLINE="$(root_cat "/proc/$PID/cmdline" 2>/dev/null | tr '\\000' ' ' || true)"
+PROC_BIN="${PROC_CMDLINE%% *}"
+[ "$PROC_BIN" = "$DNSMASQ_BIN" ] || fail "listener executable mismatch (pid=$PID expected=$DNSMASQ_BIN actual=$PROC_BIN)"
 printf '%s\n' "$CONF_HASH" > "$HASHFILE"
-printf 'KALI_DNSMASQ_LISTENER_READY pid=%s uid=%s binary=%s version=%s oom_adj=%s ipv4=127.0.0.1:53 ipv6=[::1]:53 upstream=127.0.0.1:5354 config_sha256=%s\n' \
-  "$PID" "$PROC_UID" "$DNSMASQ_BIN" "$DNSMASQ_VERSION" "$(cat "/proc/$PID/oom_score_adj" 2>/dev/null || echo unchanged)" "$CONF_HASH"
+printf 'KALI_DNSMASQ_LISTENER_READY pid=%s uid=%s binary=%s version=%s ipv4=127.0.0.1:53 ipv6=[::1]:53 upstream=127.0.0.1:5354 config_sha256=%s\n' \
+  "$PID" "$PROC_UID" "$PROC_BIN" "$DNSMASQ_VERSION" "$CONF_HASH"
