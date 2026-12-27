@@ -748,3 +748,18 @@ After SamsungRootKit and the manually started DirtyInit relay are ready, open Te
 ## Android storage and browser automation audit
 
 The current Termux/Kali filesystem inventory, duplicate-rootfs safety gate, storage recovery requirements, Firefox ESR plan, and Grasshopper/Playwright integration findings are tracked in [docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md](docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md).
+
+
+## Firefox ESR and Android mobile-network path — 2026-12-26
+
+**Network path: VERIFIED_BY_EXECUTION. Firefox page rendering: NOT_PROVEN.**
+
+- Installed Kali ARM64 package `firefox-esr` version `153.8.0esr-2` in `/data/local/tmp/kali/rootfs`.
+- Firefox ESR is running in the existing Kali X11 desktop (main process observed as PID `32069`; a `1280x669` Firefox window was present on display `:1`).
+- Android modem properties reported `LTE` and operator `Verizon`.
+- DNS resolution for `example.com` succeeded from inside the Kali chroot.
+- HTTPS HEAD to `https://example.com` returned `HTTP/2 200` from inside the Kali chroot; the Android/Termux host HTTPS check also returned `HTTP/2 200`.
+- A chroot shares the Android host network namespace; no separate cellular modem passthrough, proxy, VPN, or APN configuration is required for ordinary outbound traffic. No proxy settings were added to Firefox.
+- The active Android default transport (cellular versus Wi-Fi) was not independently established: the non-root Termux Settings query was denied, and the available connectivity dump did not expose a readable transport record. LTE radio availability is confirmed, but cellular-only routing remains `NOT_PROVEN`.
+- A browser-level page-load confirmation after the navigation test remains `NOT_PROVEN`; the successful chroot HTTPS probe confirms the network path, not the rendered Firefox page. Keep the RustDesk server, desktop supervisor, and rendezvous/relay services untouched while completing that final UI check.
+
