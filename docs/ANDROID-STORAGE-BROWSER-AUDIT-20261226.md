@@ -93,10 +93,18 @@ Firefox ESR is for normal GUI browsing. Playwright's Firefox build is patched; d
 4. Archive and verify the nested rootfs on external SD; quarantine it; re-run RustDesk/Kali.
 5. Audit tarballs, caches and duplicate checkout trees with file-level manifests; archive before removal.
 6. Reach <90% `/data` use and >=2 GiB free, then repeat the resource baseline.
-7. Install Firefox ESR and Playwright Core; test one Chromium/CDP instance and Grasshopper semantic adapter.
+7. Firefox ESR 153.8.0esr is installed and running in the existing Kali XFCE display. Install Playwright Core and websocket-client using the corrected Grasshopper route; verify one loopback-only Chromium/CDP instance and semantic adapter. The attempted Kali Python binding install is blocked by an outstanding dpkg frontend lock; do not remove lock files or interrupt RustDesk services.
 8. Install `~/initrdknh`, run it manually, verify service stays inactive before manual invocation after reboot, then verify live screen/input and reconnection.
 
 No step above should auto-start RustDesk at Android boot.
 
 
 Documentation correction: the existing `broccoli-core/docs/TERMUX_LIVE_SCRAPE.md` contained an invalid Python install command (`pip install playwright-core`). A draft documentation correction is tracked in [broccoli-core PR #137](https://github.com/onnxscibroccoli/broccoli-core/pull/137): Node uses `playwright-core`; Python uses `playwright`. The PR documents loopback-only CDP to the existing Chromium instance and avoids downloading another browser bundle.
+
+## 2026-12-26 recovery update
+
+- Termux directional extra keys restored: `extra-keys-style = arrows-all` and explicit `LEFT`, `DOWN`, `UP`, `RIGHT` buttons. `termux-reload-settings` completed.
+- Firefox ESR `153.8.0esr-2` is installed and running in Kali on the existing XFCE display `:1`; the Firefox window is mapped at 1280x669.
+- RustDesk `rustdesk-desktop`, `rustdesk-hbbs`, and `rustdesk-hbbr` services remained up during this recovery. No RustDesk service restart/kill was issued.
+- Browser automation bindings are NOT_PROVEN: the Python Playwright/WebSocket apt transaction is incomplete and dpkg reports frontend lock PID 3414. Lock files were not removed. Resolve the live lock owner safely before retrying package configuration.
+- External RustDesk peer first-frame and input round-trip remain NOT_PROVEN; device-side server/GUI/XFCE/Firefox are running.
