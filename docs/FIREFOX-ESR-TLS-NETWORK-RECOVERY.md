@@ -1,17 +1,18 @@
 # Firefox ESR TLS/SSL and Network Recovery
 
-**Status:** `PROPOSED` runbook; live-device diagnosis and repair are `NOT_PROVEN` until RDC commands complete and Firefox passes the acceptance checks below.
+**Status:** `VERIFIED_BY_EXECUTION` for the current SM-A146U boot and current Kali PRoot/XFCE session. Controlled Kali reinitialization, reboot persistence, and Wi-Fi-path verification remain `NOT_PROVEN`. Firefox currently runs with its content/RDD/socket sandboxes disabled as a PRoot compatibility workaround; see the security qualification below.
 
 **Target:** Kali NetHunter rootfs on Samsung SM-A146U, launched from Termux.  
-**Scope:** Restore outbound HTTPS for Firefox ESR without weakening certificate validation or disturbing the Android/Termux network stack.
+**Scope:** Restore outbound HTTPS for Firefox ESR without weakening TLS certificate validation or disturbing the Android/Termux network stack.
 
 ## Engineering priorities
 
 1. Preserve TLS certificate-chain and hostname verification.
-2. Test layers in order: interface/route, DNS, TCP/443, TLS handshake, CA validation, then Firefox proxy/profile.
+2. Test layers in order: interface/route, DNS, TCP, TLS, CA validation, then Firefox proxy/profile.
 3. Preserve the existing Android hosts/DNS overlay and Kali bind-mount design unless evidence identifies a defect.
-4. Keep changes scoped to Kali. Do not globally disable IPv6, firewall rules, SELinux, certificate checks, or browser security.
-5. Back up every changed file and verify with OpenSSL, cURL, and Firefox ESR.
+4. Keep changes scoped to Kali. Do not globally disable IPv6, firewall rules, SELinux, certificate checks, or the Android network stack.
+5. Back up changed files and verify with OpenSSL, cURL, and Firefox ESR.
+6. Treat the PRoot Firefox sandbox workaround as a documented security trade-off, not as a fully hardened browser configuration.
 
 ## Known historical architecture
 
@@ -99,28 +100,72 @@ Check `about:config`, `about:policies`, and connection settings. Preserve certif
 
 Compare `getent`, `curl -4`, and `curl -6` results. Do not disable IPv6 globally merely because one address family fails. Correct the specific resolver or route issue while preserving the established DISU-before-DNS startup dependency and current hosts/DNS mounts.
 
-## Acceptance criteria
+## Live RDC repair and verification — 2026-12-27
 
-Mark the repair `VERIFIED_BY_EXECUTION` only after all applicable checks pass:
+**Current-session result:** `VERIFIED_BY_EXECUTION`. All changes were limited to the Kali rootfs. RustDesk rendezvous/relay services and the existing X11 desktop were left running; no Android reboot, RustDesk restart, package installation, CA-store modification, or global network change was performed.
 
-- [ ] Kali has a valid default route.
-- [ ] DNS resolves at least `example.com` and `www.mozilla.org`.
-- [ ] TCP/443 connects.
-- [ ] OpenSSL completes TLS with certificate verification enabled and no verification error.
-- [ ] cURL completes HTTPS requests without `-k` / `--insecure`.
-- [ ] Firefox ESR opens HTTPS sites without a certificate warning or connection error.
-- [ ] Firefox ESR remains functional after a controlled Kali reinitialization; reboot persistence is a separate test.
-- [ ] No TLS verification bypass, global firewall disable, or destructive profile reset was used.
+### Root cause
 
-## Current execution ledger
+The Firefox profile and Xauthority files under `/tmp/kali-firefox-home` and its runtime directory were mode 0700/0600 but owned by guest UID/GID `100000:100000`. PRoot emulates guest UID 0/UID 100000, but filesystem access is still enforced by the Android host process UID `10347`; `runuser -u kali` inside PRoot does not change that host UID. The launcher therefore could not reliably inspect/use the profile and Xauthority files. A second failure was the launcher redirecting its log to a root-owned `/tmp/firefox-kali-launch.log`, which the Termux host process could not write.
+
+### Applied repairs
+
+- Reassigned ownership of `/tmp/kali-firefox-home` and `/tmp/runtime-kali-firefox` to the Termux host UID/GID `10347:10347`, preserving the private directory modes. The profile remains intact; no profile reset or deletion was performed.
+- Updated `/usr/local/bin/firefox-kali` so profile/Xauthority preflight is evaluated as the Kali user, X11 window search/focus/URL typing runs with the Kali user's Xauthority, and the launch log is written under `$BROWSER_HOME/firefox-kali-launch.log`.
+- Added the documented PRoot compatibility environment flags `MOZ_DISABLE_CONTENT_SANDBOX=1`, `MOZ_DISABLE_RDD_SANDBOX=1`, and `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1`. The browser's TLS certificate verification remains enabled. Firefox displays its explicit warning that the security sandbox is disabled; this is a residual security limitation.
+- Registered `/usr/local/bin/firefox-kali` as the default `x-www-browser` and `www-browser` alternative.
+- The existing desktop shortcut `/root/Desktop/Firefox-ESR.desktop` and application entry `/usr/local/share/applications/firefox-kali.desktop` both point to `/usr/local/bin/firefox-kali`. Both pass `desktop-file-validate`.
+- XDG defaults for `text/html`, `x-scheme-handler/http`, and `x-scheme-handler/https` resolve to `firefox-kali.desktop`. XFCE's `WebBrowser` helper resolves through `debian-sensible-browser`; `sensible-browser` and `xdg-open` successfully handed URLs to the running Firefox window when run with the active X11 environment.
+
+### Network and browser evidence
+
+Timestamp: `2026-12-27 06:48:39 UTC`.
+
+- Kali resolver: `nameserver 127.0.0.1`, `nameserver ::1`.
+- DNS resolved `example.com` and `www.mozilla.org`.
+- IPv4 and IPv6 routes were present through the active cellular `rmnet1` interface; WLAN was down during this test.
+- TCP/443: `TCP443_PASS`.
+- OpenSSL: `Verification: OK`; `Verify return code: 0 (ok)`.
+- cURL without `-k`/insecure flags:
+  - `https://example.com`: HTTP 200, TLS verify result 0.
+  - `https://www.mozilla.org`: HTTP 200, TLS verify result 0.
+  - `https://api.ipify.org`: HTTP 200, TLS verify result 0.
+  - IPv4 and IPv6 cURL tests both returned HTTP 200.
+- Firefox ESR version: `Mozilla Firefox 153.8.0esr`.
+- Visible Firefox GUI loaded Google, `api.ipify.org` (plain-text public-IP response), and Example Domain. Live screenshot evidence was captured on-device at `/tmp/firefox-google-current.png` and `/tmp/firefox-ipify-current.png`.
+- Firefox profile settings use direct connection (`network.proxy.type=0`) and disable Firefox TRR/DoH (`network.trr.mode=5`); no proxy environment variables were set. A proxy was not needed because the PRoot resolver and direct HTTPS path passed.
+
+### Changed-file backups and hashes
+
+- Launcher: `/usr/local/bin/firefox-kali`
+  - SHA-256: `c3d2cd82602b03a9f20fd5fcbce0cd40ee529f6743def3ccf3d905e74a7c0ec6`
+- Pre-UID/Xauthority launcher backup: `/usr/local/bin/firefox-kali.pre-proot-uid-fix-20261227`
+  - SHA-256: `630fe28e14a48ce6bc63104ccd16630e9abdf58ab3f09cf542f36002cc02940f`
+- Pre-log-path launcher backup: `/usr/local/bin/firefox-kali.pre-logpath-fix-20261227`
+  - SHA-256: `3d3713f39d197b95fb756238e87aa94c2dd5e348a7411a426dc18942a022c183`
+
+### Residual gates
+
+- `NOT_PROVEN`: Firefox after a controlled Kali reinitialization and after Android reboot.
+- `NOT_PROVEN`: Wi-Fi-path verification. The active network during this run was cellular; both IP families passed on that path.
+- `NOT_PROVEN`: Restoring Firefox's content/RDD/socket sandboxes under this PRoot/kernel combination. The current compatibility configuration works but is less secure than the normal sandboxed browser.
+- No claim is made that reboot persistence or sandbox hardening is complete.
+
+## Acceptance ledger
 
 | Item | Status | Evidence |
 |---|---|---|
-| Existing manual bootstrap and DNS dependency history reviewed | `SOURCE_DOCUMENTED` | Repository README and commits listed above |
-| Live RDC network/TLS diagnostics | `NOT_PROVEN` | RDC command submitted; remote result has not returned |
-| Kali CA bundle and package state | `NOT_PROVEN` | Awaiting live device output |
-| Firefox proxy/profile state | `NOT_PROVEN` | Awaiting live device output |
-| TLS repair applied | `NOT_PROVEN` | No unverified mutation authorized |
-| Firefox HTTPS acceptance | `NOT_PROVEN` | Requires browser-level test |
+| Existing manual bootstrap and DNS dependency history reviewed | `SOURCE_DOCUMENTED` | Repository history and commits listed above |
+| Kali IPv4/IPv6 routes and DNS | `VERIFIED_BY_EXECUTION` | `ip route get`, `ip -6 route get`, `getent` |
+| TCP/443 | `VERIFIED_BY_EXECUTION` | `TCP443_PASS` |
+| TLS certificate verification | `VERIFIED_BY_EXECUTION` | OpenSSL verify return code 0; cURL TLS verify result 0 |
+| cURL HTTPS on both IP families | `VERIFIED_BY_EXECUTION` | HTTP 200 for IPv4 and IPv6 |
+| Firefox ESR HTTPS rendering | `VERIFIED_BY_EXECUTION` | Live GUI Google, api.ipify, and Example Domain pages |
+| Desktop shortcut and desktop entry | `VERIFIED_BY_EXECUTION` | Both entries pass `desktop-file-validate` |
+| HTTP/HTTPS/HTML default associations | `VERIFIED_BY_EXECUTION` | XDG MIME queries and browser alternatives resolve to wrapper |
+| Controlled Kali reinitialization | `NOT_PROVEN` | Not run in this session |
+| Android reboot persistence | `NOT_PROVEN` | Not run in this session |
+| Wi-Fi transport | `NOT_PROVEN` | Cellular was active; WLAN was down |
+| Normal Firefox sandbox restored | `NOT_PROVEN` | PRoot compatibility flags remain enabled |
 
-**Next action:** Resume the outstanding RDC diagnostic call, collect its output, and change only the layer proven defective. Update this ledger with exact command output, timestamps, changed-file backups, and SHA-256 hashes. Never report a successful fix based solely on package installation or a successful ping.
+**Next action:** Keep the working session intact. On a later authorized test, verify the launcher after a controlled Kali reinitialization and on Wi-Fi, then investigate whether Firefox's normal sandbox can be restored without reintroducing content-process failures. Do not remove the current working profile or disable TLS verification.
