@@ -12,6 +12,16 @@ install -m 700 "$HOME/kit4initA145g-rustdesk/scripts/initrdknh" "$HOME/initrdknh
 "$HOME/initrdknh"
 ```
 
+### Recovery profile for an already-initialized post-reboot stack
+
+If SamsungRootKit and DirtyInit have already completed and the remaining task is to reattach/verify KSU and start Kali/RustDesk, use the explicit recovery profile:
+
+```bash
+BROCCOLI_INIT_PROFILE=ksu-only "$HOME/initrdknh" start
+```
+
+This is the path used for the current recovery. It still requires a manual invocation after authentication. It avoids reapplying optional hosts, DNS, OverlayFS, and DISU changes. Use the default `~/initrdknh start` when the full canonical `~/init` profile is required.
+
 The command performs two ordered operations:
 
 1. Runs the existing idempotent `~/init` entrypoint, retaining its existing KSU/DirtyInit, OverlayFS, hosts/DNS, DISU and Kali prerequisites and all existing fail-closed checks.
