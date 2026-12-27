@@ -2,6 +2,21 @@
 
 Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 temporary root) on Samsung Galaxy A14 series, focused on **SM-A146U** (Galaxy A14 5G Verizon) and related **A145G** variants.
 
+## Manual authenticated desktop initialization — `~/initrdknh`
+
+`~/initrdknh` is an operator-invoked post-authentication entrypoint, not an Android boot receiver or Termux:Boot hook. It preserves the existing `~/init` and `~/rust-init` entrypoints. The `check`, `status`, and `stop` actions do not start the desktop. Only an explicit `start` action runs the existing `~/init` bootstrap and then authorizes the RustDesk/Kali supervisor for the current kernel boot ID. The supervisor's per-boot authorization marker is invalid after reboot.
+
+```bash
+~/initrdknh check   # prerequisite/safety checks; no startup
+~/initrdknh status  # read-only desktop/service status
+~/initrdknh start   # explicit post-authentication startup for this boot
+~/initrdknh stop    # stop RustDesk only; leave KSU/DNS/OverlayFS/DISU intact
+```
+
+The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` implementation rather than requiring boot-marker code inside a delegating `~/rust-init` shim. It never overwrites an existing non-regular or non-executable `~/rust-init` path. Do not add `~/initrdknh start` to any boot hook.
+
+**2026-12-26 device verification:** `bash -n ~/initrdknh` and `~/initrdknh check` pass; the autostart guard passes. `~/initrdknh status` correctly reports `RUSTDESK_AUTHORIZED_THIS_BOOT=NO`, `RUSTDESK_SERVER=STOPPED`, and `RUSTDESK_GUI=NOT_RUNNING`. The explicit `start` action was not invoked, so no desktop/server startup was triggered by installation or validation.
+
 ## NetHunter RustDesk local feature
 
 The X11 capture failure was addressed with the XCB GetImage fallback; its AArch64 library is installed, target-Kali `ldd` passes, all required XCB symbols are present, and the live RustDesk server maps the non-deleted installed library. XFCE/X11/VNC reports READY, and a root-window `xwd` capture succeeds. The RustDesk main GUI process was initially misreported as healthy because the supervisor counted the `--tray` child; the supervisor now excludes `--tray`, and the main GUI was started. The Android client still remains at Connecting. New runtime logs identify a separate transport blocker: RustDesk 1.5.5 requests relay at `127.0.0.1:21117`, then fails with `Failed to receive public key`, while hbbr logs the matching relay request. Host ID, loopback ports, and client/host/hbbs/hbbr public-key alignment have been checked. The installed hbbs/hbbr binaries are byte-for-byte the official 1.1.16 ARM64 release; that server source pins hbb_common `69cea8d`, which lacks KX-v1, while hbb_common `4aa4ed2` adds `KX_VERSION_LATEST=1` and transcript negotiation. Upstream issue #770 proposes the same dependency update and the single `IdPk` namespace move; it remains open. A source-pinned AArch64 musl build workflow now targets hbbs/hbbr only, preserving the existing key pair and ID database. The server binaries have not yet been replaced. The app remains disconnected and first frame/input/reconnect/reboot acceptance is NOT_PROVEN. See [KX-v1 relay root cause](docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md), [build workflow](.github/workflows/rustdesk-server-kxv1-arm64.yml), [import patch](patches/rustdesk-server-kxv1-hbb-common.patch), and [artifact/guard review](docs/RUSTDESK-ARTIFACT-AND-GUARD-REVIEW-20261226.md). Keep PR #10 in draft.
