@@ -91,3 +91,11 @@ No RustDesk IDs, passwords, server keys, or private tokens are included in this 
 ## Post-boot reinit command
 
 `scripts/krdnh` (installed as `~/krdnh`) applies the PTY/devpts repair above idempotently and starts hbbs, hbbr, the PRoot Xvnc :1 desktop and the kernel-chroot `rustdesk --server` only when they are not already running. `--status` and `--dry-run` are read-only. Device reboot acceptance is still NOT_PROVEN until it is run after a real reboot.
+
+
+## 2026-12-26 Firefox and Termux recovery
+
+- **TERMUX ARROW KEYS: VERIFIED_BY_EXECUTION.** Restored the full directional extra-key row (`LEFT`, `DOWN`, `UP`, `RIGHT`) with `extra-keys-style = arrows-all`; `termux-reload-settings` completed. Original properties file backed up as `~/.termux/termux.properties.pre-arrow-restore-20261226`.
+- **FIREFOX ESR: VERIFIED_BY_EXECUTION.** Installed Kali package `firefox-esr` version `153.8.0esr-2` with `libvpx12` and updated `libnss3`. Launched Firefox in the existing X11 display `:1`; `xwininfo` confirms a mapped 1280x669 `Mozilla Firefox` window and the process tree includes Firefox content processes. Firefox profile is at `/tmp/firefox-root-home/profile`.
+- **RUSTDESK PRESERVATION: VERIFIED_BY_EXECUTION.** `rustdesk-desktop`, `rustdesk-hbbs`, and `rustdesk-hbbr` remained `run` throughout the recovery. No RustDesk service restart or server process termination was issued. Device-side GUI and server remain active. External peer first-frame/input acceptance remains NOT_PROVEN.
+- **BROWSER AUTOMATION: NOT_PROVEN.** Followed `broccoli-core/docs/TERMUX_LIVE_SCRAPE.md` for Playwright/CDP. The attempted Kali Python binding install is incomplete: dpkg reports an outstanding frontend lock attributed to PID 3414, and `python3-playwright` is half-configured. No lock file was removed; do not retry package operations until the lock owner is safely identified and package state is recovered. Firefox itself is installed and running.
