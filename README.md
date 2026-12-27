@@ -15,7 +15,7 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` implementation rather than requiring boot-marker code inside a delegating `~/rust-init` shim. It never overwrites an existing non-regular or non-executable `~/rust-init` path. Do not add `~/initrdknh start` to any boot hook.
 
-**2026-12-26 device verification:** the wrapper syntax, prerequisite check, and autostart guard pass. The initial audit found that the existing `hbbs` and `hbbr` runit entries were enabled without an authorization gate; the manual-gate service scripts and `rust-init` reconciliation now address this. Before the relay-gate deployment, the current-boot marker was absent while both network daemons were running. Final relay shutdown/gating verification is pending the on-device service-script installation. The explicit `start` action has not been invoked.
+**2026-12-26 device verification:** `bash tests/initrdknh-static.sh`, shell syntax, and `~/initrdknh check` pass. The manual-gate `rustdesk-hbbs` and `rustdesk-hbbr` run scripts are deployed through `~/rust-init install`. The stored authorization marker is stale and does not match the current kernel boot ID; both runit wrappers report `WAITING_FOR_CURRENT_BOOT_AUTH`, no hbbs/hbbr daemon processes exist, and TCP ports 21116/21117 are closed. The Termux:Boot directory still contains only the pre-existing `20-overlay-image-backup` and `core-automation` entries; no initrdknh hook was added. `~/initrdknh start` was not invoked. `~/initrdknh status` therefore exits nonzero as designed while the boot is unauthorized and the desktop is stopped.
 
 ## NetHunter RustDesk local feature
 
