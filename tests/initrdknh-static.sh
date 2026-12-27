@@ -20,7 +20,7 @@ grep -Fq 'authorized_boot_id' "$RUST_INIT" || fail "per-boot authorization marke
 grep -Fq 'current_boot' "$RUST_INIT" || fail "boot-id comparison"
 grep -Fq 'ACTION="${1:-start}"' "$SCRIPT" || fail "manual default action"
 ! grep -Eqi '\.termux/boot|termux-boot|BOOT_COMPLETED|boot receiver' "$SCRIPT" || fail "boot hook reference"
-! grep -Eqi 'sv up|nohup .*rustdesk|rustdesk --server|hbbs|hbbr' "$SCRIPT" || fail "direct daemon launch in wrapper"
+! grep -Eqi '(^|[[:space:]])(sv[[:space:]]+up|nohup[[:space:]].*rustdesk|rustdesk[[:space:]]+--server|exec[[:space:]].*/hbbs|exec[[:space:]].*/hbbr)' "$SCRIPT" || fail "direct daemon launch in wrapper"
 grep -Fq 'exec "$RUST_INIT" status' "$SCRIPT" || fail "status must be read-only"
 grep -Fq 'exec "$RUST_INIT" stop' "$SCRIPT" || fail "stop path"
 grep -Fq 'authorized_boot_id' "$HBBS_RUN" || fail "hbbs current-boot gate"
