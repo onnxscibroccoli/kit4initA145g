@@ -3,12 +3,12 @@
 ## Status
 
 - RDC was responsive for the initial inventory, then stopped returning commands. The device registration still reports Online, but its last check-in is stale.
-- Internal `/data`: 97% used, approximately 1.5 GiB free at the last successful root query.
+- Internal `/data`: 98% used, approximately 1.3 GiB free at the latest RDC read-only query (2026-12-26).
 - External SD `/storage/3639-6563`: approximately 92 GiB free.
 - Canonical Kali rootfs: `/data/local/tmp/kali/rootfs`, Kali Rolling 2025.4.
 - Nested duplicate candidate: `/data/local/tmp/kali/rootfs/kali-arm64`, measured 844 MiB. Not moved or deleted.
 - Chromium is installed in the canonical rootfs: `143.0.7499.109-1`.
-- Firefox ESR and Playwright are not installed as dpkg packages.
+- Firefox ESR, Node.js/npm, and Playwright Core are not installed; existing Chromium 143 is available.
 - No package installation, rootfs deletion, backup deletion, or server auto-start was performed.
 
 ## Filesystem contract
@@ -48,9 +48,9 @@ The first action is archive-and-quarantine, not deletion. No cleanup has been ex
 
 ## Storage recovery gate
 
-The RustDesk healthcheck requires at least 2 GiB free and utilization below 90% before low-memory remediation. Current `/data` is 97% used with approximately 1.5 GiB free, so the gate is not met.
+The RustDesk healthcheck requires at least 2 GiB free and utilization below 90% before low-memory remediation. Latest `/data` is 98% used with approximately 1.3 GiB free, so the gate is not met.
 
-On a 48 GiB filesystem, reducing utilization below 90% requires roughly 4.8 GiB free. From the last measurement, reclaiming about 3.3 GiB more is needed. The nested 844 MiB tree is not enough by itself.
+On a 48 GiB filesystem, reducing utilization below 90% requires roughly 4.8 GiB free. From the latest measurement, reclaiming roughly 3.6 GiB more is needed to get safely below 90% use. The nested 844 MiB tree is not enough by itself.
 
 When RDC returns, measure these targets individually, excluding mounted `proc`, `sys`, and `dev`:
 
@@ -83,7 +83,7 @@ Firefox ESR is for normal GUI browsing. Playwright's Firefox build is patched; d
 
 ## Manual startup contract
 
-`scripts/initrdknh` is being added to PR #10. It runs the existing `~/init`, then `~/rust-init start` only after manual invocation. It creates no boot hook; `authorized_boot_id` prevents old authorization from surviving a reboot. The wrapper is committed but not installed on-device. Reboot persistence remains NOT_PROVEN.
+`scripts/initrdknh` is present on the active branch and installed as `~/initrdknh`. After an actual phone reboot, `BROCCOLI_INIT_PROFILE=ksu-only ~/initrdknh start`, `~/rust-init start/status`, and `~/initrdknh check` passed. The current-boot authorization gate is enforced; `AUTOSTART=DISABLED_BY_DESIGN`. Manual post-reboot initialization is VERIFIED_BY_EXECUTION; automatic startup is intentionally not configured.
 
 ## Next device-side sequence when RDC reconnects
 
