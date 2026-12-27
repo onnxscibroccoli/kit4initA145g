@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INIT="${BROCCOLI_INIT_ENTRYPOINT:-$SCRIPT_DIR/../init}"
 HOME_INIT="$HOME/init"
 SU_BIN="${KSU_SU_BIN:-$(command -v su)}"
-IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/data/media/0/overlay_scratch.img}"
+IMAGE="${BROCCOLI_OVERLAY_IMAGE:-/sdcard/overlay_scratch.img}"
 [ -x "$INIT" ] || { echo "Missing repository init entrypoint: $INIT" >&2; exit 69; }
 # Keep ~/init aligned with the repository entrypoint while preserving the
 # previous copy for rollback/audit.
