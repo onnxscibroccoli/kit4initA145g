@@ -17,6 +17,37 @@ listener_present() {
     grep -Fq '0100007F:14E9' /proc/net/tcp
 }
 mkdir -p "$ROOT/logs" "$ROOT/run" "$ROOT/state"
+# Prefer runit supervision. Service run scripts wait for this boot's
+# manual-init authorization marker; runsvdir may launch the wait loops at boot,
+# but no DNS listener starts until this script is called after manual init.
+INSTALLER="$HOME/kit4initA145g/scripts/install-broccoli-dns-runit.sh"
+if [ -x "$INSTALLER" ]; then
+  bash "$INSTALLER"
+fi
+SERVICE_ROOT="$PREFIX/var/service"
+DNS_AUTH="$ROOT/run/authorized_boot_id"
+if [ -x "$SERVICE_ROOT/broccoli-dnsproxy/run" ] && [ -x "$SERVICE_ROOT/broccoli-dnsmasq/run" ]; then
+  BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  [ -n "$BOOT_ID" ] || fail "kernel boot_id unavailable"
+  printf '%s\\n' "$BOOT_ID" > "$DNS_AUTH.tmp.$"
+  mv -f "$DNS_AUTH.tmp.$" "$DNS_AUTH"
+  rm -f "$SERVICE_ROOT/broccoli-dnsproxy/down" "$SERVICE_ROOT/broccoli-dnsmasq/down"
+  wait_port() {
+    local hex="$1" label="$2"
+    for attempt in $(seq 1 40); do
+      if grep -Fq "$hex" /proc/net/udp && grep -Fq "$hex" /proc/net/tcp; then
+        echo "$label=LISTENING"
+        return 0
+      fi
+      sleep 0.25
+    done
+    fail "$label did not become ready under runit supervision"
+  }
+  wait_port '0100007F:14EA' 'DNSPROXY_127.0.0.1:5354'
+  wait_port '0100007F:14E9' 'DNSMASQ_127.0.0.1:5353'
+  echo "BROCCOLI_DNS_RUNIT_READY boot_id=$BOOT_ID dnsproxy=supervised dnsmasq=supervised version=$DNSMASQ_VERSION"
+  exit 0
+fi
 [ -r /system/etc/hosts ] || fail "deployed /system/etc/hosts is not readable"
 [ -x "$DNSMASQ_BIN" ] || fail "dnsmasq binary unavailable: $DNSMASQ_BIN"
 DNSMASQ_VERSION="$("$DNSMASQ_BIN" --version 2>/dev/null | sed -n '1p')"
