@@ -642,7 +642,7 @@ hook. The hook runs only through the existing manual ~/init / ~/initrdknh path.
 Firefox's existing profile is kept intact. Its user.js now pins
 network.proxy.type=0 (direct connection) and network.trr.mode=5 (use the
 rootfs resolver instead of Firefox DoH). The Kali resolver remains
-1.1.1.1 and 1.0.0.1 while Broccoli DNS is in a separate, verified state.
+1.1.1.1 and 1.0.0.1 while Broccoli DNS remains separately isolated and NOT_VERIFIED.
 Do not redirect Kali to 127.0.0.1 until the Broccoli DNS listener on port 53
 and its upstream have passed the DNS integration test.
 
