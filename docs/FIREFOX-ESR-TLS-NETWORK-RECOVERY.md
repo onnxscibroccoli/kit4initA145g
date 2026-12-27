@@ -166,6 +166,11 @@ Timestamp: `2026-12-27 06:48:39 UTC`.
 | Controlled Kali reinitialization | `NOT_PROVEN` | Not run in this session |
 | Android reboot persistence | `NOT_PROVEN` | Not run in this session |
 | Wi-Fi transport | `NOT_PROVEN` | Cellular was active; WLAN was down |
-| Normal Firefox sandbox restored | `NOT_PROVEN` | PRoot compatibility flags remain enabled |
+| Normal Firefox sandbox under current PRoot | `VERIFIED_BY_EXECUTION` (fails) | Separate profile without sandbox flags produced repeated content-process SIGSEGV (signal 11); working session retained with compatibility flags |
 
-**Next action:** Keep the working session intact. On a later authorized test, verify the launcher after a controlled Kali reinitialization and on Wi-Fi, then investigate whether Firefox's normal sandbox can be restored without reintroducing content-process failures. Do not remove the current working profile or disable TLS verification.
+**Next action:** Keep the working session intact. On a later authorized test, verify the launcher after a controlled Kali reinitialization and on Wi-Fi, do not remove the sandbox compatibility flags until a platform/PRoot/kernel change makes the sandbox-enabled content-process test pass. Do not remove the current working profile or disable TLS verification.
+
+
+### Sandbox-enabled control test — 2026-12-27 06:52 UTC
+
+A separate temporary profile was launched with `MOZ_DISABLE_CONTENT_SANDBOX`, `MOZ_DISABLE_RDD_SANDBOX`, and `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX` all unset. Firefox parent PID 4220 started, but the log recorded repeated content-process exits on signal 11; the parent entered stopped state and did not complete a usable page-render test. Only the test process and its direct children were terminated. The test profile and XWD capture were removed; the failure log was retained at `/tmp/kali-firefox-home/firefox-sandbox-test.log` (SHA-256 `0af05fb77acc9bc740928c5813c5f78fffc0614a5f9ea0f340d10e27b5923eca`). The original working Firefox process (PID 21650) remained running and subsequently rendered the Kali Docs page. This confirms that the sandbox flags are currently required for stable Firefox GUI operation under this PRoot/kernel combination.
