@@ -37,6 +37,15 @@ grep -Fq 'RUSTDESK_SERVER=STARTED' "$SUPERVISOR"
 grep -Fq 'RUSTDESK_MAIN_IPC=READY' "$SUPERVISOR"
 grep -Fq 'RUSTDESK_STOP=BLOCKED_PROCESS_OR_IPC_REMAINS' "$SUPERVISOR"
 
+# Host startup must wait for the selected desktop, not merely an open X socket.
+grep -Fq 'desktop_profile()' "$SUPERVISOR"
+grep -Fq 'for p in xfce4-session xfwm4 xfsettingsd xfce4-panel xfdesktop' "$SUPERVISOR"
+grep -Fq 'xwininfo -root -tree' "$SUPERVISOR"
+grep -Fq 'wait_display_ready || { echo "RUSTDESK_SERVER=BLOCKED_DESKTOP_NOT_READY"' "$SUPERVISOR"
+grep -Fq 'wait_display_ready || { echo "RUSTDESK_GUI=BLOCKED_DESKTOP_NOT_READY"' "$SUPERVISOR"
+grep -Fq 'RUSTDESK_DESKTOP=READY' "$SUPERVISOR"
+grep -Fq 'RUSTDESK_DESKTOP=NOT_READY' "$SUPERVISOR"
+
 # Password remains hidden on the Termux TTY and is applied through the same
 # chroot executable path as the running --server process.
 grep -Fq 'RUSTDESK_MAIN_IPC=READY' "$PASSWORD"
