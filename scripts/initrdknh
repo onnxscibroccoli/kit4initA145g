@@ -8,6 +8,8 @@ CORE_INIT="$HOME_TERMUX/init"
 RUST_INIT="$HOME_TERMUX/rust-init"
 RUST_REPO="$HOME_TERMUX/kit4initA145g-rustdesk"
 RUST_INIT_SOURCE="$RUST_REPO/scripts/rust-init"
+HBBS_RUN_SOURCE="$RUST_REPO/scripts/termux-services/rustdesk-hbbs/run"
+HBBR_RUN_SOURCE="$RUST_REPO/scripts/termux-services/rustdesk-hbbr/run"
 ACTION="${1:-start}"
 
 usage() {
@@ -15,10 +17,9 @@ usage() {
 Usage: ~/initrdknh [start|status|stop|check]
 
   start   Run the existing manual ~/init bootstrap, then authorize and start
-          the RustDesk/Kali desktop supervisor for this Android boot only.
-  status  Read current RustDesk desktop/service status. Starts nothing.
-  stop    Stop the RustDesk desktop/server supervisor. Leaves KSU, DNS,
-          OverlayFS, DISU and other core services untouched.
+          RustDesk rendezvous/relay plus the Kali desktop for this boot only.
+  status  Read current authorization, relay-port and desktop status. Starts nothing.
+  stop    Revoke this boot's authorization and stop RustDesk services only.
   check   Verify prerequisites without starting or changing services.
 
 This is a manual post-authentication command. Do not add it to Android boot hooks.
@@ -29,24 +30,23 @@ fail() { printf 'INITRDKNH=FAIL reason=%s\n' "$*" >&2; exit 1; }
 
 resolve_rust_init() {
   [[ -f "$RUST_INIT_SOURCE" && -x "$RUST_INIT_SOURCE" ]] || fail "canonical rust-init implementation missing/not executable: $RUST_INIT_SOURCE"
+  [[ -f "$HBBS_RUN_SOURCE" ]] || fail "manual-auth-gated hbbs service source missing: $HBBS_RUN_SOURCE"
+  [[ -f "$HBBR_RUN_SOURCE" ]] || fail "manual-auth-gated hbbr service source missing: $HBBR_RUN_SOURCE"
   if [[ ! -e "$RUST_INIT" ]]; then
     [[ "$ACTION" == "start" ]] || fail "rust-init missing; install the project scripts before using status/stop"
-    [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing from $RUST_REPO"
     install -m 700 "$RUST_INIT_SOURCE" "$RUST_INIT"
     printf 'RUST_INIT_INSTALLED=YES path=%s\n' "$RUST_INIT"
   elif [[ ! -f "$RUST_INIT" || ! -x "$RUST_INIT" ]]; then
     fail "existing rust-init path is not a regular executable; preserving it for inspection"
   fi
-  [[ -x "$RUST_REPO/scripts/nethunter-rustdesk-start.sh" ]] || fail "RustDesk start script missing"
-  # Accept either the canonical script or the known home-level delegating shim.
   if ! cmp -s "$RUST_INIT" "$RUST_INIT_SOURCE" &&
      ! grep -Fq 'kit4initA145g-rustdesk/scripts/rust-init' "$RUST_INIT"; then
     fail "existing ~/rust-init is not the canonical implementation or approved delegating shim; preserving it"
   fi
-  # Validate the canonical implementation, not ~/rust-init: the latter may be
-  # a safe delegating wrapper which intentionally contains no boot logic.
   grep -Fq 'authorized_boot_id' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks current-boot authorization gate"
   grep -Fq 'current_boot' "$RUST_INIT_SOURCE" || fail "canonical rust-init lacks boot identity check"
+  grep -Fq 'authorized_boot_id' "$HBBS_RUN_SOURCE" || fail "hbbs is missing current-boot authorization gate"
+  grep -Fq 'authorized_boot_id' "$HBBR_RUN_SOURCE" || fail "hbbr is missing current-boot authorization gate"
 }
 
 run_core_init() {
