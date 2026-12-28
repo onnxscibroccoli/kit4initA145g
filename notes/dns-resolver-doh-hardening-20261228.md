@@ -74,9 +74,13 @@ Additional resolver-failover backups (suffix `pre-resolver-fallback-20261228T213
 
 Each backup SHA-256 matched the original file at backup time. The active runit service can be rolled back by restoring its corresponding `run.pre-doh-20261228T212622Z` backup and restarting only that service. The matching source/installer backups preserve the previous DoT launch configuration.
 
+## Firefox sandbox boundary
+
+The Firefox launcher still sets `MOZ_DISABLE_CONTENT_SANDBOX=1`, `MOZ_DISABLE_RDD_SANDBOX=1`, and `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1`. This is an existing PRoot compatibility workaround; the launcher documents that the default content sandbox crashes in this Android PRoot runtime. The Firefox UI therefore displays its reduced-security sandbox warning. A read-only `unshare -Ur` probe inside Kali failed with `Invalid argument`; the user-namespace sysctl was unavailable, and the PRoot process reported `NoNewPrivs=1` and `Seccomp=2`. I did not remove the workaround or restart Firefox because re-enabling the sandbox without a compatible user-namespace/seccomp path could crash the working browser. This is a separate security limitation, not the DNS failure fixed above.
+
 ## Remaining acceptance
 
 - Wi-Fi path: **NOT_PROVEN** (no active Wi-Fi default route during testing).
 - Reboot persistence: **NOT_PROVEN** (no reboot performed).
 - Longer soak beyond the five reload cycles plus ~60-second dwell sampler: **NOT_PROVEN**.
-- Latest memory snapshot was about 448 MiB MemAvailable and 48 MiB zRAM SwapFree; Firefox remained alive through the sampler. The sampled kernel/logcat window showed LMKD activity and `am_kill` entries for unrelated background Google-service processes, but no Firefox or RustDesk kill event. OOM-guard current-boot authorization remains a separate outstanding issue; its resource threshold was not lowered.
+- Latest memory snapshot was about 366 MiB MemAvailable and 8.6 MiB zRAM SwapFree; Firefox remained alive through the sampler. The sampled kernel/logcat window showed LMKD activity and `am_kill` entries for unrelated background Google-service processes, but no Firefox or RustDesk kill event. OOM-guard current-boot authorization remains a separate outstanding issue; its resource threshold was not lowered.
