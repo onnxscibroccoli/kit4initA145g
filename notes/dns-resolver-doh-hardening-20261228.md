@@ -48,7 +48,7 @@ The runtime runit service was updated and only `broccoli-dnsproxy` was restarted
   - Kali dnsmasq port 53: **8/8** successful answers.
   - `adservice.google.com` returned `0.0.0.0` for A and `::` for AAAA on ports 5353 and 53; ordinary `example.com` A and AAAA answers resolved.
 - Certificate-verified HTTPS returned HTTP 200 for `www.weymouth.ma.us`, `support.mozilla.org`, `www.kali.org`, `example.com`, and `www.google.com`.
-- Firefox's Weymouth Libraries tab loaded after retry. A five-cycle browser reload soak retained the loaded Weymouth page title for all five cycles; DNS resolved and HTTPS returned 200 on every cycle (**5/5**). A subsequent ~60-second dwell sampler recorded six consecutive samples with the same loaded Firefox title, successful DNS resolution, and HTTPS HTTP 200 (**6/6**).
+- Firefox's Weymouth Libraries tab loaded after retry. A five-cycle browser reload soak retained the loaded Weymouth page title for all five cycles; DNS resolved and HTTPS returned 200 on every cycle (**5/5**). A subsequent ~60-second dwell sampler recorded six consecutive samples with the same loaded Firefox title, successful DNS resolution, and HTTPS HTTP 200 (**6/6**). The Mozilla Support `Server Not Found - Troubleshoot connection problems` article was confirmed to be a successfully loaded help page (not a Firefox error screen) and passed five reload cycles with DNS and HTTPS HTTP 200 (**5/5**). The Kali Tools page also passed five reload cycles with DNS and HTTPS HTTP 200 (**5/5**).
 - `sh -n` passed for both active runit scripts; `bash -n` passed for the DNS proxy launcher and runit installer; dnsmasq configuration validation passed.
 - The approved hosts SHA-256 was not changed. The hosts-block test remained successful.
 
