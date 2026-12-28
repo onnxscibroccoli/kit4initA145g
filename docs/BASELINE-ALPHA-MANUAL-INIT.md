@@ -1,7 +1,7 @@
 # kit4initA145g baseline alpha — manual integrated init
 
 **Status labels:** current-boot services are `VERIFIED_BY_EXECUTION` from the
-2026-12-25 SM-A146U session; the new default dispatch in this commit is
+2026-12-28 SM-A146U session; the new default dispatch in this commit is
 `VERIFIED_BY_TEST` until the updated `~/init` is run on-device. No reboot or
 automatic boot restoration is claimed.
 
@@ -60,9 +60,10 @@ The file is verified before file-level binding to `/system/etc/hosts`. There is
 no silent stock-hosts fallback in the integrated profile. The DNS chain is:
 
 - dnsmasq: `127.0.0.1:5353` (hosts filtering)
-- DNS-over-TLS proxy: `127.0.0.1:5354` (Google DoT upstream)
+- DNS-over-HTTPS proxy: `127.0.0.1:5354` (Google and Cloudflare DoH in parallel over HTTPS/443; certificate verification enabled)
 - resolver daemons: Termux UID `10347`
 - Kali port-53 listener: DISU-controlled UID `9999`
+- PRoot resolver order: `127.0.0.1` first, then `1.1.1.1` and `1.0.0.1` as failover; the approved hosts file remains first in NSS order
 - IPv4 redirect: applied in the netd domain
 
 Previously executed tests returned `0.0.0.0` for blocked A records, `::` for

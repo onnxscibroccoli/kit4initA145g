@@ -9,7 +9,7 @@ Status: normative product and runtime specification. This document supersedes ol
 The approved hosts filter and Broccoli DNS are mandatory default-on services. The product's normal operating state is:
 
 1. The approved ad/tracker/malware-filtering hosts file is active at `/system/etc/hosts` through the existing file-level bind mount from `/dev/.overlay/system_bind/etc/hosts`.
-2. Broccoli DNS is enabled and running: dnsmasq on `127.0.0.1:5353` and `[::1]:5353`, dnsproxy on `127.0.0.1:5354`, encrypted DNS-over-TLS upstream, and the existing idempotent IPv4 UDP/TCP REDIRECT rules.
+2. Broccoli DNS is enabled and running: dnsmasq on `127.0.0.1:5353` and `[::1]:5353`, dnsproxy on `127.0.0.1:5354`, certificate-verified DNS-over-HTTPS upstreams (Google and Cloudflare in parallel over HTTPS/443), and the existing idempotent IPv4 UDP/TCP REDIRECT rules.
 3. The existing OverlayFS remains mounted on `/vendor`, `/system_ext`, and `/product`; `/dev/.overlay` remains the ext4 scratch mount.
 4. No normal startup, reconciliation, recovery, update, or documentation workflow may silently restore stock `/system/etc/hosts`, remove the hosts bind, disable Broccoli DNS, or replace the approved file with an unfiltered file.
 
@@ -23,15 +23,15 @@ The approved candidate SHA-256 is `127315912143d2e3027be0b7295f5bd231fb71e843ddc
 - Reconcile the existing scratch mount and three OverlayFS mounts without formatting, shrinking, replacing, or reinitializing the scratch image.
 - Verify the staged hosts file exists and matches the approved SHA before binding. If missing or mismatched, fail closed and report the error; never fall back to stock hosts.
 - If the hosts bind is absent, establish it. If it is present, verify the live file hash. Never unmount it as an automatic recovery action.
-- Start Broccoli DNS on every normal bootstrap. Verify dnsmasq/dnsproxy listeners, DoT upstream configuration, IPv4 interception, and blocked plus ordinary DNS queries.
-- No plaintext DNS fallback is allowed. If Broccoli DNS cannot start or verify, report a degraded/failed state and preserve the hosts block. Do not silently disable filtering, remove firewall rules as a fallback, or rewrite Android Private DNS.
+- Start Broccoli DNS on every normal bootstrap. Verify dnsmasq/dnsproxy listeners, certificate-verified DoH upstream configuration, IPv4 interception, and blocked plus ordinary DNS queries.
+- dnsproxy must use certificate-verified DoH upstreams only; it must not fall back to plaintext upstream DNS. At the Kali PRoot resolver layer, `1.1.1.1` and `1.0.0.1` are explicit last-resort nameservers only after the local filtered listener fails. NSS must check the approved hosts file before DNS so the blocklist remains active during failover. Report degraded state if public resolver failover is used. Do not silently disable filtering, remove firewall rules, or rewrite Android Private DNS.
 - Startup is idempotent. Repeated runs must not stack mounts, duplicate firewall rules, reformat images, or downgrade to stock.
 - Reboot bootstrap must first wait for the operator-started manual relay; it must not attempt to create privilege itself.
 - A normal user-facing toggle to disable ad blocking is not part of the product. Any future emergency recovery must be an explicit privileged maintenance operation, prominently warned, audited, time-bounded, and must restore the required defaults on the next successful normal bootstrap.
 
 ## 3. Resolver capability boundary
 
-Verified implementation baseline: dnsmasq local IPv4/IPv6 loopback endpoints; dnsproxy DoT upstream at `tls://dns.google:853`; IPv4 UDP/TCP REDIRECT; hosts block and ordinary upstream resolution tests. The local IPv6 loopback resolver works, but transparent interception of arbitrary external IPv6 DNS is not verified and must not be claimed. IPv6 NAT is not built on the target kernel. Preserve the user's Android Private DNS configuration unless a complete, restorable native resolver transaction is proven.
+Verified implementation baseline (updated 2026-12-28): dnsmasq local IPv4/IPv6 loopback endpoints; dnsproxy uses certificate-verified Google and Cloudflare DoH upstreams in parallel over HTTPS/443; IPv4 UDP/TCP REDIRECT; hosts block and ordinary upstream resolution tests. The local IPv6 loopback resolver works, but transparent interception of arbitrary external IPv6 DNS is not verified and must not be claimed. IPv6 NAT is not built on the target kernel. Preserve the user's Android Private DNS configuration unless a complete, restorable native resolver transaction is proven.
 
 ## 4. Regression-prevention requirements
 

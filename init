@@ -362,7 +362,7 @@ fi
 # DISU shell broker. Start the broker and register the Manager UID before
 # starting the resolver stack.
 # Start the complete existing resolver stack; its own startup script verifies
-# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
+# dnsproxy parallel DoH upstreams, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
 DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
   printf '%s\n' "$DNS_OUTPUT" >&2
   fail "Broccoli DNS startup failed"
@@ -380,7 +380,9 @@ grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 miss
 status_class initialized "whole DNS stack and IPv4 interception verified"
 
 # DNS functional test: hosts block must return 0.0.0.0; ordinary name must
-# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
+# resolve through the configured certificate-verified DoH upstreams. dnsproxy
+# has no plaintext upstream fallback; PRoot has explicit public DNS failover
+# only if the local listener is unavailable, with the approved hosts file first.
 python - <<'PY'
 import socket, struct, random
 
@@ -425,7 +427,7 @@ if "0.0.0.0" not in blocked:
     raise SystemExit(f"hosts block test failed: {blocked}")
 normal = query("example.com")
 if not normal:
-    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
+    raise SystemExit(f"DoH upstream resolution test failed: {normal}")
 blocked6 = query("adservice.google.com", socket.AF_INET6)
 if "0.0.0.0" not in blocked6:
     raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
