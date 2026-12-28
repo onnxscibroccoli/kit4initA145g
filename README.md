@@ -777,3 +777,19 @@ The fault boundary was Firefox's proxy selection. The active profile had no expl
 This section supersedes the earlier example.com-only diagnostic claims above. Real public sites were tested from inside the Kali rootfs: Google, Wikipedia, and Cloudflare each returned HTTP 200 over HTTPS; Google and Wikipedia full response bodies downloaded successfully. Measured DNS, TCP, and TLS timings are recorded in [the corrected Firefox diagnostics report](docs/diagnostics/2026-12-26-firefox-network.md).
 
 The rootfs network stack is not the cause of the general connectivity failure. Firefox's active profile has direct-connection mode configured (network.proxy.type=0), but the GUI screenshot still showed a blank page and no successful Google/Wikipedia render has been captured. Therefore Firefox's browser-specific root cause and rendered-page acceptance remain NOT_PROVEN. The prior README claim that proxy selection was a confirmed root cause is not supported by this test evidence and must not be treated as established. Cellular-only routing also remains NOT_PROVEN in this diagnostic pass because the active default transport was not independently checked. RustDesk services were not intentionally stopped or restarted.
+
+
+## Kali PRoot resolver failover — 2026-12-28
+
+The PRoot launcher writes a managed resolver file over Kali's rootfs `/etc/resolv.conf`. That generated file must mirror the supported resolver policy: local filtered DNS first, public fallback second and third. The Kali port-53 listener is IPv4 loopback only, so `::1` is not a valid second resolver on this device.
+
+When `KIT_NH_DNS_SERVER` is the default `127.0.0.1`, `scripts/kit-nethunter` now writes:
+```text
+nameserver 127.0.0.1
+nameserver 1.1.1.1
+nameserver 1.0.0.1
+```
+
+The root-mode helper writes the same ordered resolver list. An explicit `KIT_NH_DNS_SERVER` override remains respected and does not append the default list. Kali's approved hosts file remains first in NSS order (`files ... dns`), so known blocked domains are rejected locally even when public DNS is used as failover.
+
+The static BIST now executes the PRoot resolver writer with a fake PRoot binary and checks the exact three entries, rejects the dead `::1` entry, and verifies that an explicit DNS override is respected. This corrects the mismatch between the repository's resolver-failover policy and the generated PRoot resolver file.

@@ -35,8 +35,8 @@ Usage:
   kit-nethunter stop   [--rootfs PATH] [--dry-run]
 
 root:  DISU-authorized real UID 0/GID 0 chroot, Android root at /android,
-       proc/sys/dev/devpts mounts, Broccoli DNS resolver at 127.0.0.1.
-proot: PRoot guest UID 0 emulation; host-root writes use KSU direct root when invoked in u:r:ksu:s0, otherwise DISU su.
+       proc/sys/dev/devpts mounts, Broccoli DNS primary 127.0.0.1 with public failover 1.1.1.1/1.0.0.1.
+proot: PRoot guest UID 0 emulation; host-root writes use KSU direct root when invoked in u:r:ksu:s0, otherwise DISU su. DNS uses 127.0.0.1 first, then 1.1.1.1/1.0.0.1 if local DNS is unavailable.
 EOF
 }
 die() { printf 'kit-nethunter: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
@@ -186,7 +186,11 @@ cmd_start() {
     fi
     mkdir -p "$PROOT_TMP_DIR"
     printf 'nameserver %s\n' "$DNS_SERVER" > "$PROOT_RESOLV_CONF"
-    if [ "$DNS_SERVER" = 127.0.0.1 ]; then printf 'nameserver ::1\n' >> "$PROOT_RESOLV_CONF"; fi
+    if [ "$DNS_SERVER" = 127.0.0.1 ]; then
+      # Kali's port-53 listener is IPv4 loopback only. Do not add dead ::1;
+      # retain public DNS failover if the local listener is unavailable.
+      printf 'nameserver 1.1.1.1\nnameserver 1.0.0.1\n' >> "$PROOT_RESOLV_CONF"
+    fi
     unset LD_PRELOAD
     export LD_LIBRARY_PATH="$PROOT_LIB_DIR"
     export PROOT_TMP_DIR TMPDIR="$PROOT_TMP_DIR"
