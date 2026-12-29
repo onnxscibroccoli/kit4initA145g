@@ -105,12 +105,20 @@ The earlier native CI run `52628799695` uploaded artifact `disu-aarch64-manager-
 
 After RDC reconnects:
 
-1. Verify KSU is already established and `KSU_SU_BIN -M -c 'id; id -Z'` is UID 0 in the KSU context.
-2. Run the documented opt-in integrated init: `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`.
-3. Verify `getenforce`, broker status, socket listener, broker PID/domain, and `allow_all_cli=false`.
-4. From Kali PRoot, run `bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-kali-disu-uid0-live.sh`. Expected: PRoot guest UID 0 remains emulated; the Kali PATH resolves the Android DISU shim; the DISU request returns actual Android host UID/GID 0 and the child command reports `u:r:toolbox:s0`.
-5. Confirm a second `~/init` is idempotent and does not restart the healthy broker.
-6. Install the corrected Kali XFCE desktop entries. Kali Terminal must run `/bin/bash --login` inside the already-running guest; it must not call `nh-disu` or start nested PRoot.
-7. Test Android Root Terminal separately through the existing DISU shim.
+1. Dispatch a fresh native build from Termux so the deterministic JAR and hash manifest are published:
+
+   ```bash
+   gh workflow run disu-native.yml -R onnxscibroccoli/kit4initA145g --ref fix/disu-broker-entrypoint-recovery-current
+   ```
+
+   Download the successful run's `disu-aarch64-manager-<commit-sha>` artifact with `gh run download <run-id> -R onnxscibroccoli/kit4initA145g -n disu-aarch64-manager-<commit-sha> -D "$HOME/.cache/disu-native-artifact"`. Verify `BUILD_COMMIT`, `SHA256SUMS`, and the broker DEX/JNI hashes before installation.
+2. Verify KSU is already established and `KSU_SU_BIN -M -c 'id; id -Z'` is UID 0 in the KSU context.
+3. Back up the installed `/data/local/tmp/disu/disu-broker-pty.jar`, then install only the verified deterministic JAR from the artifact. The PTY JNI hash is unchanged; do not replace the existing library unless its hash check fails. Do not replace the existing `su` shim or `disu-ctl` as part of this recovery.
+4. Run the documented opt-in integrated init: `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`.
+5. Verify `getenforce`, broker status, socket listener, broker PID/domain, and `allow_all_cli=false`.
+6. From Kali PRoot, run `bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-kali-disu-uid0-live.sh`. Expected: PRoot guest UID 0 remains emulated; the Kali PATH resolves the Android DISU shim; the guest-visible socket path is correct; the DISU request returns actual Android host UID/GID 0 and the child command reports `u:r:toolbox:s0`.
+7. Confirm a second `~/init` is idempotent and does not restart the healthy broker.
+8. Install the corrected XFCE desktop entries. Kali Terminal must run `/bin/bash --login` inside the already-running guest; it must not call `nh-disu` or start nested PRoot.
+9. Test Android Root Terminal separately through the existing DISU shim.
 
 No broad reset, rootfs replacement, grant change, policy relaxation, or broker kill is part of this recovery.
