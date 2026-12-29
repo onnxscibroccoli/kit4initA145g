@@ -108,3 +108,24 @@ GitHub Actions workflow “Android OOM guard static and synthetic tests” compl
 - Synthetic process/OOM-score tests, including runit-managed Desktop Commander Node/npm protection and exclusion of the manual terminal-attached duplicate.
 
 This validates the source/test implementation. It does not replace the pending device-side activation and live /proc readback.
+
+
+## On-device activation — 2026-12-28 20:19–20:21 EST
+
+**VERIFIED_BY_EXECUTION:** The corrected app guard was installed on the SM-A146U after confirming the current boot authorization marker matched the kernel boot ID, KernelSU returned UID 0 in `u:r:ksu:s0`, and the Sui/NeoZygisk module disable markers remained present. The prior runit-owned guard was stopped through its identity-validating `--stop` path; the new runit-owned guard started as PID 8463. The installer and runit service now use Termux `-900` and include the runit-managed `desktop-commander` matcher.
+
+**VERIFIED_BY_EXECUTION:** Live `/proc` readback after activation:
+- Termux PID 5720: `oom_score_adj=-900`.
+- Supervised Desktop Commander Node processes PID 12695 and PID 15693: `-250`.
+- Manual terminal-attached duplicate Node tree (PIDs 10499, 13592, 16152 at inspection): `0`; intentionally excluded because it has no runsv/runsvdir ancestor.
+- RustDesk server hbbs PID 7660 and hbbr PID 6725: `-250`.
+- runsvdir PID 6209 and runsv supervisors, including `runsv commander` PID 6229: `-250`.
+- Runit reports `broccoli-app-oom-guard`, `commander`, `rustdesk-hbbs`, and `rustdesk-hbbr` running.
+
+**VERIFIED_BY_EXECUTION:** TCP loopback connections to `127.0.0.1:21116`, `:21117`, `:21118`, and `:21119` passed after the corrected guard activation and again after launching ChatGPT. The earlier firewall check reported `FIREWALL_LOCAL_ONLY=PASS`. The previous `Connection refused` was not reproduced during these checks; a saved-peer connection and first-frame test in the RustDesk Android UI are still required.
+
+**VERIFIED_BY_EXECUTION:** Android `dumpsys activity exit-info` showed repeated `LOW_MEMORY` exits before this activation: ChatGPT through 20:14:24, Termux through 20:00:30, and RustDesk Android through 19:49:25. This supports Android memory reclamation rather than either app intentionally terminating the other. After activation, ChatGPT was launched as PID 27212 while Termux PID 5720 remained alive. This is a simultaneous-process snapshot, not a completed foreground/background soak. The new ChatGPT PID's effective OOM score was not read back before the RDC command channel stalled again.
+
+**BLOCKED / NOT_PROVEN:** After ChatGPT was brought to the foreground, two RDC command RPCs remained pending while the device registry continued to report the phone Online (heartbeat age approximately one minute). The Termux/ChatGPT coexistence soak, the fresh ChatGPT `-500` readback, and RustDesk saved-peer reconnect remain unverified. Desktop Commander Help Center guidance says Android may stop Termux in the background; Termux's notification **Acquire wakelock** and Android battery-optimization exemption must be checked. Their current live state has not been verified.
+
+**VERIFIED_BY_EXECUTION:** Latest GitHub Actions run for corrected branch head `8a24f96b080f89ef2109be7a807acebbd106f331` passed (run `52423584746`). Device shell syntax and KSU init static integration checks passed. The synthetic test on the phone did not return a conclusive result; CI success is not represented as an on-device synthetic-test pass.
