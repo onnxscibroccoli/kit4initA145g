@@ -24,8 +24,8 @@ grep -Fq '/android/data/data/com.termux/files/home/kit4initA145g/desktop' "$ROOT
 grep -Fq 'desktop-file-validate' "$ROOT/scripts/setup-xfce-kali-dock.sh" || fail "setup script missing optional desktop validation"
 pass "XFCE installer resolves host repo through PRoot /android bind"
 
-! grep -Fq '\[ -x "$ROOTFS/bin/bash" \]' "$ROOT/scripts/nh-disu" || fail "nh-disu must not make a host-side bash-only rootfs check"
-! grep -Fq '\[ -x "$ROOTFS/bin/bash" \]' "$ROOT/scripts/termux-kali-shell" || fail "Termux wrapper must not make a host-side bash-only rootfs check"
+! grep -Fq '[ -x "$ROOTFS/bin/bash" ]' "$ROOT/scripts/nh-disu" || fail "nh-disu must not make a host-side bash-only rootfs check"
+! grep -Fq '[ -x "$ROOTFS/bin/bash" ]' "$ROOT/scripts/termux-kali-shell" || fail "Termux wrapper must not make a host-side bash-only rootfs check"
 grep -Fq 'start --mode disu-proot --' "$ROOT/scripts/nh-disu" || fail "Kali entrypoint must retain historical disu-proot mode"
 grep -Fq 'exec bash "$NH_DISU"' "$ROOT/scripts/termux-kali-shell" || fail "Termux wrapper must delegate to the canonical nh-disu entrypoint"
 pass "PRoot entrypoint uses historical disu-proot path with centralized rootfs checks"
