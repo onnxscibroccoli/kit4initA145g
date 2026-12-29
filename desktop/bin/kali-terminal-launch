@@ -1,0 +1,44 @@
+#!/bin/sh
+# kali-terminal-launch - runs INSIDE the Kali desktop (PRoot guest on Xvnc :1).
+# Opens a real terminal emulator with an interactive Kali login shell.
+# It deliberately does not call Termux's nh-disu: the desktop is already inside
+# Kali, and nh-disu is a Termux-side script that starts PRoot from Termux.
+#
+# Usage: kali-terminal-launch [--print] [-- COMMAND...]
+#   --print   show which emulator and command would run, then exit
+set -eu
+
+PRINT_ONLY=0
+if [ "${1:-}" = "--print" ]; then PRINT_ONLY=1; shift; fi
+if [ "${1:-}" = "--" ]; then shift; fi
+
+TITLE="Kali Terminal"
+if [ "$#" -gt 0 ]; then
+  set -- /bin/bash -lc 'exec "$@"' kali-terminal-launch "$@"
+else
+  set -- /bin/bash --login
+fi
+
+EMU=""
+for candidate in xfce4-terminal qterminal x-terminal-emulator xterm; do
+  if command -v "$candidate" >/dev/null 2>&1; then EMU="$candidate"; break; fi
+done
+
+if [ -z "$EMU" ]; then
+  echo "kali-terminal-launch: no terminal emulator found (tried xfce4-terminal, qterminal, x-terminal-emulator, xterm)." >&2
+  echo "kali-terminal-launch: refusing to run a shell without a terminal window." >&2
+  exit 69
+fi
+
+if [ "$PRINT_ONLY" -eq 1 ]; then
+  printf 'emulator=%s\ntitle=%s\ncommand=' "$EMU" "$TITLE"
+  printf '%s ' "$@"
+  printf '\n'
+  exit 0
+fi
+
+case "$EMU" in
+  xfce4-terminal) exec xfce4-terminal --title="$TITLE" -x "$@" ;;
+  qterminal)      exec qterminal -e "$@" ;;
+  *)              exec "$EMU" -T "$TITLE" -e "$@" ;;
+esac

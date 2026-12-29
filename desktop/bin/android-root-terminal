@@ -1,0 +1,152 @@
+#!/bin/sh
+# android-root-terminal - opens an ANDROID ROOT shell, clearly distinct from Kali.
+#
+# Two places it can run:
+#  A) Inside the Kali PRoot desktop (Xvnc :1). kit-nethunter binds Android / at
+#     /android and puts the DISU su shim on the guest PATH
+#     (scripts/kit-nethunter lines 172-179). The repo records that
+#     "su -c id" from inside the guest returned real host UID 0 through DISU
+#     (docs/BLOCKER-RESOLUTION-IMPLEMENTATION.md line 83). Only that DISU path
+#     is used from inside PRoot.
+#  B) In Termux. Order, each accepted only if it proves real root:
+#     1. KernelSU su -M, accepted only for uid 0 AND context u:r:ksu:s0
+#        (same acceptance test as scripts/ksuinit resolve_ksu_su).
+#     2. DISU su (-u 0 -g 0), accepted only for uid=0(root).
+#     If neither proves root, stop with a readable message.
+# It never falls back to an unprivileged shell.
+#
+# Usage:
+#   android-root-terminal            open the root shell (terminal window in the desktop)
+#   android-root-terminal --shell    internal: probe brokers, then exec the root shell
+#   android-root-terminal --check    probe only; print the chosen broker; start nothing
+set -u
+
+MODE=open
+case "${1:-}" in
+  --shell) MODE=shell ;;
+  --check) MODE=check ;;
+  -h|--help)
+    echo "Usage: android-root-terminal [--shell|--check]"
+    exit 0 ;;
+  "") ;;
+  *) echo "android-root-terminal: unknown option: $1" >&2; exit 64 ;;
+esac
+
+PROBE_TIMEOUT="${ANDROID_ROOT_PROBE_TIMEOUT:-10}"
+TITLE="ANDROID ROOT - not Kali"
+HOLD_SECONDS="${ANDROID_ROOT_HOLD_SECONDS:-20}"
+
+# Inside the Kali PRoot guest, Android / is bound at /android.
+if [ -d /android/system ] && [ -d /android/data ] && [ ! -d /data/data/com.termux/files/usr ]; then
+  SIDE=kali-proot
+  DISU_SU=/android/data/local/tmp/disu/bin/su
+  ANDROID_SH=/android/system/bin/sh
+else
+  SIDE=termux
+  DISU_SU=/data/local/tmp/disu/bin/su
+  ANDROID_SH=/system/bin/sh
+fi
+
+say() { printf 'android-root-terminal: %s\n' "$*" >&2; }
+
+hold_on_failure() {
+  # Keep the window readable when launched from a desktop icon.
+  if [ -t 0 ]; then
+    printf 'Press Enter to close... ' >&2
+    read -r _ || true
+  else
+    sleep "$HOLD_SECONDS" 2>/dev/null || true
+  fi
+}
+
+fail_closed() {
+  say "STOP: $*"
+  say "No root shell was opened. This launcher never falls back to an unprivileged shell."
+  if [ "$MODE" != check ]; then hold_on_failure; fi
+  exit 77
+}
+
+probe_ksu() {
+  # probe_ksu SU_BIN -> 0 if it proves uid 0 in u:r:ksu:s0
+  [ -x "$1" ] || return 1
+  ksu_out="$(timeout "$PROBE_TIMEOUT" "$1" -M -c 'id -u; id -Z' 2>/dev/null)" || return 1
+  [ "$(printf '%s\n' "$ksu_out" | sed -n '1p')" = 0 ] || return 1
+  printf '%s\n' "$ksu_out" | grep -Fq 'u:r:ksu:s0'
+}
+
+probe_disu() {
+  [ -x "$DISU_SU" ] || return 1
+  disu_out="$(timeout "$PROBE_TIMEOUT" "$DISU_SU" -u 0 -g 0 -c 'id' 2>/dev/null)" || return 1
+  printf '%s\n' "$disu_out" | grep -Fq 'uid=0(root)'
+}
+
+CHOSEN=""
+CHOSEN_BIN=""
+REASONS=""
+
+if [ "$SIDE" = termux ]; then
+  if [ "$(id -u)" = 0 ] && [ "$(id -Z 2>/dev/null || true)" = "u:r:ksu:s0" ]; then
+    CHOSEN=already-ksu-root
+  else
+    for cand in "${KIT_KSU_SU_BIN:-}" "$HOME/../usr/bin/su" /data/adb/ksu/bin/su /system/bin/su /system/xbin/su /debug_ramdisk/su; do
+      [ -n "$cand" ] || continue
+      if probe_ksu "$cand"; then CHOSEN=ksu; CHOSEN_BIN="$cand"; break; fi
+    done
+    [ -n "$CHOSEN" ] || REASONS="KernelSU su -M did not prove uid 0 / u:r:ksu:s0"
+  fi
+fi
+
+if [ -z "$CHOSEN" ]; then
+  if probe_disu; then
+    CHOSEN=disu
+  else
+    REASONS="${REASONS:+$REASONS; }DISU su ($DISU_SU) did not return uid=0(root)"
+  fi
+fi
+
+if [ -z "$CHOSEN" ]; then
+  if [ "$SIDE" = kali-proot ]; then
+    REASONS="$REASONS. From inside the Kali PRoot desktop only the DISU path is repo-verified"
+  fi
+  fail_closed "$REASONS"
+fi
+
+if [ "$MODE" = check ]; then
+  printf 'ANDROID_ROOT_TERMINAL_CHECK=PASS side=%s broker=%s%s\n' "$SIDE" "$CHOSEN" "${CHOSEN_BIN:+ su=$CHOSEN_BIN}"
+  exit 0
+fi
+
+if [ "$MODE" = shell ]; then
+  printf '\033]0;%s\007' "$TITLE"
+  say "using broker: $CHOSEN ($SIDE)"
+  BANNER="printf '\\n*** ANDROID ROOT - not Kali ***\\nBroker: $CHOSEN ($SIDE)\\n'; id; exec $ANDROID_SH -i"
+  case "$CHOSEN" in
+    already-ksu-root) exec /system/bin/sh -c "$BANNER" ;;
+    ksu)  exec "$CHOSEN_BIN" -M -c "$BANNER" ;;
+    disu) exec "$DISU_SU" -u 0 -g 0 -c "$BANNER" ;;
+  esac
+  fail_closed "could not exec the root shell"
+fi
+
+# MODE=open
+if [ "$SIDE" = termux ]; then
+  # Run in the current Termux terminal.
+  exec sh "$0" --shell
+fi
+
+SELF="$0"
+case "$SELF" in /*) ;; *) SELF="$(pwd)/$SELF" ;; esac
+EMU=""
+for candidate in xfce4-terminal qterminal x-terminal-emulator xterm; do
+  if command -v "$candidate" >/dev/null 2>&1; then EMU="$candidate"; break; fi
+done
+[ -n "$EMU" ] || fail_closed "no terminal emulator found (tried xfce4-terminal, qterminal, x-terminal-emulator, xterm)"
+
+case "$EMU" in
+  xfce4-terminal)
+    exec xfce4-terminal --hold --title="$TITLE" -x /bin/sh "$SELF" --shell ;;
+  qterminal)
+    exec qterminal -e /bin/sh "$SELF" --shell ;;
+  *)
+    exec "$EMU" -T "$TITLE" -hold -e /bin/sh "$SELF" --shell ;;
+esac
