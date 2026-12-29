@@ -34,12 +34,12 @@ The previous guard values were insufficient: Termux was observed at oom_score_ad
 | runsvdir/runsv | -250 | Preserve service supervision |
 | Kali Firefox ESR and desktop targets | -200 | Preserve the active browser/desktop |
 
-The application guard runs every two seconds. It only applies the scores while:
+The application guard runs every two seconds. Termux is the explicit exception to the resource gates: it remains at -1000 even when available memory is below 65536 kB or its RSS exceeds the configured ceiling. All secondary targets are protected only while:
 - MemAvailable is at least 65536 kB;
 - the configured RSS ceiling is not exceeded (786432 kB per target process);
 - process identity, boot ID, UID, start time, and comm still match.
 
-Original scores are recorded and restored when resource gates fail or a process identity changes. The guard does not disable LMKD globally and does not exempt all system processes.
+Secondary-target original scores are restored when resource gates fail or a process identity changes. Termux's original score is restored when the guard stops or its process identity changes. The guard does not disable LMKD globally and does not exempt all system processes.
 
 ## Installation and authorization
 
@@ -54,6 +54,7 @@ The device working copy passed:
 - Shell syntax checks for the guard, installers, and test scripts.
 - KSU_OOM_GUARD_INTEGRATION=PASS.
 - OOM_GUARD_TESTS=PASS, including synthetic Termux, ChatGPT, Chrome, RustDesk, hbbs, and Firefox targets, original-score restoration, stale PID reuse, and RSS ceiling behavior.
+- The current CI branch also adds tests that Termux remains -1000 below the memory gate and above the RSS ceiling, while secondary ChatGPT protection is withheld under those conditions.
 
 ## Live readback
 
