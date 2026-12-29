@@ -129,3 +129,16 @@ This validates the source/test implementation. It does not replace the pending d
 **BLOCKED / NOT_PROVEN:** After ChatGPT was brought to the foreground, two RDC command RPCs remained pending while the device registry continued to report the phone Online (heartbeat age approximately one minute). The Termux/ChatGPT coexistence soak, the fresh ChatGPT `-500` readback, and RustDesk saved-peer reconnect remain unverified. Desktop Commander Help Center guidance says Android may stop Termux in the background; Termux's notification **Acquire wakelock** and Android battery-optimization exemption must be checked. Their current live state has not been verified.
 
 **VERIFIED_BY_EXECUTION:** Latest GitHub Actions run for corrected branch head `8a24f96b080f89ef2109be7a807acebbd106f331` passed (run `52423584746`). Device shell syntax and KSU init static integration checks passed. The synthetic test on the phone did not return a conclusive result; CI success is not represented as an on-device synthetic-test pass.
+
+
+## Background reliability follow-up — source added, deployment pending
+
+After ChatGPT was brought to the foreground, the RDC device heartbeat remained Online but remote command RPCs stalled and timed out. The Help Center identifies Termux background sleep/battery management as a likely additional layer beyond LMKD.
+
+The source branch now includes:
+- `com.termux.api` in the OOM target list at `-250`, because Termux:API provides the `termux-wake-lock` / `termux-wake-unlock` interface.
+- One `ps -A -o pid,args` snapshot per OOM scan and per status query, rather than one full process-list scan per package. This reduces repeated Android process enumeration.
+- A safer OOM-guard installer handoff: on run-file changes, it requests runit down, invokes the guard's boot/starttime-validated `--stop`, waits for both runit-down and guard-inactive states, and refuses to replace the live run script if shutdown does not complete.
+- A non-root `broccoli-runtime-wakelock` runit service. It acquires a partial CPU wakelock using Termux:API, holds it while the runit service is active, and releases it on stop. The manual `~/init` path installs/starts it when the Termux:API commands exist; failure is non-fatal. It does not add a Termux:Boot hook, perform root reattachment, disable LMKD, or change Android battery-optimization settings.
+
+These are **SOURCE_MODIFIED / CI_PENDING** at this report revision and have not been deployed to the phone because the RDC command channel is still timing out while the device registry reports Online. The previously verified live guard (Termux `-900`, supervised Desktop Commander/hbbs/hbbr/runit `-250`) remains the last confirmed on-device state. Termux:API `-250`, the wakelock service, and battery-optimization exemption are NOT_PROVEN live. A partial wakelock can increase battery use; stop it with `sv down "$PREFIX/var/service/broccoli-runtime-wakelock"` if needed.
