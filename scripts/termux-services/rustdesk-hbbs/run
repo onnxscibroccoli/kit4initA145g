@@ -33,6 +33,19 @@ echo "HBBS_GATE=WAITING_FOR_CURRENT_BOOT_AUTH"
 while ! authorized; do sleep 5; done
 
 echo "HBBS_GATE=AUTHORIZED boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+SU_BIN="/data/data/com.termux/files/usr/bin/su"
+FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
+[ -x "$SU_BIN" ] || { echo "HBBS_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
+[ -x "$FIREWALL_MANAGER" ] || { echo "HBBS_FIREWALL=MANAGER_MISSING"; exit 77; }
+if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall apply"; then
+  echo "HBBS_FIREWALL=APPLY_FAILED; refusing to start wildcard-bound server"
+  exit 77
+fi
+if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check"; then
+  echo "HBBS_FIREWALL=VERIFY_FAILED; refusing to start wildcard-bound server"
+  exit 77
+fi
+echo "HBBS_FIREWALL=LOCAL_ONLY"
 cd "$SERVER_DIR"
 export RUST_LOG=info
 export ALWAYS_USE_RELAY=N
