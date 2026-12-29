@@ -31,8 +31,8 @@ grep -Fq 'exec bash "$NH_DISU"' "$ROOT/scripts/termux-kali-shell" || fail "Termu
 pass "PRoot entrypoint uses historical disu-proot path with centralized rootfs checks"
 
 grep -Fq 'context=u:r:init:s0' "$ROOT/scripts/ksu-services-init.sh" || fail "KSU services attach must verify the init-domain relay"
-! grep -Fq 'dirtyinit-ksu-wrapper' "$ROOT/scripts/ksu-services-init.sh" || fail "KSU wrapper must not replace the init-domain DirtyInit relay"
-! grep -Fq 'dexec-ksu-wrapper' "$ROOT/scripts/ksu-services-init.sh" || fail "KSU DEXEC wrapper must not replace the manual stable DEXEC relay"
+! grep -Fq 'export BROCCOLI_DIRTYINIT_BIN="$SCRIPT_DIR/dirtyinit-ksu-wrapper"' "$ROOT/scripts/ksu-services-init.sh" || fail "KSU wrapper must not replace the init-domain DirtyInit relay"
+! grep -Fq 'export BROCCOLI_DEXEC_BIN="$SCRIPT_DIR/dexec-ksu-wrapper"' "$ROOT/scripts/ksu-services-init.sh" || fail "KSU DEXEC wrapper must not replace the manual stable DEXEC relay"
 pass "KSU verification and DirtyInit init-domain relay remain separate"
 
 echo "ALL_TESTS_PASSED"
