@@ -4,7 +4,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 NH_HOME="${KIT_NH_HOME:-$HOME}"
 ROOTFS="${KIT_NH_ROOTFS:-$NH_HOME/kali-arm64}"
-if [ -z "${KIT_NH_ROOTFS:-}" ] && [ -d /data/local/tmp/kali/rootfs ] && [ -x /data/local/tmp/kali/rootfs/bin/sh ]; then
+if [ -z "${KIT_NH_ROOTFS:-}" ] && [ -d /data/local/tmp/kali/rootfs ]; then
   ROOTFS=/data/local/tmp/kali/rootfs
 fi
 DISU_BASE="${KIT_NH_DISU_BASE:-/data/local/tmp/disu}"
@@ -53,7 +53,13 @@ validate_rootfs() {
   [ ! -L "$p" ] || die "refusing symlink rootfs path: $p" 77
   [ -d "$p" ] || die "Kali rootfs not found: $p" 69
   [ -d "$p/etc" ] || die "Kali rootfs missing /etc: $p/etc" 69
-  [ -x "$p/bin/bash" ] || [ -x "$p/bin/sh" ] || die "Kali rootfs has no executable shell" 69
+  if [ -e "$p/bin/bash" ] || [ -L "$p/bin/bash" ]; then
+    :
+  elif [ -e "$p/bin/sh" ] || [ -L "$p/bin/sh" ]; then
+    :
+  else
+    die "Kali rootfs has neither a /bin/bash nor a /bin/sh entry" 69
+  fi
 }
 
 resolve_ctl() {
@@ -160,7 +166,13 @@ cmd_start() {
 
   if [ "$mode" = proot ]; then
     check_proot
-    [ "${#run_cmd[@]}" -gt 0 ] || run_cmd=(/bin/bash -l)
+    if [ "${#run_cmd[@]}" -eq 0 ]; then
+      if [ -e "$rootfs/bin/bash" ] || [ -L "$rootfs/bin/bash" ]; then
+        run_cmd=(/bin/bash -l)
+      else
+        run_cmd=(/bin/sh -l)
+      fi
+    fi
     local -a args=("$PROOT_BIN" -0 -r "$rootfs"
       -b /:/android -b /proc -b /dev -b /sys -b /system -b /apex
       -b /vendor -b /product -b /system_ext -b /odm
@@ -188,7 +200,7 @@ cmd_start() {
 
   check_broker
   [ "${#run_cmd[@]}" -gt 0 ] || {
-    if [ -x "$rootfs/bin/bash" ]; then run_cmd=(/bin/bash -l); else run_cmd=(/bin/sh -l); fi
+    if [ -e "$rootfs/bin/bash" ] || [ -L "$rootfs/bin/bash" ]; then run_cmd=(/bin/bash -l); else run_cmd=(/bin/sh -l); fi
   }
   local -a root_args=(sh "$ROOT_HELPER" start "$rootfs" "$STATE_DIR" "$DNS_SERVER" "${run_cmd[@]}")
   local command
