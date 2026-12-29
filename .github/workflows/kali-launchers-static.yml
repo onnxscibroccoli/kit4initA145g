@@ -1,0 +1,28 @@
+name: Kali launchers static validation
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/kali-shell'
+      - 'scripts/install-kali-desktop-launchers'
+      - 'desktop/**'
+      - 'tests/kali-launchers-static.sh'
+      - '.github/workflows/kali-launchers-static.yml'
+  push:
+    branches:
+      - feat/kali-termux-desktop-launchers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Launcher syntax, shellcheck, desktop entries, mock BIST
+        run: bash tests/kali-launchers-static.sh
+      - name: Existing nh-disu wrapper contract
+        run: bash tests/nh-disu-wrapper.test.sh

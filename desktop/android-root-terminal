@@ -1,0 +1,64 @@
+#!/bin/sh
+# android-root-terminal - command run INSIDE the terminal emulator by the
+# "Android Root Terminal" desktop launcher (installed as
+# /root/.local/bin/android-root-terminal in Kali).
+#
+# Verified broker path in this repo:
+#   DISU su shim  /data/local/tmp/disu/bin/su   (docs/XDA-QUICKSTART.md:151)
+#   DISU socket   /data/local/tmp/disu/su.sock  (docs/XDA-QUICKSTART.md:150)
+# kit-nethunter PRoot mode binds /:/android and puts /android/data/local/tmp/disu/bin
+# first on the guest PATH (scripts/kit-nethunter lines 25-26, 171-176), so inside
+# the desktop the shim is /android/data/local/tmp/disu/bin/su.
+# DISU allocates a PTY only when DISU_FORCE_PTY=1 and stdin/stdout are TTYs
+# (disu/disu_shim.c lines 157-159).
+#
+# Fail-closed: if the shim or socket is missing, or DISU denies, it prints why
+# and exits. It never opens a non-root shell instead.
+set -u
+
+pause_on_error() {
+  if [ -t 0 ]; then printf '\nPress Enter to close... ' >&2; read -r _ || true; fi
+}
+stop() {
+  echo "Android Root Terminal: $1" >&2
+  echo "Android Root Terminal: NOT opening a root shell (fail-closed)." >&2
+  pause_on_error
+  exit "${2:-69}"
+}
+
+if [ -d /android/data/local/tmp ]; then
+  SU=/android/data/local/tmp/disu/bin/su
+  SOCK=/android/data/local/tmp/disu/su.sock
+  CTL=/android/data/local/tmp/disu/bin/disu-ctl
+else
+  SU=/data/local/tmp/disu/bin/su
+  SOCK=/data/local/tmp/disu/su.sock
+  CTL=/data/local/tmp/disu/bin/disu-ctl
+fi
+SU="${ANDROID_ROOT_SU:-$SU}"
+SOCK="${DISU_SOCKET:-$SOCK}"
+
+echo "Android Root Terminal: checking DISU broker ..."
+[ -x "$SU" ] || stop "DISU su shim missing or not executable: $SU"
+[ -S "$SOCK" ] || stop "DISU broker socket missing: $SOCK (start the runtime with ~/krdnh or ~/init first)"
+if [ -x "$CTL" ]; then
+  if ! "$CTL" status >/dev/null 2>&1; then
+    stop "disu-ctl status failed; DISU broker is not healthy"
+  fi
+fi
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  stop "a terminal (PTY) is required for the interactive root shell" 2
+fi
+
+case "${TERM:-}" in ""|dumb|unknown) TERM=xterm-256color ;; esac
+export TERM
+DISU_SOCKET="$SOCK"
+DISU_FORCE_PTY=1
+export DISU_SOCKET DISU_FORCE_PTY
+echo "Android Root Terminal: requesting Android root (UID 0) from DISU ..."
+"$SU" -u 0 -g 0
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  stop "DISU root shell ended with rc=$rc (denied, broker unavailable, or shell error)" "$rc"
+fi
+exit 0

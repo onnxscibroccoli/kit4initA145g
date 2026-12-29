@@ -1,0 +1,38 @@
+#!/bin/sh
+# kali-terminal - command run INSIDE the terminal emulator by the "Kali Terminal"
+# desktop launcher (installed as /root/.local/bin/kali-terminal in Kali).
+#
+# The Kali XFCE desktop already runs inside the PRoot guest that
+#   nh-disu -> kit-nethunter start --mode proot -- /bin/bash --login
+# starts, so here it opens that same Kali login shell directly. It never falls
+# back to an Android shell: if this is not the Kali guest it stops with a message.
+set -u
+
+pause_on_error() {
+  if [ -t 0 ]; then printf '\nPress Enter to close... ' >&2; read -r _ || true; fi
+}
+
+if [ -n "${TERMUX_VERSION:-}" ]; then
+  echo "kali-terminal: running in Termux; use ~/kali-shell instead." >&2
+  pause_on_error
+  exit 69
+fi
+
+if ! grep -qs '^ID=kali' /etc/os-release && [ ! -e /etc/kali-version ]; then
+  echo "kali-terminal: this is not the Kali guest (/etc/os-release is not Kali). Refusing to open a non-Kali shell." >&2
+  pause_on_error
+  exit 69
+fi
+if [ ! -x /bin/bash ]; then
+  echo "kali-terminal: /bin/bash missing in Kali." >&2
+  pause_on_error
+  exit 69
+fi
+
+case "${TERM:-}" in ""|dumb|unknown) TERM=xterm-256color ;; esac
+export TERM
+HOME=/root USER=root LOGNAME=root
+export HOME USER LOGNAME
+cd /root 2>/dev/null || true
+echo "Kali Terminal: Kali login shell (same shell nh-disu starts: /bin/bash --login)"
+exec /bin/bash --login

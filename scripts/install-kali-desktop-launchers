@@ -1,0 +1,396 @@
+#!/bin/sh
+# install-kali-desktop-launchers - idempotently install the "Kali Terminal" and
+# "Android Root Terminal" launchers into the Kali desktop (HOME=/root in the guest).
+#
+# Run it INSIDE Kali (desktop terminal or: nh-disu /root/.local/bin/... ), or from
+# Termux with --rootfs so it writes into the rootfs from outside.
+#
+#   install-kali-desktop-launchers [--rootfs DIR] [--dry-run] [--status] [--in-guest]
+#
+# What it changes (each existing file is backed up once per run, before change):
+#   <home>/.local/bin/{kali-terminal,android-root-terminal}
+#   <home>/.local/share/applications/{kali-terminal,android-root-terminal}.desktop
+#   <home>/Desktop/{kali-terminal,android-root-terminal}.desktop
+#   <home>/.config/xfce4/helpers.rc                   TerminalEmulator=xfce4-terminal
+#   <home>/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+#   <home>/.config/xfce4/panel/launcher-N/*.desktop
+# It never deletes launchers, never changes the desktop profile, never kills processes.
+set -eu
+
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+SRC="${KALI_LAUNCHERS_SRC:-$HERE/../desktop}"
+ROOTFS=""
+DRY=0
+STATUS=0
+IN_GUEST=0
+LIVE=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --rootfs) [ "$#" -ge 2 ] || { echo "install-kali-desktop-launchers: --rootfs needs a directory" >&2; exit 64; }; ROOTFS="$2"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    --status) STATUS=1; shift ;;
+    --in-guest) IN_GUEST=1; shift ;;
+    --live) LIVE=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "install-kali-desktop-launchers: unknown option: $1" >&2; exit 64 ;;
+  esac
+done
+
+say() { printf 'kali-launchers: %s\n' "$*"; }
+die() { printf 'kali-launchers: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
+
+if [ -n "$ROOTFS" ]; then
+  [ -d "$ROOTFS/root" ] || die "rootfs home missing: $ROOTFS/root" 69
+  H="$ROOTFS/root"
+  GUEST_PREFIX="$ROOTFS"
+elif [ "$IN_GUEST" -eq 1 ] || grep -qs '^ID=kali' /etc/os-release || [ -e /etc/kali-version ]; then
+  H="${HOME:-/root}"
+  GUEST_PREFIX=""
+else
+  die "not inside Kali; re-run with --rootfs /data/local/tmp/kali/rootfs" 69
+fi
+
+for f in kali-terminal android-root-terminal kali-terminal.desktop android-root-terminal.desktop; do
+  [ -r "$SRC/$f" ] || die "missing source file: $SRC/$f" 69
+done
+
+PROFILE=""
+if [ -f "$H/.config/kali-desktop-profile" ]; then PROFILE="$(tr -dc 'a-z' < "$H/.config/kali-desktop-profile" || true)"; fi
+if [ -z "$PROFILE" ] && [ -f "$H/.config/rustdesk-low-mem" ]; then PROFILE=lean; fi
+[ -n "$PROFILE" ] || PROFILE=lean
+
+PANEL_XML="$H/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+PANEL_DIR="$H/.config/xfce4/panel"
+BACKUP="$H/.local/state/kali-launchers/backup-$(date +%Y%m%d-%H%M%S)"
+
+if [ "$STATUS" -eq 1 ]; then
+  say "home=$H profile=$PROFILE"
+  for f in "$H/.local/bin/kali-terminal" "$H/.local/bin/android-root-terminal" \
+           "$H/.local/share/applications/kali-terminal.desktop" "$H/.local/share/applications/android-root-terminal.desktop" \
+           "$H/Desktop/kali-terminal.desktop" "$H/Desktop/android-root-terminal.desktop"; do
+    [ -e "$f" ] && say "present $f" || say "absent  $f"
+  done
+  grep -s '^TerminalEmulator=' "$H/.config/xfce4/helpers.rc" || say "helpers.rc: TerminalEmulator not set"
+  if [ -f "$PANEL_XML" ]; then
+    grep -n 'launcher' "$PANEL_XML" || say "panel xml: no launcher plugin"
+    ls "$PANEL_DIR"/launcher-* 2>/dev/null || true
+  else
+    say "panel xml absent: $PANEL_XML"
+  fi
+  exit 0
+fi
+
+backed_up=""
+backup() {
+  # backup FILE once per run, only if it exists
+  [ -e "$1" ] || return 0
+  case " $backed_up " in *" $1 "*) return 0 ;; esac
+  rel="${1#"$H"/}"
+  if [ "$DRY" -eq 1 ]; then say "DRY_RUN backup $1"; else mkdir -p "$BACKUP/$(dirname "$rel")"; cp -a "$1" "$BACKUP/$rel"; fi
+  backed_up="$backed_up $1"
+}
+
+install_if_changed() {
+  # install_if_changed SRC DEST MODE
+  if [ -e "$2" ] && cmp -s "$1" "$2"; then say "unchanged $2"; return 0; fi
+  backup "$2"
+  if [ "$DRY" -eq 1 ]; then say "DRY_RUN install $2"; return 0; fi
+  mkdir -p "$(dirname "$2")"
+  cp "$1" "$2"
+  chmod "$3" "$2"
+  say "installed $2"
+}
+
+say "home=$H desktop_profile=$PROFILE"
+install_if_changed "$SRC/kali-terminal" "$H/.local/bin/kali-terminal" 755
+install_if_changed "$SRC/android-root-terminal" "$H/.local/bin/android-root-terminal" 755
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Terminal emulator: xfce4-terminal is the one documented rendering on this desktop;
+# fall back to xterm (the xstartup fallback terminal) only if xfce4-terminal is absent.
+TERM_BIN=""
+for t in xfce4-terminal xterm; do
+  if [ -x "$GUEST_PREFIX/usr/bin/$t" ]; then TERM_BIN="/usr/bin/$t"; break; fi
+done
+[ -n "$TERM_BIN" ] || die "neither xfce4-terminal nor xterm found under ${GUEST_PREFIX:-/}/usr/bin" 69
+say "terminal_emulator=$TERM_BIN"
+
+make_desktop() {
+  # make_desktop NAME -> writes $TMP/NAME.desktop adjusted for the terminal found
+  name="$1"; cmd="$2"; title="$3"
+  if [ "$TERM_BIN" = /usr/bin/xfce4-terminal ]; then
+    exec_line="/usr/bin/xfce4-terminal --disable-server --title=$title -x /root/.local/bin/$cmd"
+  else
+    exec_line="/usr/bin/xterm -T \"$title\" -e /root/.local/bin/$cmd"
+  fi
+  sed -e "s|^Exec=.*|Exec=$exec_line|" -e "s|^TryExec=.*|TryExec=$TERM_BIN|" "$SRC/$name.desktop" > "$TMP/$name.desktop"
+}
+make_desktop kali-terminal kali-terminal "Kali Terminal"
+make_desktop android-root-terminal android-root-terminal "Android Root Terminal"
+
+for n in kali-terminal android-root-terminal; do
+  install_if_changed "$TMP/$n.desktop" "$H/.local/share/applications/$n.desktop" 644
+  install_if_changed "$TMP/$n.desktop" "$H/Desktop/$n.desktop" 755
+  if [ "$DRY" -eq 0 ] && command -v gio >/dev/null 2>&1 && [ -z "$GUEST_PREFIX" ]; then
+    gio set "$H/Desktop/$n.desktop" metadata::trusted true 2>/dev/null || true
+  fi
+done
+
+# Preferred terminal emulator (exo helpers.rc).
+HELPERS="$H/.config/xfce4/helpers.rc"
+WANT="TerminalEmulator=${TERM_BIN##*/}"
+if [ -f "$HELPERS" ] && grep -qx "$WANT" "$HELPERS"; then
+  say "unchanged $HELPERS ($WANT)"
+else
+  backup "$HELPERS"
+  if [ "$DRY" -eq 1 ]; then
+    say "DRY_RUN set $WANT in $HELPERS"
+  else
+    mkdir -p "$(dirname "$HELPERS")"
+    if [ -f "$HELPERS" ]; then
+      grep -v '^TerminalEmulator=' "$HELPERS" > "$TMP/helpers.rc" || true
+    else
+      : > "$TMP/helpers.rc"
+    fi
+    printf '%s\n' "$WANT" >> "$TMP/helpers.rc"
+    cp "$TMP/helpers.rc" "$HELPERS"
+    say "set $WANT in $HELPERS"
+  fi
+fi
+
+# Panel launcher: Kali Terminal first, Android Root Terminal second.
+if ! command -v python3 >/dev/null 2>&1; then
+  say "PANEL=SKIPPED python3 not available; desktop icons and menu entries are installed"
+else
+  PANEL_MODE=offline
+  if [ "$LIVE" -eq 1 ]; then
+    # Live mode talks to the session bus in DBUS_SESSION_BUS_ADDRESS. Only do it when
+    # that bus socket lives in this session's XDG_RUNTIME_DIR, so a stale bus address
+    # cannot edit a different desktop session.
+    case "${DBUS_SESSION_BUS_ADDRESS:-}" in
+      unix:path=*) bus_path="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"; bus_path="${bus_path%%,*}" ;;
+      *) bus_path="" ;;
+    esac
+    if [ -z "$GUEST_PREFIX" ] && [ -n "$bus_path" ] && [ -S "$bus_path" ] \
+       && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ "$(dirname "$bus_path")" = "$XDG_RUNTIME_DIR" ] \
+       && command -v xfconf-query >/dev/null 2>&1 \
+       && xfconf-query -c xfce4-panel -p /panels >/dev/null 2>&1; then
+      PANEL_MODE=live
+    else
+      say "PANEL=OFFLINE --live requested but no session bus for this desktop session was found"
+    fi
+  fi
+  if [ "$DRY" -eq 1 ]; then
+    say "DRY_RUN panel mode=$PANEL_MODE (would pin Kali Terminal first, Android Root Terminal second)"
+  else
+    [ -f "$PANEL_XML" ] && backup "$PANEL_XML"
+    if [ -d "$PANEL_DIR" ]; then backup "$PANEL_DIR"; fi
+    python3 - "$PANEL_MODE" "$PANEL_XML" "$PANEL_DIR" "$TMP" <<'PY'
+import os, shutil, subprocess, sys
+import xml.etree.ElementTree as ET
+
+mode, xml_path, panel_dir, tmp = sys.argv[1:5]
+FIRST = "kali-terminal.desktop"
+SECOND = "android-root-terminal.desktop"
+
+def log(msg):
+    print("kali-launchers: " + msg)
+
+def place_items(launcher_dir):
+    os.makedirs(launcher_dir, exist_ok=True)
+    for n in (FIRST, SECOND):
+        dst = os.path.join(launcher_dir, n)
+        src = os.path.join(tmp, n)
+        if not (os.path.exists(dst) and open(dst, "rb").read() == open(src, "rb").read()):
+            shutil.copyfile(src, dst)
+        os.chmod(dst, 0o755)
+
+def order(items):
+    rest = [i for i in items if i not in (FIRST, SECOND)]
+    return [FIRST, SECOND] + rest
+
+if mode == "live":
+    def q(*args):
+        return subprocess.run(["xfconf-query", "-c", "xfce4-panel", *args],
+                              capture_output=True, text=True)
+    def list_ints(prop):
+        r = q("-p", prop)
+        if r.returncode != 0:
+            return None
+        out = []
+        for line in r.stdout.splitlines():
+            line = line.strip()
+            if line.lstrip("-").isdigit():
+                out.append(int(line))
+        return out
+    def list_strings(prop):
+        r = q("-p", prop)
+        if r.returncode != 0:
+            return []
+        lines = r.stdout.splitlines()
+        if lines and lines[0].startswith("Value is an array"):
+            lines = lines[1:]
+        return [l.strip() for l in lines if l.strip()]
+
+    panels = list_ints("/panels") or [1]
+    target_panel, launcher_id, ids_by_panel = None, None, {}
+    max_id = 0
+    for p in panels:
+        ids = list_ints(f"/panels/panel-{p}/plugin-ids") or []
+        ids_by_panel[p] = ids
+        for i in ids:
+            max_id = max(max_id, i)
+            t = q("-p", f"/plugins/plugin-{i}").stdout.strip()
+            if t == "launcher" and launcher_id is None:
+                target_panel, launcher_id = p, i
+    # plugin ids can exist that are not on a panel; stay above any xml id too
+    if os.path.exists(xml_path):
+        try:
+            for el in ET.parse(xml_path).getroot().iter("property"):
+                n = el.get("name", "")
+                if n.startswith("plugin-") and n[7:].isdigit():
+                    max_id = max(max_id, int(n[7:]))
+        except ET.ParseError:
+            pass
+    if launcher_id is None:
+        target_panel = panels[-1] if len(panels) > 1 else panels[0]
+        launcher_id = max_id + 1
+        q("-p", f"/plugins/plugin-{launcher_id}", "-n", "-t", "string", "-s", "launcher")
+        ids = ids_by_panel[target_panel]
+        args = ["-p", f"/panels/panel-{target_panel}/plugin-ids"]
+        if ids:
+            args.append("-a")
+        else:
+            args += ["-n", "-t", "int"]
+        for i in ids:
+            args += ["-t", "int", "-s", str(i)]
+        args += ["-t", "int", "-s", str(launcher_id)]
+        r = q(*args)
+        if r.returncode != 0:
+            log("PANEL=FAIL could not add launcher plugin: " + r.stderr.strip())
+            sys.exit(1)
+        log(f"panel: created launcher plugin-{launcher_id} on panel-{target_panel}")
+    items = order(list_strings(f"/plugins/plugin-{launcher_id}/items"))
+    args = ["-p", f"/plugins/plugin-{launcher_id}/items", "-a"]
+    for it in items:
+        args += ["-t", "string", "-s", it]
+    r = q(*args)
+    if r.returncode != 0:
+        # property may not exist yet
+        args = ["-p", f"/plugins/plugin-{launcher_id}/items", "-n", "-t", "string"]
+        for it in items:
+            args += ["-t", "string", "-s", it]
+        r = q(*args)
+    if r.returncode != 0:
+        log("PANEL=FAIL could not set launcher items: " + r.stderr.strip())
+        sys.exit(1)
+    ids = list_ints(f"/panels/panel-{target_panel}/plugin-ids") or []
+    if launcher_id in ids and ids[0] != launcher_id:
+        ids = [launcher_id] + [i for i in ids if i != launcher_id]
+        args = ["-p", f"/panels/panel-{target_panel}/plugin-ids", "-a"]
+        for i in ids:
+            args += ["-t", "int", "-s", str(i)]
+        if q(*args).returncode != 0:
+            log("PANEL=FAIL could not move launcher to the start of the panel")
+            sys.exit(1)
+        log(f"panel: moved launcher plugin-{launcher_id} to the first position on panel-{target_panel}")
+    place_items(os.path.join(panel_dir, f"launcher-{launcher_id}"))
+    log(f"PANEL=CONFIGURED mode=live panel=panel-{target_panel} plugin=plugin-{launcher_id} items={','.join(items)}")
+    sys.exit(0)
+
+# offline: edit the xfconf XML channel directly (takes effect next panel start)
+if os.path.exists(xml_path):
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+else:
+    root = ET.Element("channel", {"name": "xfce4-panel", "version": "1.0"})
+    tree = ET.ElementTree(root)
+
+def child(parent, name):
+    for c in parent.findall("property"):
+        if c.get("name") == name:
+            return c
+    return None
+
+def ensure(parent, name, typ):
+    c = child(parent, name)
+    if c is None:
+        c = ET.SubElement(parent, "property", {"name": name, "type": typ})
+    return c
+
+panels_prop = ensure(root, "panels", "array")
+panel_ids = [int(v.get("value")) for v in panels_prop.findall("value") if (v.get("value") or "").isdigit()]
+if not panel_ids:
+    panel_ids = [1]
+    ET.SubElement(panels_prop, "value", {"type": "int", "value": "1"})
+plugins = ensure(root, "plugins", "empty")
+max_id = 0
+for el in plugins.findall("property"):
+    n = el.get("name", "")
+    if n.startswith("plugin-") and n[7:].isdigit():
+        max_id = max(max_id, int(n[7:]))
+
+target_panel, launcher = None, None
+for p in panel_ids:
+    pp = child(panels_prop, f"panel-{p}")
+    if pp is None:
+        continue
+    pids = child(pp, "plugin-ids")
+    if pids is None:
+        continue
+    for v in pids.findall("value"):
+        val = v.get("value") or ""
+        if not val.isdigit():
+            continue
+        pl = child(plugins, f"plugin-{val}")
+        if pl is not None and pl.get("value") == "launcher" and launcher is None:
+            target_panel, launcher = p, int(val)
+
+if launcher is None:
+    target_panel = panel_ids[-1] if len(panel_ids) > 1 else panel_ids[0]
+    launcher = max_id + 1
+    pl = ET.SubElement(plugins, "property", {"name": f"plugin-{launcher}", "type": "string", "value": "launcher"})
+    pp = ensure(panels_prop, f"panel-{target_panel}", "empty")
+    pids = ensure(pp, "plugin-ids", "array")
+    ET.SubElement(pids, "value", {"type": "int", "value": str(launcher)})
+    log(f"panel: created launcher plugin-{launcher} on panel-{target_panel}")
+
+pl = child(plugins, f"plugin-{launcher}")
+items_prop = ensure(pl, "items", "array")
+items = order([v.get("value") for v in items_prop.findall("value") if v.get("value")])
+for v in list(items_prop.findall("value")):
+    items_prop.remove(v)
+for it in items:
+    ET.SubElement(items_prop, "value", {"type": "string", "value": it})
+
+pp = child(panels_prop, f"panel-{target_panel}")
+pids = child(pp, "plugin-ids") if pp is not None else None
+if pids is not None:
+    vals = list(pids.findall("value"))
+    mine = [v for v in vals if v.get("value") == str(launcher)]
+    if mine and vals[0] is not mine[0]:
+        for v in vals:
+            pids.remove(v)
+        for v in mine + [v for v in vals if v not in mine]:
+            pids.append(v)
+        log(f"panel: moved launcher plugin-{launcher} to the first position on panel-{target_panel}")
+
+os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+try:
+    ET.indent(tree, space="  ")
+except AttributeError:
+    pass
+tree.write(xml_path, encoding="UTF-8", xml_declaration=True)
+place_items(os.path.join(panel_dir, f"launcher-{launcher}"))
+log(f"PANEL=CONFIGURED mode=offline panel=panel-{target_panel} plugin=plugin-{launcher} items={','.join(items)}")
+PY
+  fi
+fi
+
+if [ "$PROFILE" != full ]; then
+  say "NOTE: desktop profile is '$PROFILE'. scripts/nethunter-rustdesk-xstartup.sh starts xfce4-panel only in profile 'full', so the dock is visible only in 'full'. The launchers are still on ~/Desktop and in the applications menu."
+fi
+if [ -n "$backed_up" ] && [ "$DRY" -eq 0 ]; then say "backups: $BACKUP"; fi
+say "DONE"
