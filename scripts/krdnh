@@ -24,6 +24,7 @@ STATE_DIR="${KRDNH_STATE_DIR:-$TERMUX_HOME/.local/state/rustdesk-desktop}"
 AUTH_FILE="$STATE_DIR/authorized_boot_id"
 SVDIR="${KRDNH_SVDIR:-$PREFIX/var/service}"
 START_SCRIPT="${KRDNH_START_SCRIPT:-$REPO/scripts/nethunter-rustdesk-start.sh}"
+RUST_INIT="${KRDNH_RUST_INIT:-$TERMUX_HOME/rust-init}"
 WAIT_TRIES="${KRDNH_WAIT_TRIES:-120}"
 SLEEP_STEP="${KRDNH_SLEEP:-0.25}"
 
@@ -41,8 +42,12 @@ usage() {
   cat <<'EOF'
 Usage: ~/krdnh [--status | --dry-run | --restart | -h]
 
-  (no option)  Bring up the Kali + RustDesk stack after a boot. Anything already
-               running is left alone.
+  (no option)  Run once after ~/init has established KSU. Completes the entire
+               remaining RustDesk/Kali post-init sequence automatically:
+               authorize this boot via ~/rust-init start, reconcile supervised
+               HBBS/HBBR, repair Kali proc/sys/devpts/ptmx mounts, and reconcile
+               the canonical Kali VNC/RustDesk desktop. No separate rust-init
+               command is required. Healthy components are left alone.
   --status     Read-only check of every component and /data usage.
   --dry-run    Show what would be started or fixed. Changes nothing.
   --restart    Restart supervised hbbs/hbbr; reconcile the desktop non-destructively.
@@ -138,6 +143,43 @@ boot_authorized() {
 }
 
 # ---------------------------------------------------------------- actions
+
+ensure_rustdesk_boot_init() {
+  local probe
+  if [ "$MODE" = dry-run ]; then
+    say "DRY_RUN: verify KSU UID=0/context=u:r:ksu:s0; run $(q "$RUST_INIT") start"
+    return 0
+  fi
+  if ! have_su; then
+    say "KSU_SU=UNAVAILABLE (run ~/init first)"
+    return 1
+  fi
+  probe="$(root_sh 'id -u; id -Z' 2>/dev/null || true)"
+  if ! printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' || ! printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+    say "KSU_ROOT=NOT_VERIFIED; refusing RustDesk service authorization"
+    return 1
+  fi
+  say "KSU_ROOT=VERIFIED"
+  if [ ! -x "$RUST_INIT" ]; then
+    say "RUST_INIT=MISSING_OR_NOT_EXECUTABLE path=$RUST_INIT"
+    return 1
+  fi
+  say "POST_INIT_STAGE=RUSTDESK_AUTH_AND_RELAY via=~/rust-init"
+  say "RUSTDESK_BOOT_INIT=RECONCILING via=rust-init"
+  if ! "$RUST_INIT" start; then
+    say "RUSTDESK_BOOT_INIT=FAIL inspect ~/rust-init logs; do not run rust-init separately unless diagnosing"
+    return 1
+  fi
+  if ! boot_authorized; then
+    say "RUSTDESK_BOOT_INIT=FAIL current-boot authorization marker not verified"
+    return 1
+  fi
+  if ! svc_running hbbs || ! svc_running hbbr; then
+    say "RUSTDESK_BOOT_INIT=FAIL supervised relay services not running"
+    return 1
+  fi
+  say "RUSTDESK_BOOT_INIT=READY current_boot_authorized=yes"
+}
 
 do_wake_lock() {
   if command -v termux-wake-lock >/dev/null 2>&1; then
@@ -336,16 +378,18 @@ case "$MODE" in
     ;;
   start|restart)
     say "== krdnh $MODE =="
-    if ! have_su; then say "KSU_SU=UNAVAILABLE (run ~/init first)"; fi
     do_wake_lock
     check_storage
+    ensure_rustdesk_boot_init || rc=1
     if [ "$MODE" = restart ]; then
       stop_relay hbbr 21117
       stop_relay hbbs 21116
     fi
     ensure_relay hbbs 21116 || rc=1
     ensure_relay hbbr 21117 || rc=1
+    say "POST_INIT_STAGE=KALI_MOUNTS"
     ensure_mounts || rc=1
+    say "POST_INIT_STAGE=KALI_RUSTDESK_DESKTOP"
     ensure_desktop_stack || rc=1
     say "-- summary --"
     print_status || rc=1

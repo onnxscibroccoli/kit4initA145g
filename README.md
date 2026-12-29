@@ -19,12 +19,13 @@ The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` i
 
 ## One-shot RustDesk recovery — `~/krdnh`
 
-`~/krdnh` is a manual, idempotent reconciliation entrypoint for the local Kali + RustDesk stack. Run it after the current boot has been manually initialized and authorized with the existing `~/init` / `~/initrdknh start` flow. If KSU root is already manually verified but RustDesk reports stale boot authorization, the targeted `~/rust-init start` command restores only the RustDesk service authorization and supervised listeners; it does not change SELinux mode:
+`~/krdnh` is the single manual post-init command for the local Kali + RustDesk stack. After reboot, first complete the existing SamsungRootKit/DirtyInit prerequisites and run `~/init` to establish and verify KSU and restore the approved system services. Once `~/init` succeeds, run only:
 
 ```bash
 ~/krdnh
-~/krdnh --status
 ```
+
+`krdnh` automatically performs the remaining RustDesk/Kali sequence in order: verifies the live KSU root context, invokes `~/rust-init start` internally to write the current-boot authorization and install/enable the three runit-owned RustDesk services, verifies HBBS/HBBR listeners, reconciles Kali `/proc`, `/sys`, `devpts` and `/dev/ptmx`, and delegates VNC + the Kali RustDesk server to the locked canonical desktop supervisor. Do not separately run `~/rust-init start`; it is already part of `~/krdnh`. Then open the Android RustDesk client. `~/krdnh --status` is read-only verification.
 
 The recovery path has one lifecycle owner per component:
 
@@ -33,7 +34,7 @@ The recovery path has one lifecycle owner per component:
 3. Desktop health requires the RustDesk `--server` process **and** its live `/tmp/RustDesk-0/ipc` socket, display/desktop readiness, and VNC port 5901. Process existence alone is not accepted as healthy.
 4. The readiness wait is 30 seconds to allow asynchronous PRoot/VNC/IPC initialization.
 
-Options: `~/krdnh --status` (read-only, reports `RUSTDESK_BOOT_AUTH=VALID|STALE` and uses canonical IPC/display/VNC checks), `~/krdnh --dry-run` (changes nothing), and `~/krdnh --restart` (restarts supervised hbbs/hbbr and reconciles the desktop without stopping the runit-owned VNC/RustDesk session). If boot authorization is stale, `krdnh` fails closed and prints the targeted manual next step; it never writes the authorization marker itself.
+Options: `~/krdnh --status` (read-only, reports `RUSTDESK_BOOT_AUTH=VALID|STALE` and uses canonical IPC/display/VNC checks), `~/krdnh --dry-run` (changes nothing), and `~/krdnh --restart` (restarts supervised hbbs/hbbr and reconciles the desktop without stopping the runit-owned VNC/RustDesk session). If boot authorization is stale, `krdnh` first invokes the guarded `~/rust-init start` handoff to refresh it. If that handoff cannot verify KSU or start the supervised services, `krdnh` fails closed with the specific failed stage; it never launches unmanaged daemons.
 
 Install from the repository checkout:
 
@@ -42,7 +43,7 @@ install -m 700 "$HOME/kit4initA145g-rustdesk/scripts/krdnh" "$HOME/krdnh"
 ~/krdnh --status
 ```
 
-`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. It does not write the boot-authorization marker. The single-owner repair and its current acceptance limits are recorded in [the 2026-12-29 reconnect report](docs/RUSTDESK-RECONNECT-SINGLE-PASS-2026-12-29.md). Run `bash tests/krdnh-single-pass-static.sh` and `bash tests/krdnh-bist.sh` for static and hermetic lifecycle regression tests.
+`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. The boot-authorization marker is written only by the guarded `~/rust-init start` implementation called internally by `krdnh`. The single-owner repair and its current acceptance limits are recorded in [the 2026-12-29 reconnect report](docs/RUSTDESK-RECONNECT-SINGLE-PASS-2026-12-29.md). Run `bash tests/krdnh-single-pass-static.sh` and `bash tests/krdnh-bist.sh` for static and hermetic lifecycle regression tests.
 
 ## NetHunter RustDesk local feature
 

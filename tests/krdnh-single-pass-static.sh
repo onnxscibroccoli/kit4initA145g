@@ -10,6 +10,10 @@ grep -Fq 'desktop_status_ok()' "$SCRIPT"
 grep -Fq '"$START_SCRIPT" status' "$SCRIPT"
 grep -Fq '"$START_SCRIPT" start' "$SCRIPT"
 grep -Fq 'ensure_desktop_stack' "$SCRIPT"
+grep -Fq 'ensure_rustdesk_boot_init' "$SCRIPT"
+grep -Fq '"$RUST_INIT" start' "$SCRIPT"
+grep -Fq "u:r:ksu:s0" "$SCRIPT"
+grep -Fq 'RUSTDESK_BOOT_INIT=READY' "$SCRIPT"
 grep -Fq 'RUSTDESK_DESKTOP_STACK=READY' "$SCRIPT"
 if grep -Eq 'ensure_xvnc|ensure_server|start_xvnc\(' "$SCRIPT"; then
   echo 'krdnh must not own VNC or RustDesk server lifecycle' >&2

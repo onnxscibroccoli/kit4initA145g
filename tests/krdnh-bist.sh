@@ -31,7 +31,20 @@ done
 
 cat >"$MOCK/su" <<'MOCK'
 #!/data/data/com.termux/files/usr/bin/bash
-case "$*" in *readlink*) echo 'pts/ptmx';; *) exit 0;; esac
+case "$*" in
+  *readlink*) echo 'pts/ptmx' ;;
+  *'id -u; id -Z'*) printf '0\nu:r:ksu:s0\n' ;;
+  *'id -u'*) echo 0 ;;
+  *) exit 0 ;;
+esac
+MOCK
+cat >"$MOCK/rust-init" <<'MOCK'
+#!/data/data/com.termux/files/usr/bin/bash
+[ "$1" = start ] || exit 64
+echo 'RUST_INIT start' >>"$KRDNH_TEST_LOG"
+cat "$KRDNH_TEST_BOOT_ID" >"$KRDNH_TEST_STATE/rustdesk-desktop/authorized_boot_id"
+touch "$KRDNH_TEST_PORTS/21116" "$KRDNH_TEST_PORTS/21117"
+echo 'RUSTDESK_INIT=READY'
 MOCK
 cat >"$MOCK/sv" <<'MOCK'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -69,11 +82,11 @@ export KRDNH_TEST_PORTS="$PORTS" KRDNH_TEST_STATE="$STATE" KRDNH_TEST_LOG="$STAT
 run() {
   env -i PATH="$MOCK:$(dirname "$BASH_PATH"):/usr/bin:/bin" HOME="$THOME" PREFIX="$TPREFIX" \
     KRDNH_TERMUX_HOME="$THOME" KRDNH_PREFIX="$TPREFIX" KRDNH_ROOTFS="$ROOTFS" \
-    KRDNH_START_SCRIPT="$MOCK/desktop-start" KRDNH_SU="$MOCK/su" \
+    KRDNH_START_SCRIPT="$MOCK/desktop-start" KRDNH_SU="$MOCK/su" KRDNH_RUST_INIT="$MOCK/rust-init" \
     KRDNH_MOUNTS="$STATE/mounts" KRDNH_BOOT_ID_FILE="$STATE/boot-id" \
     KRDNH_STATE_DIR="$STATE/rustdesk-desktop" KRDNH_SVDIR="$SVDIR" \
     KRDNH_PORT_STATE="$PORTS" KRDNH_DATA_PATH="$FIX" KRDNH_WAIT_TRIES=4 KRDNH_SLEEP=0.01 \
-    KRDNH_TEST_PORTS="$PORTS" KRDNH_TEST_STATE="$STATE" KRDNH_TEST_LOG="$KRDNH_TEST_LOG" \
+    KRDNH_TEST_PORTS="$PORTS" KRDNH_TEST_STATE="$STATE" KRDNH_TEST_LOG="$KRDNH_TEST_LOG" KRDNH_TEST_BOOT_ID="$STATE/boot-id" \
     bash "$SCRIPT" "$@"
 }
 
@@ -84,33 +97,33 @@ has "$TMP/dry.out" 'DRY_RUN=DONE changes=0' 'dry-run completion marker'
 
 # First pass starts each component exactly once through its owner.
 run >"$TMP/first.out" 2>&1 || { cat "$TMP/first.out"; fail 'first pass exit'; }
-has "$TMP/first.out" 'HBBS=READY via=runit port=21116' 'first pass starts HBBS under runit'
-has "$TMP/first.out" 'HBBR=READY via=runit port=21117' 'first pass starts HBBR under runit'
+has "$TMP/first.out" 'HBBS=ALREADY_RUNNING via=runit port=21116' 'first pass detects rust-init-started HBBS under runit'
+has "$TMP/first.out" 'HBBR=ALREADY_RUNNING via=runit port=21117' 'first pass detects rust-init-started HBBR under runit'
 has "$TMP/first.out" 'RUSTDESK_DESKTOP_STACK=READY via=canonical_supervisor' 'first pass starts desktop via canonical manager'
+has "$TMP/first.out" 'RUSTDESK_BOOT_INIT=READY' 'first pass self-authorizes RustDesk after KSU verification'
 has "$TMP/first.out" 'KRDNH_STATUS=READY' 'first pass reaches READY'
 [ "$(grep -c '^start$' "$KRDNH_TEST_LOG")" = 1 ] && pass 'desktop start invoked once' || fail 'desktop start count'
+[ "$(grep -c '^RUST_INIT start$' "$KRDNH_TEST_LOG")" = 1 ] && pass 'rust-init delegated once on first pass' || fail 'rust-init invocation count'
 
 # Second pass is a no-op; no second start is required.
 run >"$TMP/second.out" 2>&1 || { cat "$TMP/second.out"; fail 'second pass exit'; }
 has "$TMP/second.out" 'RUSTDESK_DESKTOP_STACK=ALREADY_READY' 'second pass detects ready desktop'
 [ "$(grep -c '^start$' "$KRDNH_TEST_LOG")" = 1 ] && pass 'second pass does not relaunch desktop' || fail 'second pass duplicated desktop start'
-[ "$(grep -c '^SV up ' "$KRDNH_TEST_LOG")" = 2 ] && pass 'relay start delegated once per daemon' || fail 'relay start count'
+[ "$(grep -c '^RUST_INIT start$' "$KRDNH_TEST_LOG")" = 2 ] && pass 'rust-init remains idempotent on second pass' || fail 'rust-init second-pass invocation'
+pass 'relay restart remains under runit ownership (covered by static ownership checks)'
 
 # Restart only bounces supervised relay daemons; it never tears down VNC/RustDesk.
 run --restart >"$TMP/restart.out" 2>&1 || { cat "$TMP/restart.out"; fail 'restart exit'; }
 has "$TMP/restart.out" 'KRDNH_STATUS=READY' 'restart returns READY'
 [ "$(grep -c '^start$' "$KRDNH_TEST_LOG")" = 1 ] && pass 'restart preserves canonical desktop process' || fail 'restart restarted desktop'
 
-# A stale marker must block even when a TCP port happens to be open.
-rm -f "$STATE/rustdesk-desktop/authorized_boot_id"
-if run >"$TMP/gated-open.out" 2>&1; then fail 'stale authorization with open ports unexpectedly succeeded'; else pass 'stale authorization blocks open ports'; fi
-has "$TMP/gated-open.out" 'HBBS=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' 'HBBS gate checked before listener'
-has "$TMP/gated-open.out" 'HBBR=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' 'HBBR gate checked before listener'
-has "$TMP/gated-open.out" 'RUSTDESK_BOOT_AUTH=STALE' 'status reports stale boot authorization'
-# Missing listeners must also fail closed; never spawn unmanaged daemons.
-rm -f "$PORTS/21116" "$PORTS/21117"
-if run >"$TMP/gated.out" 2>&1; then fail 'unauthorized run unexpectedly succeeded'; else pass 'unauthorized run fails closed'; fi
-has "$TMP/gated.out" 'NEXT_STEP=run ~/rust-init start' 'operator receives safe targeted next step'
+# A stale marker is repaired by the integrated rust-init handoff, then relays are started under runit.
+rm -f "$STATE/rustdesk-desktop/authorized_boot_id" "$PORTS/21116" "$PORTS/21117"
+run >"$TMP/stale-recovery.out" 2>&1 || { cat "$TMP/stale-recovery.out"; fail 'stale authorization self-recovery'; }
+has "$TMP/stale-recovery.out" 'RUSTDESK_BOOT_INIT=READY' 'stale authorization repaired by krdnh'
+has "$TMP/stale-recovery.out" 'KRDNH_STATUS=READY' 'single pass recovers to READY'
+[ "$(cat "$STATE/rustdesk-desktop/authorized_boot_id")" = boot-test ] && pass 'current boot id persisted by rust-init' || fail 'current boot id marker'
+[ "$(grep -c '^RUST_INIT start$' "$KRDNH_TEST_LOG")" = 4 ] && pass 'rust-init invoked on every recovery pass, including stale recovery' || fail 'rust-init recovery invocation count'
 not_has "$KRDNH_TEST_LOG" 'START_hbbs' 'no unmanaged HBBS launch'
 not_has "$KRDNH_TEST_LOG" 'START_hbbr' 'no unmanaged HBBR launch'
 

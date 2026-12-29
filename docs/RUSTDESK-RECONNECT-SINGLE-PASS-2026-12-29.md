@@ -22,6 +22,14 @@ The Android app close is not itself proof of a server shutdown. The immediate li
 
 ## Repair
 
+### Operator sequence after reboot
+
+1. Complete the existing SamsungRootKit/DirtyInit prerequisite and run `~/init` to establish KSU and restore the approved hosts, OverlayFS, DISU, DNS, and Kali device state.
+2. Run **only `~/krdnh`** for the remaining RustDesk/Kali post-init work. It verifies KSU root, invokes `~/rust-init start` internally to refresh current-boot authorization and install/enable the runit services, checks the HBBS/HBBR listeners, repairs/verifies Kali proc/sys/devpts/ptmx mounts, and reconciles the canonical desktop supervisor.
+3. Open the Android RustDesk client. `~/krdnh --status` is optional read-only verification. Do not separately run `~/rust-init start` unless diagnosing that stage.
+
+### Lifecycle implementation
+
 1. `scripts/krdnh` delegates VNC and chroot RustDesk startup/status to `scripts/nethunter-rustdesk-start.sh`.
 2. That wrapper's existing `START_LOCK_DIR` serializes startup with the runit desktop supervisor.
 3. Desktop readiness now requires the canonical supervisor's RustDesk server process, live IPC socket, display/desktop health, and VNC port—not just a matching process name.
@@ -37,7 +45,8 @@ The Android app close is not itself proof of a server shutdown. The immediate li
 - `tests/krdnh-bist.sh` — passed after updating the previous direct-launch fixture to model runit authorization and the canonical desktop supervisor.
 - GitHub Actions run `52600365757` (run #208, NetHunter RustDesk static validation) — completed successfully, including shellcheck and all existing RustDesk/NetHunter validation steps.
 - Live `~/krdnh --dry-run` completed with `changes=0`.
-- Live `~/krdnh` and `~/krdnh --status` completed after current-boot authorization; the desktop stack was ready on the first invocation.
+- Live post-`~/init` `~/krdnh` invocation completed its internal `~/rust-init start` handoff, refreshed current-boot authorization, verified both supervised relay ports, verified Kali mounts, and reconciled the desktop. It returned `KRDNH_STATUS=READY`; no separate `~/rust-init start` command was issued by the operator.
+- A second `~/krdnh` run and `~/rust-init status` confirmed idempotency and all three runit services running.
 - The canonical status check reported `RUSTDESK_SERVER=RUNNING`, `RUSTDESK_MAIN_IPC=READY`, `RUSTDESK_DISPLAY=READY`, and `RUSTDESK_VNC=READY`.
 - Repeated TCP probes succeeded on loopback ports 21115–21119 and 5901 during the diagnostic window.
 - Android client force-stop/relaunch test passed; the six server/desktop endpoints stayed open while the client process was stopped.
