@@ -1,0 +1,28 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# User-space partial wakelock held while the Termux runit service is alive.
+set -eu
+HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+STATE_DIR="$HOME_DIR/.local/state"
+LOG="$STATE_DIR/broccoli-runtime-wakelock.log"
+MARKER="$STATE_DIR/broccoli-runtime-wakelock.acquired"
+mkdir -p "$STATE_DIR"
+exec >> "$LOG" 2>&1
+
+cleanup() {
+  trap - EXIT HUP INT TERM
+  termux-wake-unlock >/dev/null 2>&1 || true
+  rm -f "$MARKER"
+  echo "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date) WAKELOCK_RELEASED"
+}
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
+
+command -v termux-wake-lock >/dev/null 2>&1 || { echo "WAKELOCK_UNAVAILABLE=termux-wake-lock"; exit 69; }
+command -v termux-wake-unlock >/dev/null 2>&1 || { echo "WAKELOCK_UNAVAILABLE=termux-wake-unlock"; exit 69; }
+termux-wake-lock || { echo "WAKELOCK_ACQUIRE=FAIL"; exit 1; }
+printf '%s pid=%s boot_id=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date)" "$$" "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)" > "$MARKER"
+echo "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date) WAKELOCK_ACQUIRED pid=$$"
+
+while :; do
+  sleep 60
+done
