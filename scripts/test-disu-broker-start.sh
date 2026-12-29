@@ -7,6 +7,8 @@ pass=0
 ok() { pass=$((pass+1)); echo "ok $pass - $1"; }
 fail() { echo "not ok - $1" >&2; exit 1; }
 
+bash -n "$ROOT/tests/test-kali-disu-uid0-live.sh"
+
 mkdir -p "$T/base" "$T/bin"
 printf 'jar-fixture\n' > "$T/jar"
 printf 'lib-fixture\n' > "$T/lib"
