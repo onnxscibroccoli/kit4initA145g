@@ -59,7 +59,7 @@ while :; do
     continue
   fi
   echo "starting OOM guard for boot \$CURRENT"
-  exec "\$SU" -M -c "export BROCCOLI_OOM_PROTECT_PACKAGES='com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv' BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=65536 BROCCOLI_OOM_MIN_SWAP_FREE_KB=0 BROCCOLI_OOM_MAX_APP_RSS_KB=786432 BROCCOLI_OOM_PROTECT_ADJ=-100 BROCCOLI_OOM_TERMUX_ADJ=-1000 BROCCOLI_OOM_CHATGPT_ADJ=-500 BROCCOLI_OOM_RUSTDESK_ADJ=-300 BROCCOLI_OOM_PROCESS_ADJ=-250 BROCCOLI_OOM_INTERVAL_SECONDS=2; exec /system/bin/sh '\$GUARD' --run"
+  exec "\$SU" -M -c "export BROCCOLI_OOM_PROTECT_PACKAGES='com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv' BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=65536 BROCCOLI_OOM_MIN_SWAP_FREE_KB=0 BROCCOLI_OOM_MAX_APP_RSS_KB=786432 BROCCOLI_OOM_PROTECT_ADJ=-100 BROCCOLI_OOM_TERMUX_ADJ=-900 BROCCOLI_OOM_CHATGPT_ADJ=-500 BROCCOLI_OOM_RUSTDESK_ADJ=-300 BROCCOLI_OOM_PROCESS_ADJ=-250 BROCCOLI_OOM_INTERVAL_SECONDS=2; exec /system/bin/sh '\$GUARD' --run"
 done
 RUN
 cat > "$FINISH_TMP" <<FINISH
