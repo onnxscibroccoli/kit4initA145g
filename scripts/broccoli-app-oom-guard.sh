@@ -9,12 +9,13 @@ MEMINFO="${BROCCOLI_OOM_MEMINFO:-$PROC_ROOT/meminfo}"
 BOOT_ID_FILE="${BROCCOLI_OOM_BOOT_ID_FILE:-$PROC_ROOT/sys/kernel/random/boot_id}"
 PIDOF_BIN="${BROCCOLI_OOM_PIDOF:-pidof}"
 PS_BIN="${BROCCOLI_OOM_PS:-ps}"
+PS_SNAPSHOT_FILE=""
 STATE_DIR="${BROCCOLI_OOM_GUARD_STATE_DIR:-/data/local/tmp/broccoli-app-oom-guard}"
 LOG="${BROCCOLI_OOM_GUARD_LOG:-/data/local/tmp/broccoli-app-oom-guard.log}"
 PIDFILE="$STATE_DIR/guard.pid"
 LOCKDIR="$STATE_DIR/lock"
 OWNER="$LOCKDIR/owner"
-TARGETS="${BROCCOLI_OOM_PROTECT_PACKAGES:-com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv}"
+TARGETS="${BROCCOLI_OOM_PROTECT_PACKAGES:-com.termux com.termux.api com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv}"
 MIN_MEM_KB="${BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB:-65536}"
 MIN_SWAP_KB="${BROCCOLI_OOM_MIN_SWAP_FREE_KB:-0}"
 MAX_RSS_KB="${BROCCOLI_OOM_MAX_APP_RSS_KB:-786432}"
@@ -55,6 +56,7 @@ valid_adj() {
 priority_for_package() {
   case "$1" in
     com.termux) printf '%s' "$TERMUX_ADJ" ;;
+    com.termux.api) printf '%s' "$PROCESS_ADJ" ;;
     com.openai.chatgpt|com.android.chrome) printf '%s' "$CHATGPT_ADJ" ;;
     com.carriez.flutter_hbb) printf '%s' "$RUSTDESK_ADJ" ;;
     desktop-commander|hbbs|hbbr|runsvdir|runsv) printf '%s' "$PROCESS_ADJ" ;;
@@ -85,10 +87,15 @@ find_package_pids() {
   package="$1"
   FOUND_PIDS=""
   [ -d "$STATE_DIR" ] || mkdir -p "$STATE_DIR" 2>/dev/null || return 0
-  ps_file="$STATE_DIR/ps-scan.$$"
-  if ! "$PS_BIN" -A -o pid,args > "$ps_file" 2>/dev/null; then
-    rm -f "$ps_file"
-    return 0
+  ps_file="$PS_SNAPSHOT_FILE"
+  cleanup_ps=0
+  if [ -z "$ps_file" ] || [ ! -f "$ps_file" ]; then
+    ps_file="$STATE_DIR/ps-scan.$$"
+    if ! "$PS_BIN" -A -o pid,args > "$ps_file" 2>/dev/null; then
+      rm -f "$ps_file"
+      return 0
+    fi
+    cleanup_ps=1
   fi
   while IFS=' ' read -r pid comm args; do
     case "$pid" in ''|*[!0-9]*) continue ;; esac
@@ -117,7 +124,7 @@ find_package_pids() {
       case " $FOUND_PIDS " in *" $pid "*) : ;; *) FOUND_PIDS="$FOUND_PIDS $pid" ;; esac
     fi
   done < "$ps_file"
-  rm -f "$ps_file"
+  [ "$cleanup_ps" -eq 1 ] && rm -f "$ps_file"
 }
 
 write_state() {
@@ -185,6 +192,13 @@ scan_once() {
     return 0
   fi
   boot="$(read_boot_id)"
+  PS_SNAPSHOT_FILE="$STATE_DIR/ps-scan.$$"
+  if ! "$PS_BIN" -A -o pid,args > "$PS_SNAPSHOT_FILE" 2>/dev/null; then
+    rm -f "$PS_SNAPSHOT_FILE"
+    PS_SNAPSHOT_FILE=""
+    log "SKIP reason=process_snapshot_failed"
+    return 0
+  fi
 
   for package in $TARGETS; do
     find_package_pids "$package"
@@ -259,6 +273,8 @@ scan_once() {
       fi
     done
   done
+  rm -f "$PS_SNAPSHOT_FILE"
+  PS_SNAPSHOT_FILE=""
 
   # Remove exited-PID state; identity checks prevent PID reuse from restoring
   # a previous process's score onto a new Android process.
@@ -334,6 +350,12 @@ status() {
   echo "APP_OOM_GUARD_ACTIVE=$active"
   echo "APP_OOM_GUARD_TARGETS=$TARGETS"
   echo "APP_OOM_GUARD_THRESHOLDS mem_kb=$MIN_MEM_KB swap_kb=$MIN_SWAP_KB max_rss_kb=$MAX_RSS_KB default_adj=$PROTECT_ADJ termux_adj=$TERMUX_ADJ chatgpt_adj=$CHATGPT_ADJ rustdesk_adj=$RUSTDESK_ADJ process_adj=$PROCESS_ADJ"
+  mkdir -p "$STATE_DIR" 2>/dev/null || true
+  PS_SNAPSHOT_FILE="$STATE_DIR/ps-scan-status.$$"
+  if ! "$PS_BIN" -A -o pid,args > "$PS_SNAPSHOT_FILE" 2>/dev/null; then
+    rm -f "$PS_SNAPSHOT_FILE"
+    PS_SNAPSHOT_FILE=""
+  fi
   for package in $TARGETS; do
     find_package_pids "$package"
     pids="$FOUND_PIDS"
@@ -343,6 +365,8 @@ status() {
       echo "package=$package pid=$pid rss_kb=$(read_rss_kb "$pid") oom_score_adj=$(read_adj "$pid") target_adj=$(priority_for_package "$package")"
     done
   done
+  [ -n "$PS_SNAPSHOT_FILE" ] && rm -f "$PS_SNAPSHOT_FILE"
+  PS_SNAPSHOT_FILE=""
 }
 
 case "${1:-}" in
