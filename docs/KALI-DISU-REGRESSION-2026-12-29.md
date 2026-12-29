@@ -9,6 +9,8 @@
 
 ## Historical working implementation
 
+Commit 644973436f9f01a8d7d0b42830d6047aab77feb6 contains the implemented PRoot + DISU bridge and its nh-disu entrypoint. The separate device probe recorded in commit 051a5f7608083b83d8bc18a0633f65ff5113ce02 documents the live UID-0 result: the existing Kali 2025.4 PRoot guest had emulated UID 0, the Android-bound DISU shim was present, and su -c id returned UID 0 in u:r:toolbox:s0. The probe also recorded allow_all_cli=false and the existing Termux UID grant; it explicitly states that no new grant was added.
+
 Commit 644973436f9f01a8d7d0b42830d6047aab77feb6 records the working SM-A146U hybrid-root Kali implementation.
 
 The supported path was:
