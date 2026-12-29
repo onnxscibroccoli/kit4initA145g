@@ -1,6 +1,6 @@
 # KernelSU rollback: approved hosts, ad-block DNS and Kali attach
 
-**Date:** 2026-12-25
+**Date:** 2026-12-28 (DNS transport hardening update)
 **Device:** Samsung Galaxy A14 5G, SM-A146U, Android 15
 **Kernel:** 6.6.127-android15-8-abA146USQUKEZJ3-4k
 **Status:** current-boot service restoration **VERIFIED_BY_EXECUTION**; post-reboot automatic restoration **NOT_PROVEN**.
@@ -14,7 +14,7 @@
 | Overlay scratch | **VERIFIED_BY_EXECUTION** | Read-only e2fsck -fn passed before attach; /dev/.overlay mounted on /dev/block/loop101; /vendor, /system_ext, /product RW |
 | Approved hosts bind | **VERIFIED_BY_EXECUTION** | /system/etc/hosts bind-mounted from /dev/.overlay/system_bind/etc/hosts; SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954 |
 | IPv6 hosts companion | **VERIFIED_BY_EXECUTION** | 217,912 entries; SHA-256 cfc209c73fc2cba7d93c6f0128334c3fca8062e0cd9922b283d10c139a7f6797 |
-| DNS-over-TLS proxy | **VERIFIED_BY_EXECUTION** | dnsproxy UID 10347, 127.0.0.1:5354, upstream tls://dns.google |
+| DNS-over-HTTPS proxy | **VERIFIED_BY_EXECUTION** | dnsproxy UID 10347, 127.0.0.1:5354, Google + Cloudflare DoH in parallel over HTTPS/443; TLS certificate verification enabled |
 | Local filtering resolver | **VERIFIED_BY_EXECUTION** | dnsmasq UID 10347, 127.0.0.1:5353; config SHA-256 e0895534b348132d17db6a88680f03de5af61fb9ddf3a75f253b24850e5a4445 |
 | Kali DNS listener | **VERIFIED_BY_EXECUTION** | dnsmasq UID 9999, port 53; config SHA-256 cd745e8830fafe8a714acdc35e0d26b65189561cc8670eda7916df5c4d36c676 |
 | IPv4 netd redirect | **VERIFIED_BY_EXECUTION** | DEXEC ran in u:r:netd:s0; APPLY_EXIT=0; BRCL_DNS4_ACTIVE |
