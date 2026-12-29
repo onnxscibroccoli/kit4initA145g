@@ -240,3 +240,56 @@ The RustDesk Android client process was verified at -300 when launched. The subs
 A source patch is now committed on PR #7: the guard targets the runit-managed Desktop Commander Node/npm process tree at -250 and requires a runsv/runsvdir ancestor. This intentionally excludes the separate manual terminal-attached duplicate on /dev/pts/3. Synthetic tests were added for both cases. The updated guard has not yet been installed on-device because RDC disconnected; live activation and /proc readback are pending reconnection.
 
 Do not terminate the manual duplicate by PID guess. On RDC recovery, install the updated app guard, confirm the runit-managed Commander Node/npm chain at -250, confirm Termux remains -1000, then repeat the RustDesk saved-peer connection test.
+
+
+## Live execution update — 2026-12-28 20:19–20:22 EST (supersedes prior OOM policy)
+
+The earlier section above records a prior Termux `-1000` policy and pre-activation state. That policy is superseded: project safety constraints prohibit assigning a user application `oom_score_adj=-1000`. The corrected live target is Termux `-900`, preserving LMKD eligibility.
+
+### Current on-device OOM guard
+
+**VERIFIED_BY_EXECUTION:** After confirming current-boot authorization, KernelSU UID 0 / `u:r:ksu:s0`, and disabled Sui/NeoZygisk markers, the previous guard was stopped using its identity-validating `--stop` path. The corrected runit-owned guard started as PID 8463.
+
+Live `/proc` readback:
+- Termux PID 5720: `-900`.
+- Runit-managed Desktop Commander Node processes PIDs 12695 and 15693: `-250`.
+- RustDesk hbbs PID 7660 and hbbr PID 6725: `-250`.
+- runsvdir PID 6209 and runsv supervisors, including `runsv commander` PID 6229: `-250`.
+- Manual terminal-attached Desktop Commander duplicate tree (PIDs 10499, 13592, 16152 at inspection): `0`, deliberately excluded because it has no runsv/runsvdir ancestor.
+
+The corrected installer run file explicitly includes `desktop-commander` and `BROCCOLI_OOM_TERMUX_ADJ=-900`. The old runit guard PID was stopped and the new PID 8463 logged `STARTED` followed by `PROTECTED` entries for Termux, the supervised Desktop Commander processes, hbbs/hbbr, runsvdir and runsv. The earlier `-1000` live readback is historical only.
+
+### Android memory / coexistence evidence
+
+**VERIFIED_BY_EXECUTION:** `dumpsys activity exit-info` reported repeated `LOW_MEMORY` exits before activation:
+- ChatGPT latest recorded exit: 20:14:24.
+- Termux latest recorded exit: 20:00:30.
+- RustDesk Android latest recorded exit: 19:49:25.
+
+A detailed 20:12 memory sample showed MemAvailable 290760 kB, SwapFree 3720 kB, memory PSI avg10 `some=17.91`, `full=8.35`. A later 20:19 sample showed MemAvailable 359188 kB and SwapFree 44 kB. This is significant system memory pressure and supports Android reclamation, not app-vs-app termination.
+
+ChatGPT was launched as PID 27212 while Termux PID 5720 remained alive. This is only a simultaneous-process snapshot. A fresh `-500` readback for the new ChatGPT PID and a sustained foreground/background soak were not completed.
+
+After ChatGPT was brought to the foreground, RDC command RPCs remained pending and one timed out with `Timeout - no response from device`, while the device registry still reported the phone Online. The Termux notification wakelock and Android battery-optimization exemption have not been inspected. Desktop Commander Help Center guidance is to use the Termux notification's **Acquire wakelock** action and disable Android battery optimization for Termux.
+
+### RustDesk listener evidence
+
+**VERIFIED_BY_EXECUTION:** Runit reported the OOM guard, `commander`, `rustdesk-hbbs`, and `rustdesk-hbbr` services running. TCP loopback connections to `127.0.0.1:21116`, `:21117`, `:21118`, and `:21119` passed after guard activation and again after ChatGPT launch. The earlier firewall check was `FIREWALL_LOCAL_ONLY=PASS`.
+
+The original TCP refusal was not reproduced during these checks. The saved-peer connection, server-side peer registration, and first rendered Kali frame remain **NOT_PROVEN**. Do not infer a successful RustDesk session from listening sockets alone.
+
+### Remaining RustDesk startup-guard inconsistency
+
+The manager `scripts/nethunter-rustdesk-local.sh` defaults to `RUSTDESK_SERVER_MIN_MEM_AVAILABLE_KB=262144` and `RUSTDESK_SERVER_MIN_SWAP_FREE_KB=524288`; `docs/NETHUNTER-RUSTDESK-LOCAL.md` documents 500 MB and 1.2 GB. The manager's `start_server()` calls `resource_guard` before checking whether the server is already running. At the live samples above, SwapFree was far below either threshold. An explicit manager start/restart can therefore return `RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY` when swap is depleted and leave a stopped server down. Live environment overrides were not captured before the RDC command-channel stall, so this is a plausible startup blocker, not yet proven as the exact historical refusal cause. Do not lower thresholds without a separate evidence-backed change.
+
+### CI and remaining acceptance
+
+GitHub Actions passed the corrected OOM guard source/tests on commit `8a24f96b080f89ef2109be7a807acebbd106f331`, run `52423584746`. Device shell syntax and KSU init static integration checks passed. The phone's synthetic test did not return a conclusive result.
+
+Still NOT_PROVEN:
+- Fresh ChatGPT process score `-500` after launch.
+- Sustained Termux/ChatGPT foreground/background coexistence.
+- Termux Acquire wakelock and battery-optimization exemption state.
+- RDC command channel remaining responsive while ChatGPT is foreground.
+- RustDesk Android saved-peer connection, server-side peer registration, and first rendered Kali frame.
+- Restart/reboot persistence and manager resource-guard override behavior.
