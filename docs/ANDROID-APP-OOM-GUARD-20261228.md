@@ -1,0 +1,83 @@
+# Android app and service OOM guard — 2026-12-28
+
+## Executive status
+
+**VERIFIED_BY_EXECUTION:** Android Low Memory Killer (LMKD) terminated Termux, the native ChatGPT app, Chrome, and the RustDesk Android client. The evidence supports system memory reclamation, not one application intentionally killing another.
+
+**VERIFIED_BY_EXECUTION:** A bounded, runit-supervised priority policy is active on the device. Termux is the highest-priority target. LMKD remains enabled.
+
+**NOT_PROVEN:** No long-duration simultaneous native ChatGPT/Termux soak has been completed. The app targets are configured and tested; ChatGPT/Chrome were not running at the final /proc readback.
+
+## Observed failure evidence
+
+Android dumpsys activity exit-info recorded LOW_MEMORY exits for:
+
+| Package | Recorded local time |
+|---|---:|
+| com.termux | 19:01:20 |
+| com.openai.chatgpt | 18:01:30 |
+| com.android.chrome | 19:03:57, 19:11:00, 19:17:56 |
+| com.carriez.flutter_hbb | 18:48:59 |
+
+The previous guard values were insufficient: Termux was observed at oom_score_adj=-500 near its low-memory exit; ChatGPT had been reapplied to -300. Chrome had repeated low-memory exits and was not previously in the target set.
+
+## Active priority policy
+
+| Target | oom_score_adj | Reason |
+|---|---:|---|
+| Termux (com.termux) | **-1000** | User's primary automation runtime |
+| ChatGPT (com.openai.chatgpt) | -500 | Preserve native ChatGPT |
+| Chrome (com.android.chrome) | -500 | Preserve ChatGPT web sessions in Chrome |
+| RustDesk Android (com.carriez.flutter_hbb) | -300 | Preserve local RustDesk controller |
+| RustDesk hbbs/hbbr | -250 | Preserve local rendezvous and relay |
+| runsvdir/runsv | -250 | Preserve service supervision |
+| Kali Firefox ESR and desktop targets | -200 | Preserve the active browser/desktop |
+
+The application guard runs every two seconds. It only applies the scores while:
+- MemAvailable is at least 65536 kB;
+- the configured RSS ceiling is not exceeded (786432 kB per target process);
+- process identity, boot ID, UID, start time, and comm still match.
+
+Original scores are recorded and restored when resource gates fail or a process identity changes. The guard does not disable LMKD globally and does not exempt all system processes.
+
+## Installation and authorization
+
+- The guard is installed as a runit service.
+- It is started only after manual KernelSU root verification and the current-boot authorization gate in scripts/ksu-services-init.sh.
+- No Termux:Boot receiver, automatic root reattachment, or reboot-time root bypass is introduced.
+- The desktop guard separately protects Firefox ESR and the Kali desktop.
+
+## Tests
+
+The device working copy passed:
+- Shell syntax checks for the guard, installers, and test scripts.
+- KSU_OOM_GUARD_INTEGRATION=PASS.
+- OOM_GUARD_TESTS=PASS, including synthetic Termux, ChatGPT, Chrome, RustDesk, hbbs, and Firefox targets, original-score restoration, stale PID reuse, and RSS ceiling behavior.
+
+## Live readback
+
+At the final live device snapshot:
+
+| Process | PID | Observed score |
+|---|---:|---:|
+| Termux | 27759 | -1000 |
+| RustDesk hbbs | 21604 | -250 |
+| RustDesk hbbr | 21242 | -250 |
+| runsvdir | 28383 | -250 |
+| Firefox ESR | 21837 | -200 |
+| Firefox content process | 22676 | -200 |
+
+The app guard was restarted after an older guard process remained stuck after TERM. The new runit-owned guard PID was 12152; its startup log included the Chrome target. The active Termux, server, supervisor, and Firefox priorities were read directly from /proc/PID/oom_score_adj.
+
+Chrome and the native ChatGPT package were not running during the final readback, so their live score application remains pending the next launch. Their target configuration and synthetic tests pass.
+
+## Remaining operational caveats
+
+- OOM scores are kernel/Android scheduling inputs, not a guarantee against all forms of process termination. Android may still reclaim processes during critical memory exhaustion.
+- The final memory snapshot showed approximately 279 MiB available and almost no free swap. Memory pressure remains material.
+- Two Desktop Commander server trees were present. The runit-managed active MCP server was PID 6356. A second terminal-attached tree (PID 6052 and parent processes on /dev/pts/3) was left untouched because it may belong to another active terminal/client session.
+- A live simultaneous ChatGPT/Chrome + Termux foreground/background soak is still required. Confirm both apps remain alive and their effective scores stay at -500/-1000 after the user opens the preferred ChatGPT client.
+
+## Safety
+
+Do not disable LMKD, alter kernel memory policy globally, kill unrelated Android services, or force-stop the secondary Desktop Commander terminal tree without establishing its ownership. Keep Termux at the highest configured priority; keep ChatGPT/Chrome one tier below it.
