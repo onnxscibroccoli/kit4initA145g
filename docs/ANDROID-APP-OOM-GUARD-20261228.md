@@ -25,7 +25,7 @@ The previous guard values were insufficient: Termux was observed at oom_score_ad
 
 | Target | oom_score_adj | Reason |
 |---|---:|---|
-| Termux (com.termux) | **-1000** | User's primary automation runtime |
+| Termux (com.termux) | **-900** | Highest user-app priority while retaining LMKD eligibility |
 | ChatGPT (com.openai.chatgpt) | -500 | Preserve native ChatGPT |
 | Chrome (com.android.chrome) | -500 | Preserve ChatGPT web sessions in Chrome |
 | RustDesk Android (com.carriez.flutter_hbb) | -300 | Preserve local RustDesk controller |
@@ -34,7 +34,7 @@ The previous guard values were insufficient: Termux was observed at oom_score_ad
 | runsvdir/runsv | -250 | Preserve service supervision |
 | Kali Firefox ESR and desktop targets | -200 | Preserve the active browser/desktop |
 
-The application guard runs every two seconds. Termux is the explicit exception to the resource gates: it remains at -1000 even when available memory is below 65536 kB or its RSS exceeds the configured ceiling. All secondary targets are protected only while:
+The application guard runs every two seconds. Termux is the explicit exception to the available-memory and swap gates: it remains at -900 when those gates fail, provided its RSS stays within the configured per-process ceiling. Termux is not exempt from the RSS ceiling. All secondary targets are protected only while:
 - MemAvailable is at least 65536 kB;
 - the configured RSS ceiling is not exceeded (786432 kB per target process);
 - process identity, boot ID, UID, start time, and comm still match.
@@ -54,7 +54,7 @@ The device working copy passed:
 - Shell syntax checks for the guard, installers, and test scripts.
 - KSU_OOM_GUARD_INTEGRATION=PASS.
 - OOM_GUARD_TESTS=PASS, including synthetic Termux, ChatGPT, Chrome, RustDesk, hbbs, and Firefox targets, original-score restoration, stale PID reuse, and RSS ceiling behavior.
-- The current CI branch also adds tests that Termux remains -1000 below the memory gate and above the RSS ceiling, while secondary ChatGPT protection is withheld under those conditions.
+- The current CI branch tests that Termux remains at -900 below the memory gate while under its RSS ceiling, and that Termux and secondary ChatGPT protection are withheld when their RSS exceeds the ceiling.
 
 ## Live readback
 
@@ -62,7 +62,7 @@ At the final live device snapshot:
 
 | Process | PID | Observed score |
 |---|---:|---:|
-| Termux | 27759 | -1000 |
+| Termux | 27759 | -1000 (historical readback under the superseded policy) |
 | RustDesk hbbs | 21604 | -250 |
 | RustDesk hbbr | 21242 | -250 |
 | runsvdir | 28383 | -250 |
@@ -78,11 +78,11 @@ Chrome and the native ChatGPT package were not running during the final readback
 - OOM scores are kernel/Android scheduling inputs, not a guarantee against all forms of process termination. Android may still reclaim processes during critical memory exhaustion.
 - The final memory snapshot showed approximately 279 MiB available and almost no free swap. Memory pressure remains material.
 - Two Desktop Commander server trees were present. The runit-managed active MCP server was PID 6356. A second terminal-attached tree (PID 6052 and parent processes on /dev/pts/3) was left untouched because it may belong to another active terminal/client session.
-- A live simultaneous ChatGPT/Chrome + Termux foreground/background soak is still required. Confirm both apps remain alive and their effective scores stay at -500/-1000 after the user opens the preferred ChatGPT client.
+- A live simultaneous ChatGPT/Chrome + Termux foreground/background soak is still required. Confirm both apps remain alive and their effective scores stay at -500/-900 after the user opens the preferred ChatGPT client.
 
 ## Safety
 
-Do not disable LMKD, alter kernel memory policy globally, kill unrelated Android services, or force-stop the secondary Desktop Commander terminal tree without establishing its ownership. Keep Termux at the highest configured priority; keep ChatGPT/Chrome one tier below it.
+Do not disable LMKD, alter kernel memory policy globally, kill unrelated Android services, or force-stop the secondary Desktop Commander terminal tree without establishing its ownership. Keep Termux at -900 (highest user-app priority without an absolute -1000 exemption); keep ChatGPT/Chrome one tier below it.
 
 
 ## Additional RDC process finding — 2026-12-28
