@@ -27,11 +27,9 @@ else
 fi
 
 export KIT_NH_ROOTFS="$ROOTFS"
-if [ "$#" -eq 0 ]; then
-  set -- /bin/bash --login
-fi
 
 # Keep one source of truth for the PRoot/DISU flags and fail-closed gates.
+# With no explicit command, kit-nethunter selects the available guest shell.
 if [ -f "$NH_DISU" ]; then
   exec bash "$NH_DISU" "$@"
 fi
