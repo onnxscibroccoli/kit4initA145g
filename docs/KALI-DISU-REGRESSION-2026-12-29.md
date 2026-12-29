@@ -47,7 +47,7 @@ This preserves default-deny policy, SO_PEERCRED authorization, broker health che
 
 The newer scripts/nh-disu and scripts/termux-kali-shell added a host-side test for executable $ROOTFS/bin/bash. That check can fail from the unprivileged Termux context even when the established PRoot launch path can resolve the guest rootfs. It was also unnecessarily bash-specific; the central kit-nethunter preflight already validates the rootfs and supports a shell fallback.
 
-The corrected wrappers now check only their own entrypoint / rootfs directory, then delegate shell and filesystem checks to kit-nethunter. nh-disu uses the historical --mode disu-proot contract. Kali Terminal's XFCE desktop entry opens /bin/bash --login inside the already-running Kali guest; it does not invoke Termux or nest a second PRoot.
+The corrected wrappers now check only their own entrypoint / rootfs directory, then delegate rootfs validation and default shell selection to kit-nethunter. The central preflight checks that a /bin/bash or /bin/sh entry exists; it does not require the shell's execute bit to be visible to unprivileged Termux. With no explicit command, it selects Bash when present and otherwise Sh, and PRoot performs the actual guest exec. nh-disu uses the current kit-nethunter --mode disu-proot contract (the historical implementation passed --execute to an earlier CLI revision). Kali Terminal's XFCE desktop entry opens /bin/bash --login inside the already-running Kali guest; it does not invoke Termux or nest a second PRoot.
 
 ## Broker error interpretation
 
