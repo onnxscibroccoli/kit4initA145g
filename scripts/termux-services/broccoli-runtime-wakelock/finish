@@ -2,6 +2,9 @@
 # Idempotent runit cleanup for the Termux partial wakelock.
 set +e
 HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+PATH="$PREFIX/bin:/system/bin:$PATH"
+export PATH
 termux-wake-unlock >/dev/null 2>&1
 rm -f "$HOME_DIR/.local/state/broccoli-runtime-wakelock.acquired"
 exit 0
