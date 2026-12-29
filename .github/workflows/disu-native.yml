@@ -205,8 +205,80 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXPECTED_JAR="$(sed -n 's/^EXPECTED_JAR=//p' scripts/disu-broker-start | head -n1)"
-          EXPECTED_LIB="$(sed -n 's/^EXPECTED_LIB=//p' scripts/disu-broker-start | head -n1)"
+          EXPECTED_JAR="$(grep -E '^EXPECTED_JAR=[0-9a-f]{64}
+          ACTUAL_JAR="$(sha256sum dist/disu-broker-pty.jar | awk '{print $1}')"
+          ACTUAL_LIB="$(sha256sum dist/bin/libdisu_pty.so | awk '{print $1}')"
+          printf 'broker_jar_expected=%s\nbroker_jar_actual=%s\n' "$EXPECTED_JAR" "$ACTUAL_JAR"
+          printf 'pty_lib_expected=%s\npty_lib_actual=%s\n' "$EXPECTED_LIB" "$ACTUAL_LIB"
+          test "$EXPECTED_JAR" = "$ACTUAL_JAR"
+          test "$EXPECTED_LIB" = "$ACTUAL_LIB"
+      - name: Build and lint Manager APK
+        working-directory: companion
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Generate commit-bound checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          APK="companion/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" dist/disu-manager-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/BUILD_COMMIT
+          (cd dist && find bin elf -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd dist && sha256sum disu-broker-pty.jar disu-manager-debug.apk BUILD_COMMIT >> SHA256SUMS)
+          echo "BUILD_COMMIT=$(cat dist/BUILD_COMMIT)"
+          cat dist/SHA256SUMS
+      - name: Upload commit-bound artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: disu-aarch64-manager-${{ github.sha }}
+          path: |
+            dist/bin/
+            dist/elf/
+            dist/disu-broker-pty.jar
+            dist/disu-manager-debug.apk
+            dist/BUILD_COMMIT
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+ scripts/disu-broker-start | cut -d= -f2)"
+          EXPECTED_LIB="$(grep -E '^EXPECTED_LIB=[0-9a-f]{64}
+          ACTUAL_JAR="$(sha256sum dist/disu-broker-pty.jar | awk '{print $1}')"
+          ACTUAL_LIB="$(sha256sum dist/bin/libdisu_pty.so | awk '{print $1}')"
+          printf 'broker_jar_expected=%s\nbroker_jar_actual=%s\n' "$EXPECTED_JAR" "$ACTUAL_JAR"
+          printf 'pty_lib_expected=%s\npty_lib_actual=%s\n' "$EXPECTED_LIB" "$ACTUAL_LIB"
+          test "$EXPECTED_JAR" = "$ACTUAL_JAR"
+          test "$EXPECTED_LIB" = "$ACTUAL_LIB"
+      - name: Build and lint Manager APK
+        working-directory: companion
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Generate commit-bound checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          APK="companion/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" dist/disu-manager-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/BUILD_COMMIT
+          (cd dist && find bin elf -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd dist && sha256sum disu-broker-pty.jar disu-manager-debug.apk BUILD_COMMIT >> SHA256SUMS)
+          echo "BUILD_COMMIT=$(cat dist/BUILD_COMMIT)"
+          cat dist/SHA256SUMS
+      - name: Upload commit-bound artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: disu-aarch64-manager-${{ github.sha }}
+          path: |
+            dist/bin/
+            dist/elf/
+            dist/disu-broker-pty.jar
+            dist/disu-manager-debug.apk
+            dist/BUILD_COMMIT
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+ scripts/disu-broker-start | cut -d= -f2)"
           ACTUAL_JAR="$(sha256sum dist/disu-broker-pty.jar | awk '{print $1}')"
           ACTUAL_LIB="$(sha256sum dist/bin/libdisu_pty.so | awk '{print $1}')"
           printf 'broker_jar_expected=%s\nbroker_jar_actual=%s\n' "$EXPECTED_JAR" "$ACTUAL_JAR"
