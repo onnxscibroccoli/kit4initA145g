@@ -690,4 +690,4 @@ Broccoli DNS integrity checks.
 
 ## Android app/process reliability
 
-The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
+The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, Desktop Commander, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
