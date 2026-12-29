@@ -9,8 +9,8 @@ trap 'rm -rf "$TMP"' EXIT
 FAILS=0
 pass() { echo "PASS $*"; }
 fail() { echo "FAIL $*" >&2; FAILS=$((FAILS+1)); }
-has() { grep -Fq -- "$2" "$1" && pass "$3" || fail "$3"; }
-not_has() { ! grep -Fq -- "$2" "$1" && pass "$3" || fail "$3"; }
+has() { if grep -Fq -- "$2" "$1"; then pass "$3"; else fail "$3"; fi; }
+not_has() { if ! grep -Fq -- "$2" "$1"; then pass "$3"; else fail "$3"; fi; }
 
 bash -n "$SCRIPT" || exit 1
 [ -x "$SCRIPT" ] && pass 'krdnh executable' || fail 'krdnh executable'
