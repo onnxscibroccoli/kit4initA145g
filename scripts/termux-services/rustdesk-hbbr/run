@@ -41,6 +41,18 @@ while [ ! -s "$PUB_FILE" ]; do
   sleep 0.2
 done
 PUB="$(cat "$PUB_FILE")"
+SU_BIN="/data/data/com.termux/files/usr/bin/su"
+FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
+[ -x "$SU_BIN" ] || { echo "HBBR_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
+[ -x "$FIREWALL_MANAGER" ] || { echo "HBBR_FIREWALL=MANAGER_MISSING"; exit 77; }
+n=0
+until "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check" >/dev/null 2>&1; do
+  authorized || { echo "HBBR_GATE=REVOKED_BEFORE_FIREWALL"; exit 0; }
+  n=$((n+1))
+  [ "$n" -lt 100 ] || { echo "HBBR_FIREWALL=NOT_READY; refusing to start relay"; exit 77; }
+  sleep 0.2
+done
+echo "HBBR_FIREWALL=LOCAL_ONLY"
 cd "$SERVER_DIR"
 export RUST_LOG=info
 echo "HBBR_GATE=AUTHORIZED boot_id=$(cat /proc/sys/kernel/random/boot_id)"
