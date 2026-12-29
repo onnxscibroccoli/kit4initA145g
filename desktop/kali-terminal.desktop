@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Kali Terminal
+GenericName=Kali Shell
+Comment=Kali login shell (/bin/bash --login), the shell nh-disu starts
+Exec=/usr/bin/xfce4-terminal --disable-server --title=Kali Terminal -x /root/.local/bin/kali-terminal
+TryExec=/usr/bin/xfce4-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=true

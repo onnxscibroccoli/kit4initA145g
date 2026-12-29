@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Android Root Terminal
+GenericName=Android Root Shell
+Comment=Android root (UID 0) shell through the DISU broker; fails closed if DISU is unavailable
+Exec=/usr/bin/xfce4-terminal --disable-server --title=Android Root Terminal -x /root/.local/bin/android-root-terminal
+TryExec=/usr/bin/xfce4-terminal
+Icon=security-high
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=true

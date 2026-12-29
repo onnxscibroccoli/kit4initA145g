@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# kali-shell - Termux entrypoint into the supported PRoot Kali login shell.
+#
+# Install in Termux as ~/kali-shell (or ~/bin/kali-shell). It does not replace
+# nh-disu; it wraps it with visible progress and explicit terminal handling:
+#   scripts/nh-disu            -> kit-nethunter start --mode proot -- /bin/bash --login
+#
+# Usage:
+#   kali-shell                 interactive Kali login shell (needs a terminal)
+#   kali-shell COMMAND [ARG..] run COMMAND inside the Kali PRoot guest
+#   kali-shell --check         run the preflight steps only, do not start Kali
+#
+# Environment:
+#   KALI_SHELL_TIMEOUT   seconds allowed for each preflight step (default 20)
+#   KALI_SHELL_NH_DISU   explicit path to nh-disu
+#   KIT_NH_ROOTFS        Kali rootfs (default /data/local/tmp/kali/rootfs, same as nh-disu)
+set -Eeuo pipefail
+
+STEP_TIMEOUT="${KALI_SHELL_TIMEOUT:-20}"
+ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+TOTAL=4
+CHECK_ONLY=0
+if [ "${1:-}" = "--check" ]; then CHECK_ONLY=1; shift; fi
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  exit 0
+fi
+
+say()  { printf 'kali-shell: %s\n' "$*" >&2; }
+fail() { printf 'kali-shell: ERROR: %s\n' "$1" >&2; exit "${2:-1}"; }
+
+# ---- terminal handling -----------------------------------------------------
+TTY_IN=0; TTY_OUT=0
+[ -t 0 ] && TTY_IN=1
+[ -t 1 ] && TTY_OUT=1
+SAVED_STTY=""
+if [ "$TTY_IN" -eq 1 ] && command -v stty >/dev/null 2>&1; then
+  SAVED_STTY="$(stty -g 2>/dev/null || true)"
+fi
+restore_tty() {
+  if [ -n "$SAVED_STTY" ]; then stty "$SAVED_STTY" 2>/dev/null || true; fi
+}
+trap restore_tty EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+case "${TERM:-}" in
+  ""|dumb|unknown) export TERM=xterm-256color ;;
+esac
+
+# ---- progress with per-step timeout ----------------------------------------
+step_running() {
+  local state
+  state="$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d ' ' -f 1 || true)"
+  [ -n "$state" ] && [ "$state" != Z ]
+}
+
+run_step() {
+  local n="$1" label="$2"; shift 2
+  local start rc=0
+  start=$SECONDS
+  printf 'kali-shell: [%s/%s] %s ... ' "$n" "$TOTAL" "$label" >&2
+  local pid waited=0 timed_out=0
+  # Steps are shell functions, so enforce the timeout with a watchdog instead of timeout(1).
+  "$@" >/dev/null 2>&1 &
+  pid=$!
+  while step_running "$pid"; do
+    if [ "$waited" -ge $((STEP_TIMEOUT * 5)) ]; then
+      timed_out=1
+      kill "$pid" 2>/dev/null || true
+      sleep 1
+      kill -9 "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+  wait "$pid" 2>/dev/null || rc=$?
+  if [ "$timed_out" -eq 1 ]; then
+    printf 'TIMEOUT after %ss (stuck here)\n' "$STEP_TIMEOUT" >&2
+    return 124
+  fi
+  if [ "$rc" -eq 0 ]; then
+    printf 'OK (%ss)\n' "$((SECONDS - start))" >&2
+    return 0
+  fi
+  printf 'FAIL (rc=%s)\n' "$rc" >&2
+  return "$rc"
+}
+
+# ---- locate nh-disu --------------------------------------------------------
+NH_DISU=""
+for c in "${KALI_SHELL_NH_DISU:-}" "$SELF_DIR/nh-disu" "${HOME:-}/kit4initA145g/scripts/nh-disu" "${HOME:-}/bin/nh-disu"; do
+  if [ -n "$c" ] && [ -f "$c" ]; then NH_DISU="$c"; break; fi
+done
+
+say "terminal: stdin_tty=$TTY_IN stdout_tty=$TTY_OUT TERM=$TERM"
+
+# Step 1: terminal
+step1() {
+  if [ "$#" -eq 0 ] && [ "$CHECK_ONLY" -eq 0 ]; then
+    [ "$TTY_IN" -eq 1 ] && [ "$TTY_OUT" -eq 1 ]
+  else
+    return 0
+  fi
+}
+if ! run_step 1 "checking terminal" step1 "$@"; then
+  fail "an interactive Kali shell needs a terminal (stdin/stdout are not a TTY). Run kali-shell from Termux, or pass a command." 2
+fi
+
+# Step 2: nh-disu present
+step2() { [ -n "$NH_DISU" ] && [ -r "$NH_DISU" ]; }
+if ! run_step 2 "locating nh-disu" step2; then
+  fail "nh-disu not found (looked in $SELF_DIR, ~/kit4initA145g/scripts, ~/bin). Set KALI_SHELL_NH_DISU." 69
+fi
+
+# Step 3: same gates nh-disu enforces (scripts/nh-disu lines 6-7)
+step3() {
+  local kit
+  kit="$(dirname "$NH_DISU")/kit-nethunter"
+  [ -f "$kit" ] || kit="${HOME:-}/kit4initA145g/scripts/kit-nethunter"
+  [ -f "$kit" ] && [ -x "$ROOTFS/bin/bash" ]
+}
+if ! run_step 3 "checking kit-nethunter and Kali rootfs ($ROOTFS)" step3; then
+  fail "kit-nethunter missing or Kali rootfs shell unavailable: $ROOTFS/bin/bash" 69
+fi
+
+# Step 4: PRoot preflight through kit-nethunter itself (SHA pins, libtalloc, bridge)
+KIT="$(dirname "$NH_DISU")/kit-nethunter"
+[ -f "$KIT" ] || KIT="${HOME:-}/kit4initA145g/scripts/kit-nethunter"
+step4() { bash "$KIT" check --mode proot --rootfs "$ROOTFS"; }
+if ! run_step 4 "PRoot preflight (kit-nethunter check --mode proot)" step4; then
+  bash "$KIT" check --mode proot --rootfs "$ROOTFS" 2>&1 | sed 's/^/kali-shell:   /' >&2 || true
+  fail "PRoot preflight failed; Kali was not started." 69
+fi
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  say "CHECK_PASS nh-disu=$NH_DISU rootfs=$ROOTFS"
+  exit 0
+fi
+
+if [ "$#" -eq 0 ]; then
+  say "starting Kali login shell via $NH_DISU (type 'exit' to return to Termux)"
+else
+  say "running in Kali via $NH_DISU: $*"
+fi
+rc=0
+bash "$NH_DISU" "$@" || rc=$?
+restore_tty
+if [ "$rc" -ne 0 ]; then
+  say "Kali exited with rc=$rc"
+else
+  say "Kali session ended"
+fi
+exit "$rc"
