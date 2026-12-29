@@ -136,6 +136,8 @@ The installer validates the two .desktop files when desktop-file-validate is ava
 
 Static launcher regression tests are in tests/test-termux-kali-launchers.sh. A live GUI launch and an Android-root DISU shell acceptance test require an active Kali XFCE session and remain NOT_PROVEN until exercised on-device.
 
+The 2026-12-29 DISU/Kali regression analysis documents the historically verified PRoot + DISU hybrid-root path, the KSU/DirtyInit security-context regression, and the host-side rootfs preflight regression: [Kali / DISU regression analysis](docs/KALI-DISU-REGRESSION-2026-12-29.md). The corrected services initializer verifies KSU separately but retains the manually initialized DirtyInit relay (uid=0, u:r:init:s0) and stable DEXEC for broker startup. Static tests enforce these boundaries; live device acceptance remains pending.
+
 ## Termux command-line operation
 
 The supported operator workflow is Termux CLI first. DISU is not limited to the Manager APK: the repository builds and documents a command-line `su` shim and `disu-ctl` client. The Manager is an optional approval/management UI; it does not replace the CLI or bypass broker authorization.
