@@ -231,3 +231,12 @@ The Firefox security-sandbox warning remains visible because the current PRoot d
 - Android memory remains constrained: the last snapshot showed roughly 279 MiB MemAvailable and almost no free swap.
 - The active Desktop Commander MCP server is the runit-managed process PID 6356. A second terminal-attached server tree PID 6052 (parent tree on /dev/pts/3) remains untouched because it may be serving another terminal/client. No ambiguous process was killed.
 - A sustained simultaneous native ChatGPT/Chrome + Termux soak and a RustDesk Android client reconnect/first-frame check remain NOT_PROVEN. The device-side guard configuration and server listener checks are active, but the user should reopen the normal ChatGPT client and RustDesk client for final live confirmation.
+
+
+### RDC MCP server OOM target — pending live activation
+
+The RustDesk Android client process was verified at -300 when launched. The subsequent saved-peer connection attempt coincided with RDC becoming unreachable. This does not prove causation, but process inspection had shown the active runit-managed Desktop Commander Node/npm tree was not previously covered by the OOM guard.
+
+A source patch is now committed on PR #7: the guard targets the runit-managed Desktop Commander Node/npm process tree at -250 and requires a runsv/runsvdir ancestor. This intentionally excludes the separate manual terminal-attached duplicate on /dev/pts/3. Synthetic tests were added for both cases. The updated guard has not yet been installed on-device because RDC disconnected; live activation and /proc readback are pending reconnection.
+
+Do not terminate the manual duplicate by PID guess. On RDC recovery, install the updated app guard, confirm the runit-managed Commander Node/npm chain at -250, confirm Termux remains -1000, then repeat the RustDesk saved-peer connection test.
