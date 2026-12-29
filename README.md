@@ -474,7 +474,7 @@ markers. See docs/KERNELSU-ONLY-RECOVERY.md.
 
 ## KernelSU / NeoZygisk / Sui runtime acceptance
 
-The SM-A146U KernelSU runtime and the pending NeoZygisk/Sui module activation state are tracked on feat/kernelsu-lkm-a146u. Use [scripts/verify-zygisk-runtime.sh](scripts/verify-zygisk-runtime.sh) for read-only device verification and [docs/ZYGISK-RUNTIME-ACCEPTANCE.md](docs/ZYGISK-RUNTIME-ACCEPTANCE.md) for activation gates and functional acceptance. Do not manually promote /data/adb/modules_update; KernelSU applies staged updates through its supported reboot lifecycle.
+The SM-A146U KernelSU runtime and the pending NeoZygisk/Sui module activation state are tracked on feat/kernelsu-lkm-a146u. Use [scripts/verify-zygisk-runtime.sh](scripts/verify-zygisk-runtime.sh) for read-only device verification and [docs/ZYGISK-RUNTIME-ACCEPTANCE.md](docs/ZYGISK-RUNTIME-ACCEPTANCE.md) for activation gates and functional acceptance. Do not manually promote /data/adb/modules_update. KernelSU applies staged updates through its supported lifecycle; on the tested Samsung samsung-v2.2 build, current-boot activation of already-enabled staged modules is documented in [the hot-activation runbook](docs/KERNELSU-HOT-ACTIVATE-MODULES.md).
 
 
 ## KernelSU / NeoZygisk / Sui current-boot recovery
@@ -622,3 +622,17 @@ See [late-load activation and persistence record](notes/neozygisk-activation-202
 ### Post-boot root bridge status (2026-12-24)
 
 The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
+
+
+## Big Brother and Bye Blur — current-boot hot activation (2026-12-25)
+
+Big Brother v0.7.6 and Bye Blur v9 were applied through KernelSU's
+`post-fs-data` and `services` events without a device reboot. Big Brother's
+daemon is running with all reported probe coverage active; Bye Blur's
+Samsung blur-disable properties are verified. Sui and NeoZygisk remain
+disabled, and KernelSU `kernel_umount` remains disabled. The Big Brother app
+UI is still pending installation because Android reports the internal volume
+full (about 277 MB available); no user data was deleted.
+
+See [the no-reboot KernelSU module activation runbook](docs/KERNELSU-HOT-ACTIVATE-MODULES.md)
+for preconditions, exact commands, acceptance evidence, and rollback boundaries.
