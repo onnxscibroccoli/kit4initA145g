@@ -80,6 +80,8 @@ BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init
 
 The current device reported Enforcing. This is why a plain `~/init` can stop before DISU reconciliation. The explicit flag is an operator opt-in already present in the repository; the helper does not silently change SELinux mode. The KernelSU loader's `preserve_permissive=1` option preserves a permissive state after KernelSU load, but does not by itself change an Enforcing boot into Permissive.
 
+The native workflow now packages `classes.dex` as a reproducible JAR with a fixed ZIP timestamp and no generated manifest, then compares the built JAR/JNI SHA-256 values against the exact pins in `scripts/disu-broker-start`. A build cannot publish an artifact whose hashes disagree with the runtime's fail-closed pins.
+
 ## Regression coverage
 
 `scripts/test-disu-broker-start.sh` covers:
