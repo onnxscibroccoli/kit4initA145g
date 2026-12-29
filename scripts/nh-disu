@@ -1,12 +1,17 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Supported PRoot Kali entrypoint with DISU host-root bridge.
+# Historically proven Kali PRoot + DISU bridge entrypoint.
+# PRoot UID 0 is emulated; actual Android root commands use the brokered su shim.
 set -Eeuo pipefail
-KIT="$HOME/kit4initA145g/scripts/kit-nethunter"
+NH_HOME="${KIT_NH_HOME:-$HOME}"
+KIT="$NH_HOME/kit4initA145g/scripts/kit-nethunter"
 ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
 [ -f "$KIT" ] || { echo "nh-disu: missing $KIT" >&2; exit 69; }
-[ -x "$ROOTFS/bin/bash" ] || { echo "nh-disu: Kali rootfs shell unavailable: $ROOTFS" >&2; exit 69; }
+
+# Do not test /bin/bash from the unprivileged Termux host here. Rootfs
+# accessibility and shell validation belong to kit-nethunter's centralized
+# preflight, which also accepts a valid /bin/sh fallback.
 export KIT_NH_ROOTFS="$ROOTFS"
 if [ "$#" -eq 0 ]; then
   set -- /bin/bash --login
 fi
-exec bash "$KIT" start --mode proot -- "$@"
+exec bash "$KIT" start --mode disu-proot -- "$@"
