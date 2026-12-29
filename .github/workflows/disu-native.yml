@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1]
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1, fix/disu-broker-entrypoint-recovery-current]
     paths:
       - "disu/**"
       - "companion/**"
@@ -14,7 +14,7 @@ on:
       - "agent.md"
       - ".github/workflows/disu-native.yml"
   pull_request:
-    branches: [feat/dirtyinit-sud-shim]
+    branches: [feat/dirtyinit-sud-shim, fix/nh-disu-home-launcher]
     paths:
       - "disu/**"
       - "companion/**"
