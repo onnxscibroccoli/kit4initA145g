@@ -34,9 +34,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class DisuBroker {
-    private static final String BASE = (System.getenv("DISU_BASE") == null ||
-        System.getenv("DISU_BASE").length() == 0) ? "/data/local/tmp/disu" :
-        System.getenv("DISU_BASE");
+    private static final String BASE = resolveBase();
+
+    private static String resolveBase() {
+        String configured = System.getenv("DISU_BASE");
+        if (configured == null || configured.length() == 0)
+            configured = System.getProperty("disu.base");
+        return configured == null || configured.length() == 0 ?
+            "/data/local/tmp/disu" : configured;
+    }
     private static final String SOCKET = BASE + "/su.sock";
     private static final String DISU_BIN_DIR = resolveDisuBinDir();
     private static final String POLICY = BASE + "/policy.json";
