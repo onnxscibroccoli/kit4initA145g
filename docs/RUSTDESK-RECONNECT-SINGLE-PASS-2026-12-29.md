@@ -10,7 +10,7 @@
 - `VERIFIED_BY_EXECUTION`: after authorization was restored, a single `~/krdnh` invocation completed with `RUSTDESK_BOOT_AUTH=VALID`, both relays already running, and `RUSTDESK_DESKTOP_STACK=READY`; `~/krdnh --status` returned `KRDNH_STATUS=READY`.
 - `VERIFIED_BY_EXECUTION`: Android package `com.carriez.flutter_hbb` was launched, force-stopped, and relaunched. During the closed-client interval all six TCP endpoints (21115–21119 and 5901) remained open; HBBS, HBBR, the RustDesk server, and VNC remained present.
 - `VERIFIED_BY_EXECUTION`: the 5-minute closed-client soak completed 30/30 samples. Every sample verified all six TCP endpoints (21115–21119 and 5901), live RustDesk IPC, all three runit services, current-boot authorization, and the Android client remained stopped. Final marker: `RUSTDESK_CLIENT_CLOSED_SOAK=PASS duration_seconds=300 samples=30`.
-- `NOT_PROVEN`: no interactive peer session was initiated from the Android app; validation proves the server-side rendezvous/relay availability and lifecycle stability, not a full user-session handshake.
+- `VERIFIED_BY_EXECUTION`: after the closed-client soak, the saved Kali peer was selected in the Android RustDesk client and the remote Kali desktop rendered successfully. A screenshot was captured locally; three established loopback connections to HBBS on port 21116 were observed during the live session.
 
 ## Diagnosis
 
