@@ -121,3 +121,68 @@ Do not restart services before collecting logs and state.
 | Current Firefox public-page rendering | NOT_PROVEN |
 | Firefox-specific root cause | NOT_PROVEN |
 | Device-side remediation in this checkpoint | NONE |
+
+
+## Live execution update — 2026-12-28 evening
+
+### Android process-death evidence
+A fresh Android `dumpsys activity exit-info` snapshot reported:
+- Termux: `LOW_MEMORY`, 19:01:20.
+- ChatGPT: `LOW_MEMORY`, 18:01:30.
+- RustDesk Android client: `LOW_MEMORY`, 18:48:59.
+
+The app OOM guard logs showed Termux protected at `oom_score_adj=-500` shortly before its recorded low-memory exit, and ChatGPT was reapplied to `-300` shortly before its exit. This proves the previous protection levels were insufficient on this device under the observed pressure. It does not prove that the apps intentionally terminated one another.
+
+At the later live guard status read, the current guard was active (PID 8863) but still reported Termux target `-500`, hbbs/hbbr and runsv target `-250` while their actual adj remained `-150`. The installer/run-service handoff had not completed. Do not classify the new priority values as live until read back from `/proc` after the service is restarted.
+
+### Targeted OOM policy change — source modified, tests passed, activation pending
+Local working-copy changes were made to set a strict priority hierarchy without disabling LMKD globally:
+- Termux: `-1000` (highest priority; RSS ceiling and memory guard remain enabled).
+- ChatGPT: `-500`.
+- RustDesk Android client: `-300`.
+- RustDesk hbbs/hbbr and runit supervisors: `-250`.
+- Kali Firefox ESR and desktop GUI targets: `-200`.
+
+The desktop guard target list now includes `firefox-esr`. The guard's bounded maximum RSS and minimum available-memory gates remain in place; no global LMKD disable or blanket system-process exemption was introduced.
+
+Validation completed on the device working copy:
+- `sh -n` passed for the modified guard, installers and tests.
+- `KSU_OOM_GUARD_INTEGRATION=PASS`.
+- `OOM_GUARD_TESTS=PASS`, including synthetic Termux, ChatGPT, RustDesk, hbbs and Firefox targets and restoration of original scores.
+
+The runit installer/status handoff then stalled in RDC. The live service still reported Termux target `-500`; the hardened policy is therefore **SOURCE_MODIFIED / TESTED, NOT YET VERIFIED_ACTIVE**. Backup copies of the pre-change scripts were retained under the device's private OOM-guard backup directory.
+
+### Firewall recovery
+The live manager reported `FIREWALL_LOCAL_ONLY=FAIL`; both IPv4 and IPv6 lacked the expected `BROCCOLI_RD_LOCAL` chain. The existing manager's `firewall apply` command was run through KernelSU root. Read-back reported `FIREWALL_LOCAL_ONLY=PASS`; TCP loopback checks to 21116 and 21117 passed. This restores the local-only policy but does not yet prove it is reapplied after every runit service restart.
+
+A source-level persistence gap remains: the current runit hbbs/hbbr launch templates do not independently reapply/verify the loopback firewall before binding. Patch those templates so hbbs applies the policy before launch and hbbr waits for a successful firewall check; test service restart and failure-closed behavior before considering this complete.
+
+### Firefox same-hostname comparison
+A live screenshot of the Kali desktop showed Firefox's `Server Not Found` page for `www.expedia.com`. In the same session:
+- Kali `getent ahostsv4 www.expedia.com` returned Akamai IPv4 records.
+- DNS queries to local UDP 53, 5353 and 5354 all returned successful responses (NOERROR, 11 answer records).
+- Kali `curl -Iv https://www.expedia.com` completed a successful HTTPS response.
+- Active Firefox profile settings showed `network.proxy.type=0` and `network.trr.mode=5`.
+
+Therefore the current Firefox failure is not explained by a general Kali DNS outage, missing local DNS listener, proxy selection, or TLS reachability. Firefox's internal DNS/cache/network-process state remains the leading investigation target; exact cause is **NOT_PROVEN**. Preserve the active profile and session. Next test a separate temporary Firefox profile and inspect its DNS cache/network diagnostics before changing the active profile.
+
+### Current live safety notes
+- RustDesk hbbs/hbbr and runit services were running at the live snapshot; TCP 21116/21117 loopback checks passed.
+- DNS proxy and dnsmasq runit services were running; local DNS endpoints responded.
+- `sv status` had no `kali-dns-listener` service directory even though UDP/TCP 53 sockets were present. Identify the socket owner and add supervision only if the current listener is not already safely managed.
+- Two Desktop Commander Node process trees were present. The active tool server configuration identified PID 14869. The other tree (PID 15273 and its parents) was not terminated because its ownership/other-client impact was not fully established.
+- The device's RDC command queue later stopped returning results while the OOM installer/status calls were in progress. No further device-side changes should be attempted until the queue is responsive.
+
+### Updated evidence ledger
+| Claim | Classification |
+|---|---|
+| Termux, ChatGPT and RustDesk Android each have LOW_MEMORY exit records | VERIFIED_BY_EXECUTION |
+| Previous Termux -500 / ChatGPT -300 guard values were insufficient at those exit times | VERIFIED_BY_EXECUTION |
+| Hardened priority policy passes synthetic guard tests | VERIFIED_BY_EXECUTION (working copy only) |
+| Hardened priorities are active in the live runit guard | NOT_PROVEN; current status still showed old Termux target -500 |
+| Firewall local-only policy restored and read-back passes | VERIFIED_BY_EXECUTION |
+| Firewall is reapplied on every service restart | NOT_PROVEN |
+| DNS endpoints 53/5353/5354 answer the Expedia query | VERIFIED_BY_EXECUTION |
+| Firefox GUI still reports Server Not Found for Expedia | VERIFIED_BY_EXECUTION (captured screenshot) |
+| Firefox-specific DNS/cache/network-process root cause | NOT_PROVEN |
+| Device-side work fully complete | NO |
