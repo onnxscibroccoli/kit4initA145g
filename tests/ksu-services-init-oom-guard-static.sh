@@ -9,7 +9,7 @@ grep -Fq 'APP_OOM_GUARD=RUNIT_SUPERVISED' "$INIT"
 grep -Fq 'install-broccoli-desktop-oom-guard-service.sh' "$INIT"
 grep -Fq 'DESKTOP_OOM_GUARD=RUNIT_SUPERVISED' "$INIT"
 grep -Fq 'authorized_boot_id' "$INSTALL"
-grep -Fq 'com.termux com.termux.api com.openai.chatgpt' "$INSTALL'
+grep -Fq 'com.termux com.termux.api com.openai.chatgpt' "$INSTALL"
 grep -Fq 'hbbs hbbr runsvdir runsv' "$INSTALL"
 DESKTOP_INSTALL="$ROOT/scripts/install-broccoli-desktop-oom-guard-service.sh"
 grep -Fq 'BROCCOLI_OOM_PROTECT_ADJ=-200' "$DESKTOP_INSTALL"
