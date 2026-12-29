@@ -1,0 +1,105 @@
+# DISU broker entrypoint regression and recovery — 2026-12-29
+
+## Status
+
+- Historical UID-0 bridge: `VERIFIED_BY_EXECUTION`.
+- Current device stale broker endpoint: `VERIFIED_BY_EXECUTION`.
+- Recovery helper and regression tests: `VERIFIED_BY_EXECUTION` in Termux test harness.
+- Live restart through the new DEXEC fallback: `NOT_PROVEN` until RDC reconnects.
+- Kali `su -c id` after recovery: `NOT_PROVEN` on this boot.
+- XFCE Kali Terminal launch: `NOT_PROVEN` on this boot.
+
+## Historical proof — reuse, do not reinvent
+
+The repository history already contains the required host-root implementation:
+
+1. `notes/disu-recovery-run-20261218.md` records a controlled DEXEC child running as `uid=0(root) gid=0(root) context=u:r:toolbox:s0`.
+2. `disu/README.md` records the production broker at PID 10531, UID/GID 0:0, context `u:r:toolbox:s0`; it also records a Kali-originated `su -c id` returning UID 0 in toolbox context after an authenticated broker grant.
+3. Commit `28a9426` records the 2026-12-21 post-reboot acceptance: the manually initialized broker was healthy, a second `~/init` run was idempotent, Kali PRoot ran, and `su -c id` returned actual host UID/GID 0.
+4. Commit `5ceacc5` preserved the DISU shim at the front of Kali's login PATH. That change is retained.
+
+These are the baseline. The fix retains the existing DEX broker, JNI PTY library, `SO_PEERCRED` authorization, default-deny policy, and `su` shim.
+
+## Regression isolated on the SM-A146U
+
+The 2026-12-29 RDC inspection found:
+
+- `/data/local/tmp/disu/su.sock` existed as a filesystem socket inode.
+- PID file `/data/local/tmp/disu/dirtyinit-sud.pid` contained PID `10938`.
+- No DISU broker process was present.
+- The socket path was absent from `/proc/net/unix`, so there was no kernel listener.
+- The direct KernelSU root path still worked: `su -c id` returned UID 0 in `u:r:ksu:s0`.
+- SELinux was Enforcing.
+
+Two recovery assumptions had become invalid:
+
+### 1. DirtyInit cannot read the protected PID file
+
+The old helper used `DIRTYINIT cat $PIDFILE`. The live PID file is root-owned and mode 0600. The DirtyInit relay returned permission denied while reading it, so the helper could not prove whether the recorded PID was dead. The old code correctly refused to unlink the endpoint, but it had no authorized read path.
+
+**Correction:** use the already-verified `KSU_SU_BIN -M -c` path to inspect the socket inode, read the PID file, check `kill -0`, inspect `/proc/net/unix`, and remove only the proven-stale socket/PID pair. DirtyInit remains authoritative for its relay identity and process-list checks. A live PID, kernel listener, orphan broker process, malformed PID, unreadable file, or ambiguous socket still fails closed.
+
+### 2. DEXEC now enforces SELinux entrypoint labels
+
+The historical launch command was:
+
+```sh
+dexec -d toolbox /system/bin/sh <broker-launcher> <admin-uid>
+```
+
+That was valid in the earlier device run recorded in the December 18 note. On the current DEXEC service, the same request is rejected: `/system/bin/sh` has label `shell_exec`, which is not accepted as the `toolbox` domain entrypoint. This is a compatibility change in the current DEXEC/SELinux entrypoint enforcement, not a reason to replace the existing broker.
+
+**Correction:** probe the historical entrypoint with a harmless `exit 0` command first. If it still works, retain the exact historical toolbox-shell launch. If and only if DEXEC returns its explicit `SELinux entrypoint check failed` diagnostic, launch the same broker main class through its valid Android `zygote_exec` entrypoint:
+
+```sh
+dexec -d zygote /system/bin/app_process \
+  -Ddisu.base=/data/local/tmp/disu \
+  -Ddisu.pty.library=/data/local/tmp/disu/lib/libdisu_pty.so \
+  -cp /data/local/tmp/disu/disu-broker-pty.jar \
+  /system/bin org.onnxscibroccoli.disu.DisuBroker --admin-uid 10347
+```
+
+`DisuBroker` and `DisuPty` now accept those Java properties when their environment variables are not present. This avoids requiring a shell interpreter in the DEXEC target domain. The broker process entrypoint is zygote in this compatibility mode; child commands such as `/system/bin/id` still use the stock `toolbox_exec` transition. Therefore the acceptance criterion is the actual Kali-originated `su -c id` result, not an assumption about the broker daemon's own SELinux domain.
+
+The helper does not fall back on arbitrary DEXEC failures. A relay failure, unknown error, bad artifact hash, missing root wrapper, or failed health check remains a hard failure.
+
+## SELinux mode and the manual init contract
+
+Commit `58becca` documents the baseline-alpha contract: the integrated profile fails closed under SELinux Enforcing unless the operator explicitly runs:
+
+```bash
+BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init
+```
+
+The current device reported Enforcing. This is why a plain `~/init` can stop before DISU reconciliation. The explicit flag is an operator opt-in already present in the repository; the helper does not silently change SELinux mode. The KernelSU loader's `preserve_permissive=1` option preserves a permissive state after KernelSU load, but does not by itself change an Enforcing boot into Permissive.
+
+## Regression coverage
+
+`scripts/test-disu-broker-start.sh` covers:
+
+1. healthy broker is a strict no-op;
+2. current DEXEC entrypoint rejection selects app_process fallback;
+3. historical toolbox-shell DEXEC remains supported when its preflight passes;
+4. socket inode without PID evidence is preserved;
+5. kernel-visible listener blocks cleanup;
+6. reboot-stale socket plus dead numeric PID is reclaimed;
+7. dead PID file without socket is reclaimed;
+8. orphan broker process blocks duplicate startup;
+9. live PID blocks cleanup;
+10. unrelated DEXEC failure does not trigger fallback.
+
+The test suite passed all 10 checks on the SM-A146U Termux environment. The native workflow also compiles the DEX broker and JNI PTY library from the updated source and runs the existing DISU, PRoot, init-order, policy, and broker regression tests.
+
+## Live recovery and acceptance sequence
+
+After RDC reconnects:
+
+1. Verify KSU is already established and `KSU_SU_BIN -M -c 'id; id -Z'` is UID 0 in the KSU context.
+2. Run the documented opt-in integrated init: `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`.
+3. Verify `getenforce`, broker status, socket listener, broker PID/domain, and `allow_all_cli=false`.
+4. From Kali PRoot, run `id; command -v su; su -c id`. Expected: PRoot guest UID 0 remains emulated; the DISU request returns actual Android host UID/GID 0 and the child command reports `u:r:toolbox:s0`.
+5. Confirm a second `~/init` is idempotent and does not restart the healthy broker.
+6. Install the corrected Kali XFCE desktop entries. Kali Terminal must run `/bin/bash --login` inside the already-running guest; it must not call `nh-disu` or start nested PRoot.
+7. Test Android Root Terminal separately through the existing DISU shim.
+
+No broad reset, rootfs replacement, grant change, policy relaxation, or broker kill is part of this recovery.
