@@ -1,0 +1,165 @@
+#!/system/bin/sh
+set -eu
+GUARD="${1:?usage: test-broccoli-app-oom-guard.sh /absolute/path/to/guard}"
+[ "$(id -u)" = 0 ] || { echo 'TEST_REQUIRES_ROOT=FAIL'; exit 77; }
+TMP="$(mktemp -d /data/local/tmp/oomguard-test.XXXXXX)"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+PROC="$TMP/proc"
+STATE="$TMP/state"
+BIN="$TMP/bin"
+mkdir -p "$PROC/sys/kernel/random" "$PROC/1234" "$PROC/2345" "$PROC/3456" "$PROC/4567" "$PROC/5678" "$PROC/6789" "$STATE" "$BIN"
+printf 'test-boot-id\n' > "$PROC/sys/kernel/random/boot_id"
+cat > "$PROC/meminfo" <<'MEM'
+MemTotal: 3670016 kB
+MemAvailable: 1048576 kB
+SwapTotal: 3145728 kB
+SwapFree: 1572864 kB
+MEM
+cat > "$PROC/1234/status" <<'STATUS'
+Name: com.termux
+Uid: 10347 10347 10347 10347
+VmRSS: 40960 kB
+VmSwap: 1024 kB
+STATUS
+cat > "$PROC/2345/status" <<'STATUS'
+Name: hbbs
+Uid: 10347 10347 10347 10347
+VmRSS: 4096 kB
+STATUS
+printf 'hbbs\0' > "$PROC/2345/cmdline"
+printf 'hbbs\n' > "$PROC/2345/comm"
+printf '200\n' > "$PROC/2345/oom_score_adj"
+cat > "$PROC/3456/status" <<'STATUS'
+Name: app_process64
+Uid: 10347 10347 10347 10347
+VmRSS: 45056 kB
+STATUS
+cat > "$PROC/4567/status" <<'STATUS'
+Name: app_process64
+Uid: 10347 10347 10347 10347
+VmRSS: 32768 kB
+STATUS
+cat > "$PROC/5678/status" <<'STATUS'
+Name: firefox-esr
+Uid: 0 0 0 0
+VmRSS: 65536 kB
+STATUS
+printf 'app_process64\n' > "$PROC/3456/comm"
+printf 'com.openai.chatgpt\0' > "$PROC/3456/cmdline"
+printf '200\n' > "$PROC/3456/oom_score_adj"
+printf 'app_process64\n' > "$PROC/4567/comm"
+printf 'com.carriez.flutter_hbb\0' > "$PROC/4567/cmdline"
+printf '200\n' > "$PROC/4567/oom_score_adj"
+printf 'firefox-esr\n' > "$PROC/5678/comm"
+printf 'firefox-esr\0' > "$PROC/5678/cmdline"
+printf '200\n' > "$PROC/5678/oom_score_adj"
+cat > "$PROC/6789/status" <<'STATUS'
+Name: app_process64
+Uid: 10219 10219 10219 10219
+VmRSS: 196608 kB
+STATUS
+printf 'app_process64\n' > "$PROC/6789/comm"
+printf 'com.android.chrome\0' > "$PROC/6789/cmdline"
+printf '200\n' > "$PROC/6789/oom_score_adj"
+printf 'app_process64\n' > "$PROC/1234/comm"
+printf 'com.termux\0' > "$PROC/1234/cmdline"
+printf '200\n' > "$PROC/1234/oom_score_adj"
+write_stat() {
+  pid="$1" comm="$2" start="$3"
+  printf '%s (%s) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 %s 0 0\n' "$pid" "$comm" "$start" > "$PROC/$pid/stat"
+}
+write_stat 1234 com.termux 123456
+write_stat 2345 hbbs 234567
+write_stat 3456 app_process64 345678
+write_stat 4567 app_process64 456789
+write_stat 5678 firefox-esr 567890
+write_stat 6789 app_process64 678901
+cat > "$BIN/pidof" <<'PIDOF'
+#!/system/bin/sh
+[ "${1:-}" = com.termux ]
+exit 0
+PIDOF
+chmod 755 "$BIN/pidof"
+cat > "$BIN/ps" <<'PS'
+#!/system/bin/sh
+cat <<'OUT'
+PID COMMAND
+1234 app_process64 com.termux
+2345 hbbs hbbs -p 21116
+3456 app_process64 com.openai.chatgpt
+4567 app_process64 com.carriez.flutter_hbb
+5678 firefox-esr firefox-esr --no-remote
+6789 app_process64 com.android.chrome
+OUT
+PS
+chmod 755 "$BIN/ps"
+export BROCCOLI_OOM_PROC_ROOT="$PROC"
+export BROCCOLI_OOM_MEMINFO="$PROC/meminfo"
+export BROCCOLI_OOM_BOOT_ID_FILE="$PROC/sys/kernel/random/boot_id"
+export BROCCOLI_OOM_PIDOF="$BIN/pidof"
+export BROCCOLI_OOM_PS="$BIN/ps"
+export BROCCOLI_OOM_GUARD_STATE_DIR="$STATE"
+export BROCCOLI_OOM_GUARD_LOG="$TMP/guard.log"
+export BROCCOLI_OOM_PROTECT_PACKAGES="com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb hbbs firefox-esr"
+export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
+export BROCCOLI_OOM_MIN_SWAP_FREE_KB=1
+export BROCCOLI_OOM_MAX_APP_RSS_KB=524288
+export BROCCOLI_OOM_PROTECT_ADJ=-200
+export BROCCOLI_OOM_TERMUX_ADJ=-1000
+export BROCCOLI_OOM_PROCESS_ADJ=-250
+export BROCCOLI_OOM_CHATGPT_ADJ=-500
+export BROCCOLI_OOM_RUSTDESK_ADJ=-300
+
+# One-shot must apply the score and restore it before exiting.
+sh "$GUARD" --once >/dev/null
+[ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'ONCE_RESTORE=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard.log" && grep -q 'protected_adj=-1000' "$TMP/guard.log" || { echo 'ONCE_APPLY=FAIL'; exit 1; }
+grep -q 'RESTORED pid=1234 oom_score_adj=200' "$TMP/guard.log" || { echo 'ONCE_RESTORE_LOG=FAIL'; exit 1; }
+[ ! -f "$STATE/1234.adj" ] && [ ! -f "$STATE/2345.adj" ] && [ ! -f "$STATE/3456.adj" ] && [ ! -f "$STATE/4567.adj" ] && [ ! -f "$STATE/5678.adj" ] && [ ! -f "$STATE/6789.adj" ] || { echo 'ONCE_STATE_CLEANUP=FAIL'; exit 1; }
+grep -q 'PROTECTED package=hbbs pid=2345' "$TMP/guard.log" && grep -q 'protected_adj=-250' "$TMP/guard.log" || { echo 'SERVER_PROCESS_PROTECTION=FAIL'; exit 1; }
+[ "$(cat "$PROC/2345/oom_score_adj")" = 200 ] || { echo 'SERVER_PROCESS_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'CHATGPT_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/4567/oom_score_adj")" = 200 ] || { echo 'RUSTDESK_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/5678/oom_score_adj")" = 200 ] || { echo 'FIREFOX_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/6789/oom_score_adj")" = 200 ] || { echo 'CHROME_RESTORE=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard.log" && grep -q 'protected_adj=-500' "$TMP/guard.log" || { echo 'CHATGPT_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.carriez.flutter_hbb pid=4567' "$TMP/guard.log" && grep -q 'protected_adj=-300' "$TMP/guard.log" || { echo 'RUSTDESK_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=firefox-esr pid=5678' "$TMP/guard.log" && grep -q 'protected_adj=-200' "$TMP/guard.log" || { echo 'FIREFOX_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.android.chrome pid=6789' "$TMP/guard.log" && grep -q 'protected_adj=-500' "$TMP/guard.log" || { echo 'CHROME_PRIORITY=FAIL'; exit 1; }
+[ ! -d "$STATE/lock" ] || { echo 'ONCE_LOCK_CLEANUP=FAIL'; exit 1; }
+
+# A reused PID with a different starttime must never receive the old process's
+# original score. The stale state is discarded and the current score is kept.
+cat > "$STATE/1234.adj" <<STATEFILE
+boot_id=test-boot-id
+starttime=123456
+uid=10347
+comm=com.termux
+package=com.termux
+original_adj=200
+STATEFILE
+printf '%s\n' -500 > "$PROC/1234/oom_score_adj"
+write_stat 1234 com.termux 123457
+cat > "$PROC/meminfo" <<'MEMLOW'
+MemTotal: 3670016 kB
+MemAvailable: 0 kB
+SwapTotal: 3145728 kB
+SwapFree: 0 kB
+MEMLOW
+sh "$GUARD" --once >/dev/null
+[ "$(cat "$PROC/1234/oom_score_adj")" = -500 ] || { echo 'PID_REUSE_PROTECTION=FAIL'; exit 1; }
+[ ! -f "$STATE/1234.adj" ] || { echo 'PID_REUSE_STATE_CLEANUP=FAIL'; exit 1; }
+
+# A process above the configured RSS ceiling is not protected.
+cat > "$PROC/meminfo" <<'MEMHIGH'
+MemTotal: 3670016 kB
+MemAvailable: 1048576 kB
+SwapTotal: 3145728 kB
+SwapFree: 1572864 kB
+MEMHIGH
+sed -i 's/VmRSS: 40960 kB/VmRSS: 600000 kB/' "$PROC/1234/status"
+printf '200\n' > "$PROC/1234/oom_score_adj"
+sh "$GUARD" --once >/dev/null
+[ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'RSS_CEILING=FAIL'; exit 1; }
+
+printf 'OOM_GUARD_TESTS=PASS\n'
