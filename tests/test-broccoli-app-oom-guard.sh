@@ -2,7 +2,15 @@
 set -eu
 GUARD="${1:?usage: test-broccoli-app-oom-guard.sh /absolute/path/to/guard}"
 [ "$(id -u)" = 0 ] || { echo 'TEST_REQUIRES_ROOT=FAIL'; exit 77; }
-TMP="$(mktemp -d /data/local/tmp/oomguard-test.XXXXXX)"
+if [ -n "${BROCCOLI_OOM_TEST_TMP_BASE:-}" ]; then
+  TMP_BASE="$BROCCOLI_OOM_TEST_TMP_BASE"
+elif [ -d /data/local/tmp ]; then
+  TMP_BASE=/data/local/tmp
+else
+  TMP_BASE="${TMPDIR:-/tmp}"
+fi
+mkdir -p "$TMP_BASE"
+TMP="$(mktemp -d "$TMP_BASE/oomguard-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 PROC="$TMP/proc"
 STATE="$TMP/state"
