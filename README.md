@@ -777,3 +777,8 @@ The fault boundary was Firefox's proxy selection. The active profile had no expl
 This section supersedes the earlier example.com-only diagnostic claims above. Real public sites were tested from inside the Kali rootfs: Google, Wikipedia, and Cloudflare each returned HTTP 200 over HTTPS; Google and Wikipedia full response bodies downloaded successfully. Measured DNS, TCP, and TLS timings are recorded in [the corrected Firefox diagnostics report](docs/diagnostics/2026-12-26-firefox-network.md).
 
 The rootfs network stack is not the cause of the general connectivity failure. Firefox's active profile has direct-connection mode configured (network.proxy.type=0), but the GUI screenshot still showed a blank page and no successful Google/Wikipedia render has been captured. Therefore Firefox's browser-specific root cause and rendered-page acceptance remain NOT_PROVEN. The prior README claim that proxy selection was a confirmed root cause is not supported by this test evidence and must not be treated as established. Cellular-only routing also remains NOT_PROVEN in this diagnostic pass because the active default transport was not independently checked. RustDesk services were not intentionally stopped or restarted.
+
+
+## Android runtime reliability (2026-12-28)
+
+Live LMKD, RustDesk listener/firewall, and Firefox diagnostics are tracked in [the runtime reliability report](docs/RUSTDESK-FIREFOX-RUNTIME-RELIABILITY-20261228.md). The report distinguishes verified device evidence from source-only changes and remaining NOT_PROVEN checks. Do not treat the OOM-priority hardening as active until the runit guard is restarted and its effective `oom_score_adj` values are read back.
