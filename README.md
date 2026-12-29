@@ -451,7 +451,7 @@ Historical helper behavior: the broker-start helper was previously invoked direc
 The Android shell syntax check for the staged broker daemon launcher also passed under toolbox DEXEC; the temporary protected copy was hash-checked and removed. No second broker was launched.
 
 
-Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
+Kali launch shortcut: run `~/nh-disu` for an interactive login shell (or `nh-disu` when `~/bin` is on PATH), or `~/nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. `scripts/ksu-services-init.sh` installs or repairs `~/nh-disu` as a symlink to `~/bin/nh-disu`; an unrelated pre-existing path is preserved with a timestamped backup. PRoot runs as the Termux app UID and does not bypass Android DAC: Kali's default `/root` mode 0700 prevents login Bash from reading `.bash_profile`. Before launching PRoot, `scripts/kit-nethunter` now uses the already-validated DISU bridge to set the guest `/root` directory to 0755 and existing `.bash_profile`, `.bashrc`, and `.profile` files to 0644 only when they are inaccessible. It also repairs a Kali `.profile` that overwrites `PATH`, preserving `/android/data/local/tmp/disu/bin` first so `su` continues to resolve to the DISU shim after login; the original profile is backed up before this edit. These changes are scoped to the Kali rootfs and do not grant Android root to the PRoot process. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
 
 ## KernelSU device-readiness checkpoint — 2026-12-21
 
@@ -622,3 +622,74 @@ See [late-load activation and persistence record](notes/neozygisk-activation-202
 ### Post-boot root bridge status (2026-12-24)
 
 The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
+
+## Kali chroot device nodes and Firefox NSS
+
+Firefox ESR's network failure in the Kali chroot was traced to an incomplete
+/dev view: /dev/null was a regular file and /dev/zero, /dev/random, and
+/dev/urandom were not usable character devices. NSS/Firefox then failed to
+create socket transports (rv=804b0033, NS_ERROR_UNKNOWN_SOCKET_TYPE). This
+was not a general Android cellular-route, DNS-resolution, or CA trust failure:
+Kali curl already completed verified HTTPS requests.
+
+The manual KSU services initializer now calls
+scripts/ensure-kali-chroot-devices.sh after KSU root verification and before
+DNS startup. Its root helper bind-mounts only Android /dev/null, /dev/zero,
+/dev/random, and /dev/urandom into the existing Kali rootfs. It does not
+restart RustDesk, unmount the chroot, alter firewall rules, or install a boot
+hook. The hook runs only through the existing manual ~/init / ~/initrdknh path.
+
+Firefox's existing profile is kept intact. Its user.js now pins
+network.proxy.type=0 (direct connection) and network.trr.mode=5 (use the
+rootfs resolver instead of Firefox DoH). The Kali resolver remains
+1.1.1.1 and 1.0.0.1 while Broccoli DNS remains separately isolated and NOT_VERIFIED.
+Do not redirect Kali to 127.0.0.1 until the Broccoli DNS listener on port 53
+and its upstream have passed the DNS integration test.
+
+Validation on 2026-12-26:
+- KALI_CHROOT_DEVICE_BIND=PASS from the live root helper.
+- KALI_CHROOT_DEVICE_NODES_STATIC=PASS.
+- Firefox ESR rendered the Google home page in the RustDesk-visible X11 desktop
+  using the preserved user profile.
+- Firefox log count for rv=804b0033: zero after the device-node bind.
+- The browser completed network requests (OnStopRequest status=0).
+- Broccoli DNS startup is NOT VERIFIED: the existing IPv6-hosts integrity
+  check rejected generated output hash
+  425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4.
+  The approved hosts source was not modified. The DoT proxy alone was observed
+  on 127.0.0.1:5354; ports 53 and 5353 were not active at the time of the
+  check. Firefox therefore stays on the direct rootfs resolver to avoid a
+  dependency on an incomplete DNS stack.
+- Reboot persistence has not yet been tested. The helper is wired into the
+  next manual KSU init; no automatic boot launch was added.
+
+
+### Kali Firefox network and shared ad-block hosts
+
+The manual `~/init` flow first restores the Kali chroot device nodes required
+for NSS/Firefox, then verifies and activates the approved Android hosts bind.
+Immediately after the Android `/system/etc/hosts` SHA-256 is verified,
+`scripts/ensure-kali-chroot-hosts.sh` bind-mounts that same file over
+`/data/local/tmp/kali/rootfs/etc/hosts`. Kali's NSS configuration must retain
+`files` in its `hosts:` lookup order, so blocked names are rejected locally
+before DNS. After the full Broccoli DNS stack starts, `scripts/configure-kali-resolver.sh`
+verifies that the Kali port-53 listener blocks both A and AAAA records for a
+known advertising domain and resolves an ordinary domain. Only then does it
+set `127.0.0.1` as Kali's primary resolver, retaining `1.1.1.1` and
+`1.0.0.1` as failover so Firefox can still resolve ordinary sites if the
+local listener is unavailable. If the DNS stack fails its checks, the helper
+does not alter the existing resolver. The hosts bind and resolver setup are
+re-established by the next manual `~/init` after reboot; no boot-time service
+or automatic server launch is added.
+
+The helper refuses to bind unless the Android source matches the approved
+SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+It does not replace the approved source, rewrite Kali's resolver, or bypass
+Broccoli DNS integrity checks.
+
+
+## Android app/process reliability
+
+The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, Desktop Commander, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
+
+The same manual `~/init` path now installs a user-space `broccoli-runtime-wakelock` runit service when Termux:API's `termux-wake-lock` / `termux-wake-unlock` commands are available. It holds a partial CPU wakelock while Termux runit is active and releases it on service stop; it does not require root, install a Termux:Boot hook, or disable LMKD. The OOM guard also protects `com.termux.api` at the process tier. Android battery-optimization exemption for Termux remains a separate device setting that must be verified.

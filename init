@@ -250,6 +250,13 @@ fi
 LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
 [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
 
+# Kali's glibc/NSS resolver checks /etc/hosts before DNS. Bind the exact
+# approved Android hosts file into Kali after the Android mount is verified.
+KALI_HOSTS_HELPER="$SCRIPT_DIR/scripts/ensure-kali-chroot-hosts.sh"
+[ -x "$KALI_HOSTS_HELPER" ] || fail "Kali hosts bind helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" BROCCOLI_DIRTYINIT_BIN="$DIRTYINIT" \
+  bash "$KALI_HOSTS_HELPER" || fail "Kali approved hosts bind failed"
+
 reconcile_disu_broker() {
   local base="/data/local/tmp/disu"
   local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
@@ -425,6 +432,12 @@ if "0.0.0.0" not in blocked6:
 print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
 PY
 status_class already-healthy "DNS functional queries passed"
+
+# Switch Kali to the filtered local port-53 resolver only after it passes
+# blocked A/AAAA and ordinary-domain tests. Public DNS remains as failover.
+KALI_DNS_HELPER="$SCRIPT_DIR/scripts/configure-kali-resolver.sh"
+[ -x "$KALI_DNS_HELPER" ] || fail "Kali DNS configuration helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" bash "$KALI_DNS_HELPER" || fail "Kali DNS resolver verification/configuration failed"
 
 # Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
 # For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,
