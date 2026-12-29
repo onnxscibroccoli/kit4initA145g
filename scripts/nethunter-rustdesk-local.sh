@@ -221,9 +221,11 @@ status() {
   return "$rc"
 }
 start_server() {
+  # An already-healthy server must remain idempotently "started" even when
+  # current swap is below the cold-start threshold. Gate only a cold start.
+  if status >/dev/null 2>&1; then status; return 0; fi
   resource_guard || exit $?
   [ -x "$BIN_DIR/hbbs" ] && [ -x "$BIN_DIR/hbbr" ] || { echo "RustDesk Server binaries missing; run installer first" >&2; exit 69; }
-  if status >/dev/null 2>&1; then status; return 0; fi
   install_services
   root_fw apply
   rm -f "$HBBS_SERVICE/down" "$HBBR_SERVICE/down"
