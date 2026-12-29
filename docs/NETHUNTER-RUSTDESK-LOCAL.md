@@ -163,3 +163,6 @@ The manager's `start_server()` now checks whether both runit services and their 
 The script defaults remain MemAvailable 262144 kB and SwapFree 524288 kB. The historical prose elsewhere in this document that states 500 MB / 1.2 GB is still a documentation mismatch pending a separately approved threshold decision. At the 2026-12-28 live samples, SwapFree was below both values, so a cold start may correctly fail closed. Capture live `RUSTDESK_SERVER_MIN_*` overrides, PSS, memory PSI, and a controlled start result before changing those thresholds.
 
 Static regression test `tests/nethunter-rustdesk-static.sh` now asserts that the healthy-status check precedes the resource gate. This is a source-level idempotence fix; it does not prove the device's current cold-start overrides or a RustDesk client first-frame connection.
+
+
+GitHub Actions workflow `.github/workflows/nethunter-rustdesk-static.yml` passed on commit `e56f682a41b68616fb37bf737fa7aa660b5039cb`, run `52426199235`. This validates shell syntax and static/PRoot permission regressions; it does not validate live Android memory overrides or the RustDesk client first frame.
