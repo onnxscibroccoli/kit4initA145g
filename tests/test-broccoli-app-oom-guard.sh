@@ -7,7 +7,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 PROC="$TMP/proc"
 STATE="$TMP/state"
 BIN="$TMP/bin"
-mkdir -p "$PROC/sys/kernel/random" "$PROC/1234" "$PROC/2345" "$PROC/3456" "$PROC/4567" "$PROC/5678" "$PROC/6789" "$STATE" "$BIN"
+mkdir -p "$PROC/sys/kernel/random" "$PROC/1234" "$PROC/2345" "$PROC/3456" "$PROC/4567" "$PROC/5678" "$PROC/6789" "$PROC/7890" "$PROC/7900" "$PROC/7910" "$PROC/7920" "$PROC/7930" "$PROC/7940" "$STATE" "$BIN"
 printf 'test-boot-id\n' > "$PROC/sys/kernel/random/boot_id"
 cat > "$PROC/meminfo" <<'MEM'
 MemTotal: 3670016 kB
@@ -61,6 +61,52 @@ STATUS
 printf 'app_process64\n' > "$PROC/6789/comm"
 printf 'com.android.chrome\0' > "$PROC/6789/cmdline"
 printf '200\n' > "$PROC/6789/oom_score_adj"
+cat > "$PROC/7890/status" <<'STATUS'
+Name: node
+PPid: 7900
+Uid: 1000 1000 1000 1000
+VmRSS: 32768 kB
+STATUS
+cat > "$PROC/7900/status" <<'STATUS'
+Name: npm
+PPid: 7910
+Uid: 1000 1000 1000 1000
+VmRSS: 8192 kB
+STATUS
+cat > "$PROC/7910/status" <<'STATUS'
+Name: bash
+PPid: 7920
+Uid: 1000 1000 1000 1000
+VmRSS: 4096 kB
+STATUS
+cat > "$PROC/7920/status" <<'STATUS'
+Name: runsv
+PPid: 1
+Uid: 1000 1000 1000 1000
+VmRSS: 2048 kB
+STATUS
+cat > "$PROC/7930/status" <<'STATUS'
+Name: node
+PPid: 7940
+Uid: 1000 1000 1000 1000
+VmRSS: 32768 kB
+STATUS
+cat > "$PROC/7940/status" <<'STATUS'
+Name: bash
+PPid: 1
+Uid: 1000 1000 1000 1000
+VmRSS: 4096 kB
+STATUS
+for spec in '7890 node' '7900 npm' '7910 bash' '7920 runsv' '7930 node' '7940 bash'; do
+  set -- $spec
+  printf '%s\n' "$2" > "$PROC/$1/comm"
+done
+printf 'node\0/data/data/com.termux/files/usr/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js\0remote\0' > "$PROC/7890/cmdline"
+printf 'npm\0exec\0@wonderwhy-er/desktop-commander@latest\0remote\0' > "$PROC/7900/cmdline"
+printf '200\n' > "$PROC/7890/oom_score_adj"
+printf '200\n' > "$PROC/7900/oom_score_adj"
+printf 'node\0/data/data/com.termux/files/usr/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js\0remote\0' > "$PROC/7930/cmdline"
+printf '200\n' > "$PROC/7930/oom_score_adj"
 printf 'app_process64\n' > "$PROC/1234/comm"
 printf 'com.termux\0' > "$PROC/1234/cmdline"
 printf '200\n' > "$PROC/1234/oom_score_adj"
@@ -74,6 +120,9 @@ write_stat 3456 app_process64 345678
 write_stat 4567 app_process64 456789
 write_stat 5678 firefox-esr 567890
 write_stat 6789 app_process64 678901
+write_stat 7890 node 789000
+write_stat 7900 npm 790000
+write_stat 7930 node 793000
 cat > "$BIN/pidof" <<'PIDOF'
 #!/system/bin/sh
 [ "${1:-}" = com.termux ]
@@ -90,6 +139,9 @@ PID COMMAND
 4567 app_process64 com.carriez.flutter_hbb
 5678 firefox-esr firefox-esr --no-remote
 6789 app_process64 com.android.chrome
+7890 node node /data/data/com.termux/files/usr/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js remote
+7900 npm npm exec @wonderwhy-er/desktop-commander@latest remote
+7930 node node /data/data/com.termux/files/usr/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js remote
 OUT
 PS
 chmod 755 "$BIN/ps"
@@ -100,7 +152,7 @@ export BROCCOLI_OOM_PIDOF="$BIN/pidof"
 export BROCCOLI_OOM_PS="$BIN/ps"
 export BROCCOLI_OOM_GUARD_STATE_DIR="$STATE"
 export BROCCOLI_OOM_GUARD_LOG="$TMP/guard.log"
-export BROCCOLI_OOM_PROTECT_PACKAGES="com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb hbbs firefox-esr"
+export BROCCOLI_OOM_PROTECT_PACKAGES="com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs firefox-esr"
 export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
 export BROCCOLI_OOM_MIN_SWAP_FREE_KB=1
 export BROCCOLI_OOM_MAX_APP_RSS_KB=524288
@@ -115,17 +167,22 @@ sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'ONCE_RESTORE=FAIL'; exit 1; }
 grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard.log" && grep -q 'protected_adj=-1000' "$TMP/guard.log" || { echo 'ONCE_APPLY=FAIL'; exit 1; }
 grep -q 'RESTORED pid=1234 oom_score_adj=200' "$TMP/guard.log" || { echo 'ONCE_RESTORE_LOG=FAIL'; exit 1; }
-[ ! -f "$STATE/1234.adj" ] && [ ! -f "$STATE/2345.adj" ] && [ ! -f "$STATE/3456.adj" ] && [ ! -f "$STATE/4567.adj" ] && [ ! -f "$STATE/5678.adj" ] && [ ! -f "$STATE/6789.adj" ] || { echo 'ONCE_STATE_CLEANUP=FAIL'; exit 1; }
+[ ! -f "$STATE/1234.adj" ] && [ ! -f "$STATE/2345.adj" ] && [ ! -f "$STATE/3456.adj" ] && [ ! -f "$STATE/4567.adj" ] && [ ! -f "$STATE/5678.adj" ] && [ ! -f "$STATE/6789.adj" ] && [ ! -f "$STATE/7890.adj" ] && [ ! -f "$STATE/7900.adj" ] && [ ! -f "$STATE/7930.adj" ] || { echo 'ONCE_STATE_CLEANUP=FAIL'; exit 1; }
 grep -q 'PROTECTED package=hbbs pid=2345' "$TMP/guard.log" && grep -q 'protected_adj=-250' "$TMP/guard.log" || { echo 'SERVER_PROCESS_PROTECTION=FAIL'; exit 1; }
 [ "$(cat "$PROC/2345/oom_score_adj")" = 200 ] || { echo 'SERVER_PROCESS_RESTORE=FAIL'; exit 1; }
 [ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'CHATGPT_RESTORE=FAIL'; exit 1; }
 [ "$(cat "$PROC/4567/oom_score_adj")" = 200 ] || { echo 'RUSTDESK_RESTORE=FAIL'; exit 1; }
 [ "$(cat "$PROC/5678/oom_score_adj")" = 200 ] || { echo 'FIREFOX_RESTORE=FAIL'; exit 1; }
 [ "$(cat "$PROC/6789/oom_score_adj")" = 200 ] || { echo 'CHROME_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/7890/oom_score_adj")" = 200 ] && [ "$(cat "$PROC/7900/oom_score_adj")" = 200 ] || { echo 'DESKTOP_COMMANDER_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/7930/oom_score_adj")" = 200 ] && [ ! -f "$STATE/7930.adj" ] || { echo 'MANUAL_COMMANDER_NOT_PROTECTED=FAIL'; exit 1; }
 grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard.log" && grep -q 'protected_adj=-500' "$TMP/guard.log" || { echo 'CHATGPT_PRIORITY=FAIL'; exit 1; }
 grep -q 'PROTECTED package=com.carriez.flutter_hbb pid=4567' "$TMP/guard.log" && grep -q 'protected_adj=-300' "$TMP/guard.log" || { echo 'RUSTDESK_PRIORITY=FAIL'; exit 1; }
 grep -q 'PROTECTED package=firefox-esr pid=5678' "$TMP/guard.log" && grep -q 'protected_adj=-200' "$TMP/guard.log" || { echo 'FIREFOX_PRIORITY=FAIL'; exit 1; }
 grep -q 'PROTECTED package=com.android.chrome pid=6789' "$TMP/guard.log" && grep -q 'protected_adj=-500' "$TMP/guard.log" || { echo 'CHROME_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=desktop-commander pid=7890' "$TMP/guard.log" && grep -q 'protected_adj=-250' "$TMP/guard.log" || { echo 'RUNIT_COMMANDER_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=desktop-commander pid=7900' "$TMP/guard.log" && grep -q 'protected_adj=-250' "$TMP/guard.log" || { echo 'RUNIT_COMMANDER_WRAPPER_PRIORITY=FAIL'; exit 1; }
+! grep -q 'PROTECTED package=desktop-commander pid=7930' "$TMP/guard.log" || { echo 'MANUAL_COMMANDER_SHOULD_NOT_BE_PROTECTED=FAIL'; exit 1; }
 [ ! -d "$STATE/lock" ] || { echo 'ONCE_LOCK_CLEANUP=FAIL'; exit 1; }
 
 # A reused PID with a different starttime must never receive the old process's
