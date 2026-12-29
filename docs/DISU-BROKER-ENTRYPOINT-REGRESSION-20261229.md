@@ -65,6 +65,13 @@ The helper does not fall back on arbitrary DEXEC failures. A relay failure, unkn
 
 ## SELinux mode and the manual init contract
 
+The history identifies the configuration change that explains the boot-mode regression:
+
+- Commit `2693e98` switched the KernelSU LKM loader to the DirtyInit DEXEC route and supplied `preserve_permissive=1`. That parameter prevents KernelSU late-load from changing an already-Permissive state; it does **not** turn an Enforcing boot into Permissive.
+- Commit `58becca` made the baseline-alpha `~/init` path fail closed under SELinux Enforcing unless the operator explicitly supplies `BROCCOLI_SETENFORCE_PERMISSIVE=1`. This was an intentional security gate, but it changed the old one-command reattachment behavior if the operator runs plain `~/init`.
+- The current boot was read as Enforcing. Therefore the previously proven toolbox DEXEC path was not being started under the historical SELinux mode. This is the primary boot-configuration regression; the protected PID-file read and current DEXEC entrypoint validation are the two additional recovery defects.
+
+
 Commit `58becca` documents the baseline-alpha contract: the integrated profile fails closed under SELinux Enforcing unless the operator explicitly runs:
 
 ```bash
