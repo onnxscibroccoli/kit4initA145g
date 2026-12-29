@@ -19,7 +19,7 @@ MIN_MEM_KB="${BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB:-65536}"
 MIN_SWAP_KB="${BROCCOLI_OOM_MIN_SWAP_FREE_KB:-0}"
 MAX_RSS_KB="${BROCCOLI_OOM_MAX_APP_RSS_KB:-786432}"
 PROTECT_ADJ="${BROCCOLI_OOM_PROTECT_ADJ:--100}"
-TERMUX_ADJ="${BROCCOLI_OOM_TERMUX_ADJ:--500}"
+TERMUX_ADJ="${BROCCOLI_OOM_TERMUX_ADJ:--900}"
 CHATGPT_ADJ="${BROCCOLI_OOM_CHATGPT_ADJ:--500}"
 RUSTDESK_ADJ="${BROCCOLI_OOM_RUSTDESK_ADJ:--300}"
 PROCESS_ADJ="${BROCCOLI_OOM_PROCESS_ADJ:--250}"
@@ -208,13 +208,20 @@ scan_once() {
         rm -f "$file"
       fi
 
-      # Termux is the user's primary automation runtime: keep its -1000
-      # priority even under low-memory/RSS pressure. Secondary targets remain
-      # resource-gated so the guard does not pin every helper during pressure.
-      if [ "$package" = "com.termux" ] ||
-         { [ "$mem_available" -ge "$MIN_MEM_KB" ] &&
-           [ "$swap_free" -ge "$MIN_SWAP_KB" ] &&
-           [ "$rss" -le "$MAX_RSS_KB" ]; }; then
+      # Termux gets the strongest user-app priority (-900), even when the
+      # memory/swap gate fails, but remains subject to the per-process RSS cap.
+      # This preserves LMKD eligibility and avoids an absolute -1000 exemption.
+      termux_under_rss=0
+      resource_ok=0
+      if [ "$package" = "com.termux" ] && [ "$rss" -le "$MAX_RSS_KB" ]; then
+        termux_under_rss=1
+      fi
+      if [ "$mem_available" -ge "$MIN_MEM_KB" ] &&
+         [ "$swap_free" -ge "$MIN_SWAP_KB" ] &&
+         [ "$rss" -le "$MAX_RSS_KB" ]; then
+        resource_ok=1
+      fi
+      if [ "$termux_under_rss" -eq 1 ] || [ "$resource_ok" -eq 1 ]; then
         if [ -f "$file" ]; then
           # ActivityManager may rewrite the score. Keep the first original
           # value, but reapply only when the current score is less protective.
