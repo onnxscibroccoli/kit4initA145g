@@ -9,7 +9,7 @@
 - `VERIFIED_BY_EXECUTION`: with KSU root already verified and the live runit scripts matching their repository sources, the targeted `~/rust-init start` restored the current-boot marker, applied the local-only firewall, and brought HBBS/HBBR ports 21115–21119 online. `FIREWALL_LOCAL_ONLY=PASS`; `~/rust-init status` returned 0. No SELinux mode change was made.
 - `VERIFIED_BY_EXECUTION`: after authorization was restored, a single `~/krdnh` invocation completed with `RUSTDESK_BOOT_AUTH=VALID`, both relays already running, and `RUSTDESK_DESKTOP_STACK=READY`; `~/krdnh --status` returned `KRDNH_STATUS=READY`.
 - `VERIFIED_BY_EXECUTION`: Android package `com.carriez.flutter_hbb` was launched, force-stopped, and relaunched. During the closed-client interval all six TCP endpoints (21115–21119 and 5901) remained open; HBBS, HBBR, the RustDesk server, and VNC remained present.
-- `NOT_PROVEN`: the 5-minute post-change closed-client soak is still running; no long-duration stability claim is made until all 30 samples pass.
+- `VERIFIED_BY_EXECUTION`: the 5-minute closed-client soak completed 30/30 samples. Every sample verified all six TCP endpoints (21115–21119 and 5901), live RustDesk IPC, all three runit services, current-boot authorization, and the Android client remained stopped. Final marker: `RUSTDESK_CLIENT_CLOSED_SOAK=PASS duration_seconds=300 samples=30`.
 
 ## Diagnosis
 
@@ -34,6 +34,7 @@ The Android app close is not itself proof of a server shutdown. The immediate li
 - `bash -n scripts/krdnh` — required.
 - `tests/krdnh-single-pass-static.sh` — passed.
 - `tests/krdnh-bist.sh` — passed after updating the previous direct-launch fixture to model runit authorization and the canonical desktop supervisor.
+- GitHub Actions run `52600365757` (run #208, NetHunter RustDesk static validation) — completed successfully, including shellcheck and all existing RustDesk/NetHunter validation steps.
 - Live `~/krdnh --dry-run` completed with `changes=0`.
 - Live `~/krdnh` and `~/krdnh --status` completed after current-boot authorization; the desktop stack was ready on the first invocation.
 - The canonical status check reported `RUSTDESK_SERVER=RUNNING`, `RUSTDESK_MAIN_IPC=READY`, `RUSTDESK_DISPLAY=READY`, and `RUSTDESK_VNC=READY`.
