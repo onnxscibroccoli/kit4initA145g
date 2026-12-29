@@ -198,6 +198,25 @@ grep -q 'PROTECTED package=desktop-commander pid=7900' "$TMP/guard.log" && grep 
 ! grep -q 'PROTECTED package=desktop-commander pid=7930' "$TMP/guard.log" || { echo 'MANUAL_COMMANDER_SHOULD_NOT_BE_PROTECTED=FAIL'; exit 1; }
 [ ! -d "$STATE/lock" ] || { echo 'ONCE_LOCK_CLEANUP=FAIL'; exit 1; }
 
+# Termux stays at -1000 even below the secondary-target memory gate.
+cat > "$PROC/meminfo" <<'MEMCRITICAL'
+MemTotal: 3670016 kB
+MemAvailable: 0 kB
+SwapTotal: 3145728 kB
+SwapFree: 0 kB
+MEMCRITICAL
+printf '200\n' > "$PROC/1234/oom_score_adj"
+printf '200\n' > "$PROC/3456/oom_score_adj"
+export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=65536
+export BROCCOLI_OOM_GUARD_LOG="$TMP/guard-low-memory.log"
+sh "$GUARD" --once >/dev/null
+[ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'TERMUX_LOW_MEMORY_RESTORE=FAIL'; exit 1; }
+[ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'CHATGPT_LOW_MEMORY_RESTORE=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-low-memory.log" && grep -q 'protected_adj=-1000' "$TMP/guard-low-memory.log" || { echo 'TERMUX_LOW_MEMORY_PRIORITY=FAIL'; exit 1; }
+! grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard-low-memory.log" || { echo 'SECONDARY_TARGET_SHOULD_BE_GATED=FAIL'; exit 1; }
+export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
+export BROCCOLI_OOM_GUARD_LOG="$TMP/guard.log"
+
 # A reused PID with a different starttime must never receive the old process's
 # original score. The stale state is discarded and the current score is kept.
 cat > "$STATE/1234.adj" <<STATEFILE
@@ -220,7 +239,7 @@ sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = -500 ] || { echo 'PID_REUSE_PROTECTION=FAIL'; exit 1; }
 [ ! -f "$STATE/1234.adj" ] || { echo 'PID_REUSE_STATE_CLEANUP=FAIL'; exit 1; }
 
-# A process above the configured RSS ceiling is not protected.
+# Termux is exempt from the RSS ceiling; secondary targets are not.
 cat > "$PROC/meminfo" <<'MEMHIGH'
 MemTotal: 3670016 kB
 MemAvailable: 1048576 kB
@@ -228,8 +247,13 @@ SwapTotal: 3145728 kB
 SwapFree: 1572864 kB
 MEMHIGH
 sed -i 's/VmRSS: 40960 kB/VmRSS: 600000 kB/' "$PROC/1234/status"
+sed -i 's/VmRSS: 8192 kB/VmRSS: 600000 kB/' "$PROC/3456/status"
 printf '200\n' > "$PROC/1234/oom_score_adj"
+printf '200\n' > "$PROC/3456/oom_score_adj"
+export BROCCOLI_OOM_GUARD_LOG="$TMP/guard-rss.log"
 sh "$GUARD" --once >/dev/null
-[ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'RSS_CEILING=FAIL'; exit 1; }
+[ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] && [ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'RSS_RESTORE=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-rss.log" && grep -q 'protected_adj=-1000' "$TMP/guard-rss.log" || { echo 'TERMUX_RSS_EXEMPTION=FAIL'; exit 1; }
+! grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard-rss.log" || { echo 'CHATGPT_RSS_CEILING=FAIL'; exit 1; }
 
 printf 'OOM_GUARD_TESTS=PASS\n'
