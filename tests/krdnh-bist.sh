@@ -1,9 +1,10 @@
-#!/data/data/com.termux/files/usr/bin/bash
+#!/usr/bin/env bash
 # Hermetic BIST for the single-owner krdnh recovery path.
 set -Eeuo pipefail
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 SCRIPT="$ROOT/scripts/krdnh"
 TMP="$(mktemp -d)"
+BASH_PATH="$(command -v bash)"
 trap 'rm -rf "$TMP"' EXIT
 FAILS=0
 pass() { echo "PASS $*"; }
@@ -58,12 +59,15 @@ case "$1" in
   *) exit 64 ;;
 esac
 MOCK
+for mock in "$MOCK"/*; do
+  sed -i "1c#!$BASH_PATH" "$mock"
+done
 chmod +x "$MOCK"/*
 export KRDNH_TEST_PORTS="$PORTS" KRDNH_TEST_STATE="$STATE" KRDNH_TEST_LOG="$STATE/actions.log"
 : >"$KRDNH_TEST_LOG"
 
 run() {
-  env -i PATH="$MOCK:/usr/bin:/bin" HOME="$THOME" PREFIX="$TPREFIX" \
+  env -i PATH="$MOCK:$(dirname "$BASH_PATH"):/usr/bin:/bin" HOME="$THOME" PREFIX="$TPREFIX" \
     KRDNH_TERMUX_HOME="$THOME" KRDNH_PREFIX="$TPREFIX" KRDNH_ROOTFS="$ROOTFS" \
     KRDNH_START_SCRIPT="$MOCK/desktop-start" KRDNH_SU="$MOCK/su" \
     KRDNH_MOUNTS="$STATE/mounts" KRDNH_BOOT_ID_FILE="$STATE/boot-id" \
