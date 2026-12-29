@@ -59,7 +59,7 @@ while :; do
     continue
   fi
   echo "starting OOM guard for boot \$CURRENT"
-  exec "\$SU" -M -c "export BROCCOLI_OOM_PROTECT_PACKAGES='com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv' BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=65536 BROCCOLI_OOM_MIN_SWAP_FREE_KB=0 BROCCOLI_OOM_MAX_APP_RSS_KB=786432 BROCCOLI_OOM_PROTECT_ADJ=-100 BROCCOLI_OOM_TERMUX_ADJ=-900 BROCCOLI_OOM_CHATGPT_ADJ=-500 BROCCOLI_OOM_RUSTDESK_ADJ=-300 BROCCOLI_OOM_PROCESS_ADJ=-250 BROCCOLI_OOM_INTERVAL_SECONDS=2; exec /system/bin/sh '\$GUARD' --run"
+  exec "\$SU" -M -c "export BROCCOLI_OOM_PROTECT_PACKAGES='com.termux com.termux.api com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv' BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=65536 BROCCOLI_OOM_MIN_SWAP_FREE_KB=0 BROCCOLI_OOM_MAX_APP_RSS_KB=786432 BROCCOLI_OOM_PROTECT_ADJ=-100 BROCCOLI_OOM_TERMUX_ADJ=-900 BROCCOLI_OOM_CHATGPT_ADJ=-500 BROCCOLI_OOM_RUSTDESK_ADJ=-300 BROCCOLI_OOM_PROCESS_ADJ=-250 BROCCOLI_OOM_INTERVAL_SECONDS=2; exec /system/bin/sh '\$GUARD' --run"
 done
 RUN
 cat > "$FINISH_TMP" <<FINISH
@@ -72,7 +72,26 @@ chmod 700 "$RUN_TMP" "$FINISH_TMP"
 
 if [ -f "$SERVICE/run" ] && ! cmp -s "$RUN_TMP" "$SERVICE/run"; then
   "$SV_BIN" down "$SERVICE" >/dev/null 2>&1 || true
-  sleep 1
+  # runsv may TERM the su wrapper without promptly ending the root guard.
+  # Stop the exact guard PID through its boot/starttime-validated control path.
+  "$SU_BIN" -M -c "/system/bin/sh '$GUARD' --stop" >/dev/null 2>&1 || true
+  n=0
+  while [ "$n" -lt 40 ]; do
+    SERVICE_STATUS="$("$SV_BIN" status "$SERVICE" 2>&1 || true)"
+    GUARD_STATUS="$("$SU_BIN" -M -c "/system/bin/sh '$GUARD' --status" 2>&1 || true)"
+    if printf '%s\n' "$SERVICE_STATUS" | grep -q '^down:' &&
+       printf '%s\n' "$GUARD_STATUS" | grep -Fxq 'APP_OOM_GUARD_ACTIVE=NO'; then
+      break
+    fi
+    n=$((n + 1))
+    sleep 0.25
+  done
+  if ! printf '%s\n' "$SERVICE_STATUS" | grep -q '^down:' ||
+     ! printf '%s\n' "$GUARD_STATUS" | grep -Fxq 'APP_OOM_GUARD_ACTIVE=NO'; then
+    touch "$SERVICE/down"
+    echo "APP_OOM_GUARD_STOP_FAILED; refusing to replace live run script" >&2
+    exit 1
+  fi
 fi
 mv -f "$RUN_TMP" "$SERVICE/run"
 mv -f "$FINISH_TMP" "$SERVICE/finish"
