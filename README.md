@@ -691,3 +691,5 @@ Broccoli DNS integrity checks.
 ## Android app/process reliability
 
 The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, Desktop Commander, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
+
+The same manual `~/init` path now installs a user-space `broccoli-runtime-wakelock` runit service when Termux:API's `termux-wake-lock` / `termux-wake-unlock` commands are available. It holds a partial CPU wakelock while Termux runit is active and releases it on service stop; it does not require root, install a Termux:Boot hook, or disable LMKD. The OOM guard also protects `com.termux.api` at the process tier. Android battery-optimization exemption for Termux remains a separate device setting that must be verified.
