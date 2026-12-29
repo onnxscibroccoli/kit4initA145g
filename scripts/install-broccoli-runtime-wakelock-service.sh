@@ -3,6 +3,8 @@
 set -eu
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+PATH="$PREFIX/bin:/system/bin:$PATH"
+export PATH
 HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
 SV_BIN="${BROCCOLI_SV_BIN:-$PREFIX/bin/sv}"
 SERVICE="$PREFIX/var/service/broccoli-runtime-wakelock"
