@@ -380,7 +380,10 @@ case "$MODE" in
     say "== krdnh $MODE =="
     do_wake_lock
     check_storage
-    ensure_rustdesk_boot_init || rc=1
+    if ! ensure_rustdesk_boot_init; then
+      say "KRDNH_STATUS=BLOCKED_BEFORE_RELAY_OR_KALI; fix KSU/RustDesk authorization and rerun"
+      exit 1
+    fi
     if [ "$MODE" = restart ]; then
       stop_relay hbbr 21117
       stop_relay hbbs 21116
