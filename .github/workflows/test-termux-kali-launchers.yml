@@ -1,4 +1,4 @@
-name: Termux Kali launcher regression
+name: Termux Kali launcher and DISU relay regression
 
 on:
   push:
@@ -11,7 +11,12 @@ on:
       - 'scripts/nh-disu'
       - 'scripts/kit-nethunter'
       - 'scripts/setup-xfce-kali-dock.sh'
+      - 'scripts/ksu-services-init.sh'
+      - 'scripts/disu-broker-start'
       - 'tests/test-termux-kali-launchers.sh'
+      - 'tests/ksu-services-init.test.sh'
+      - 'tests/nh-disu-wrapper.test.sh'
+      - 'scripts/test-disu-broker-start.sh'
       - '.github/workflows/test-termux-kali-launchers.yml'
   pull_request:
     paths:
@@ -20,7 +25,12 @@ on:
       - 'scripts/nh-disu'
       - 'scripts/kit-nethunter'
       - 'scripts/setup-xfce-kali-dock.sh'
+      - 'scripts/ksu-services-init.sh'
+      - 'scripts/disu-broker-start'
       - 'tests/test-termux-kali-launchers.sh'
+      - 'tests/ksu-services-init.test.sh'
+      - 'tests/nh-disu-wrapper.test.sh'
+      - 'scripts/test-disu-broker-start.sh'
       - '.github/workflows/test-termux-kali-launchers.yml'
 
 permissions:
@@ -35,8 +45,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y desktop-file-utils
-      - name: Run shell and boundary regression tests
+      - name: Run launcher boundary regressions
         run: bash tests/test-termux-kali-launchers.sh
+      - name: Run KSU / DirtyInit context regression
+        run: bash tests/ksu-services-init.test.sh
+      - name: Run historical nh-disu wrapper regression
+        run: bash tests/nh-disu-wrapper.test.sh
+      - name: Run DISU broker idempotence and safety regression
+        run: bash scripts/test-disu-broker-start.sh
       - name: Validate XFCE desktop entries
         run: |
           desktop-file-validate desktop/kali-terminal.desktop
