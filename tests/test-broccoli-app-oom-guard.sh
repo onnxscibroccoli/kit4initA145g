@@ -153,6 +153,7 @@ PIDOF
 chmod 755 "$BIN/pidof"
 printf '#!%s\n' "$TEST_SHELL" > "$BIN/ps"
 cat >> "$BIN/ps" <<'PS'
+[ -z "${BROCCOLI_OOM_PS_CALLS:-}" ] || printf 'x' >> "$BROCCOLI_OOM_PS_CALLS"
 cat <<'OUT'
 PID COMMAND
 1234 app_process64 com.termux
@@ -175,6 +176,9 @@ export BROCCOLI_OOM_PIDOF="$BIN/pidof"
 export BROCCOLI_OOM_PS="$BIN/ps"
 export BROCCOLI_OOM_GUARD_STATE_DIR="$STATE"
 export BROCCOLI_OOM_GUARD_LOG="$TMP/guard.log"
+PS_CALLS="$TMP/ps-calls"
+: > "$PS_CALLS"
+export BROCCOLI_OOM_PS_CALLS="$PS_CALLS"
 export BROCCOLI_OOM_PROTECT_PACKAGES="com.termux com.termux.api com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs firefox-esr"
 export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
 export BROCCOLI_OOM_MIN_SWAP_FREE_KB=1
@@ -187,6 +191,11 @@ export BROCCOLI_OOM_RUSTDESK_ADJ=-300
 
 # One-shot must apply the score and restore it before exiting.
 sh "$GUARD" --once >/dev/null
+PS_COUNT="$(wc -c < "$PS_CALLS" | tr -d ' ')"
+[ "$PS_COUNT" = 1 ] || { echo "SCAN_PROCESS_SNAPSHOT_COUNT=FAIL count=$PS_COUNT"; exit 1; }
+sh "$GUARD" --status >/dev/null
+PS_COUNT="$(wc -c < "$PS_CALLS" | tr -d ' ')"
+[ "$PS_COUNT" = 2 ] || { echo "STATUS_PROCESS_SNAPSHOT_COUNT=FAIL count=$PS_COUNT"; exit 1; }
 [ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'ONCE_RESTORE=FAIL'; exit 1; }
 grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard.log" && grep -q 'protected_adj=-900' "$TMP/guard.log" || { echo 'ONCE_APPLY=FAIL'; exit 1; }
 grep -q 'RESTORED pid=1234 oom_score_adj=200' "$TMP/guard.log" || { echo 'ONCE_RESTORE_LOG=FAIL'; exit 1; }
