@@ -170,7 +170,7 @@ export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
 export BROCCOLI_OOM_MIN_SWAP_FREE_KB=1
 export BROCCOLI_OOM_MAX_APP_RSS_KB=524288
 export BROCCOLI_OOM_PROTECT_ADJ=-200
-export BROCCOLI_OOM_TERMUX_ADJ=-1000
+export BROCCOLI_OOM_TERMUX_ADJ=-900
 export BROCCOLI_OOM_PROCESS_ADJ=-250
 export BROCCOLI_OOM_CHATGPT_ADJ=-500
 export BROCCOLI_OOM_RUSTDESK_ADJ=-300
@@ -178,7 +178,7 @@ export BROCCOLI_OOM_RUSTDESK_ADJ=-300
 # One-shot must apply the score and restore it before exiting.
 sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'ONCE_RESTORE=FAIL'; exit 1; }
-grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard.log" && grep -q 'protected_adj=-1000' "$TMP/guard.log" || { echo 'ONCE_APPLY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard.log" && grep -q 'protected_adj=-900' "$TMP/guard.log" || { echo 'ONCE_APPLY=FAIL'; exit 1; }
 grep -q 'RESTORED pid=1234 oom_score_adj=200' "$TMP/guard.log" || { echo 'ONCE_RESTORE_LOG=FAIL'; exit 1; }
 [ ! -f "$STATE/1234.adj" ] && [ ! -f "$STATE/2345.adj" ] && [ ! -f "$STATE/3456.adj" ] && [ ! -f "$STATE/4567.adj" ] && [ ! -f "$STATE/5678.adj" ] && [ ! -f "$STATE/6789.adj" ] && [ ! -f "$STATE/7890.adj" ] && [ ! -f "$STATE/7900.adj" ] && [ ! -f "$STATE/7930.adj" ] || { echo 'ONCE_STATE_CLEANUP=FAIL'; exit 1; }
 grep -q 'PROTECTED package=hbbs pid=2345' "$TMP/guard.log" && grep -q 'protected_adj=-250' "$TMP/guard.log" || { echo 'SERVER_PROCESS_PROTECTION=FAIL'; exit 1; }
@@ -198,7 +198,7 @@ grep -q 'PROTECTED package=desktop-commander pid=7900' "$TMP/guard.log" && grep 
 ! grep -q 'PROTECTED package=desktop-commander pid=7930' "$TMP/guard.log" || { echo 'MANUAL_COMMANDER_SHOULD_NOT_BE_PROTECTED=FAIL'; exit 1; }
 [ ! -d "$STATE/lock" ] || { echo 'ONCE_LOCK_CLEANUP=FAIL'; exit 1; }
 
-# Termux stays at -1000 even below the secondary-target memory gate.
+# Termux stays at -900 below the secondary-target memory gate while under its RSS cap.
 cat > "$PROC/meminfo" <<'MEMCRITICAL'
 MemTotal: 3670016 kB
 MemAvailable: 0 kB
@@ -212,7 +212,7 @@ export BROCCOLI_OOM_GUARD_LOG="$TMP/guard-low-memory.log"
 sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] || { echo 'TERMUX_LOW_MEMORY_RESTORE=FAIL'; exit 1; }
 [ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'CHATGPT_LOW_MEMORY_RESTORE=FAIL'; exit 1; }
-grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-low-memory.log" && grep -q 'protected_adj=-1000' "$TMP/guard-low-memory.log" || { echo 'TERMUX_LOW_MEMORY_PRIORITY=FAIL'; exit 1; }
+grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-low-memory.log" && grep -q 'protected_adj=-900' "$TMP/guard-low-memory.log" || { echo 'TERMUX_LOW_MEMORY_PRIORITY=FAIL'; exit 1; }
 ! grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard-low-memory.log" || { echo 'SECONDARY_TARGET_SHOULD_BE_GATED=FAIL'; exit 1; }
 export BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB=1
 export BROCCOLI_OOM_GUARD_LOG="$TMP/guard.log"
@@ -239,7 +239,7 @@ sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = -500 ] || { echo 'PID_REUSE_PROTECTION=FAIL'; exit 1; }
 [ ! -f "$STATE/1234.adj" ] || { echo 'PID_REUSE_STATE_CLEANUP=FAIL'; exit 1; }
 
-# Termux is exempt from the RSS ceiling; secondary targets are not.
+# All targets, including Termux, remain subject to the RSS ceiling.
 cat > "$PROC/meminfo" <<'MEMHIGH'
 MemTotal: 3670016 kB
 MemAvailable: 1048576 kB
@@ -253,7 +253,7 @@ printf '200\n' > "$PROC/3456/oom_score_adj"
 export BROCCOLI_OOM_GUARD_LOG="$TMP/guard-rss.log"
 sh "$GUARD" --once >/dev/null
 [ "$(cat "$PROC/1234/oom_score_adj")" = 200 ] && [ "$(cat "$PROC/3456/oom_score_adj")" = 200 ] || { echo 'RSS_RESTORE=FAIL'; exit 1; }
-grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-rss.log" && grep -q 'protected_adj=-1000' "$TMP/guard-rss.log" || { echo 'TERMUX_RSS_EXEMPTION=FAIL'; exit 1; }
+! grep -q 'PROTECTED package=com.termux pid=1234' "$TMP/guard-rss.log" || { echo 'TERMUX_RSS_CEILING=FAIL'; exit 1; }
 ! grep -q 'PROTECTED package=com.openai.chatgpt pid=3456' "$TMP/guard-rss.log" || { echo 'CHATGPT_RSS_CEILING=FAIL'; exit 1; }
 
 printf 'OOM_GUARD_TESTS=PASS\n'
