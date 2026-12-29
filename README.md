@@ -782,3 +782,7 @@ The rootfs network stack is not the cause of the general connectivity failure. F
 ## Android runtime reliability (2026-12-28)
 
 Live LMKD, RustDesk listener/firewall, and Firefox diagnostics are tracked in [the runtime reliability report](docs/RUSTDESK-FIREFOX-RUNTIME-RELIABILITY-20261228.md). The report distinguishes verified device evidence from source-only changes and remaining NOT_PROVEN checks. Do not treat the OOM-priority hardening as active until the runit guard is restarted and its effective `oom_score_adj` values are read back.
+
+## Kali desktop launchers and reboot recovery
+
+The canonical Kali desktop start reconciles Firefox's Xauthority/profile ownership plus the Firefox, Kali Terminal, and Android Root Terminal launchers. `krdnh` now validates devpts PTY permissions and remounts inherited mounts in place when options are unusable. See [Kali desktop launcher reboot reliability](docs/KALI-DESKTOP-LAUNCHER-REBOOT-RELIABILITY-20261229.md). After the normal KSU reattach, the supported sequence remains `~/init` followed by `~/krdnh`.

@@ -148,6 +148,9 @@ case "$ACTION" in
     acquire_start_lock
     "$KSU_SU" -M -c "mkdir -p '$ROOTFS/root/.config/tigervnc' '$ROOTFS/root/.local/state' && cp '$XSTARTUP' '$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server' && chmod 700 '$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server'"
     start_vnc
+    # Run on every krdnh start, even when VNC was already healthy: Xauthority
+    # can rotate independently and desktop shortcuts must self-heal after boot.
+    "$KSU_SU" -M -c "install -m 0755 '$HOME_TERMUX/kit4initA145g-rustdesk/scripts/firefox-kali' '$ROOTFS/usr/local/bin/firefox-kali' && install -m 0755 '$HOME_TERMUX/kit4initA145g-rustdesk/scripts/ensure-kali-desktop-launchers.sh' '$ROOTFS/usr/local/sbin/ensure-kali-desktop-launchers' && chroot '$ROOTFS' /usr/local/sbin/ensure-kali-desktop-launchers"
     "$SUPERVISOR" start
     "$SUPERVISOR" status
     port_up "$VNC_PORT" || { echo "RUSTDESK_VNC=NOT_READY"; exit 1; }
