@@ -98,6 +98,10 @@ fi
 exit 64
 DEXEC
 chmod +x "$T/bin/disu-ctl" "$T/fake-dirtyinit" "$T/fake-root-su" "$T/fake-dexec"
+grep -Fq 'EXPECTED_JAR=3fce54b3251db6b263c5e70ce28e819407b295fa1d9c2bdd080db0d0d7a98fe0' "$ROOT/scripts/disu-broker-start" || fail "broker helper is not pinned to the CI-built property-aware DEX"
+grep -Fq 'EXPECTED_LIB=f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869' "$ROOT/scripts/disu-broker-start" || fail "broker helper PTY library pin changed unexpectedly"
+ok "broker and PTY artifacts are pinned to verified CI SHA-256 values"
+
 JAR_HASH="$(sha256sum "$T/jar" | awk '{print $1}')"
 LIB_HASH="$(sha256sum "$T/lib" | awk '{print $1}')"
 COMMON_ENV="DISU_DIRTYINIT=$T/fake-dirtyinit DISU_DEXEC_BIN=$T/fake-dexec DISU_ROOT_SU=$T/fake-root-su FAKE_ROOT_LOG=$T/root.log FAKE_DINIT_LOG=$T/dinit.log FAKE_DEXEC_BIN_LOG=$T/dexec-bin.log DISU_ADMIN_UID=10347 DISU_CTL=$T/bin/disu-ctl DISU_BASE=$T/base DISU_SOCKET=$T/base/su.sock DISU_PIDFILE=$T/base/dirtyinit-sud.pid DISU_BROKER_JAR=$T/jar DISU_PTY_LIBRARY=$T/lib DISU_BROKER_JAR_SHA256=$JAR_HASH DISU_PTY_LIB_SHA256=$LIB_HASH DISU_LAUNCHER_DEST=$T/base/launch.sh FAKE_STARTED=$T/started FAKE_DEXEC_ARGS=$T/dexec.args"
@@ -114,7 +118,7 @@ env $COMMON_ENV FAKE_HEALTHY=1 bash "$ROOT/scripts/disu-broker-start" >/dev/null
 rm -f "$T/base/su.sock"
 
 # Current DEXEC entrypoint gate: fall back to app_process's valid zygote entrypoint.
-env $COMMON_ENV FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 FAKE_ENTRYPOINT_BLOCK=1 bash "$ROOT/scripts/disu-broker-start" >"$T/fallback.log" || fail "entrypoint rejection should use zygote app_process fallback"
+env $COMMON_ENV DISU_ROOT_SU= KSU_SU_BIN="$T/fake-root-su" FAKE_HEALTHY=0 FAKE_PROCESS=0 FAKE_PID_LIVE=0 FAKE_ENTRYPOINT_BLOCK=1 bash "$ROOT/scripts/disu-broker-start" >"$T/fallback.log" || fail "entrypoint rejection should use zygote app_process fallback"
 grep -q 'launch_mode=zygote-app-process' "$T/fallback.log" || fail "zygote fallback mode not recorded"
 grep -q '^dexec -d zygote /system/bin/app_process' "$T/dexec.args" || fail "fallback did not use the zygote app_process entrypoint"
 grep -q -- '-Ddisu.base=' "$T/dexec.args" || fail "fallback omitted broker base property"
