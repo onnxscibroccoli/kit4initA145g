@@ -125,6 +125,7 @@ find_package_pids() {
     fi
   done < "$ps_file"
   [ "$cleanup_ps" -eq 1 ] && rm -f "$ps_file"
+  return 0
 }
 
 write_state() {
