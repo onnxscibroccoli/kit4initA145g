@@ -109,7 +109,7 @@ check_root_chroot() {
 cmd_status() {
   validate_rootfs "$ROOTFS"
   printf 'status=READY_FOR_PREFLIGHT\nrootfs=%s\n' "$ROOTFS"
-  printf 'rootfs_shell=%s\n' "$([ -x "$ROOTFS/bin/bash" ] && echo /bin/bash || echo /bin/sh)"
+  printf 'rootfs_shell=%s\n' "$({ [ -e "$ROOTFS/bin/bash" ] || [ -L "$ROOTFS/bin/bash" ]; } && echo /bin/bash || echo /bin/sh)"
   printf 'disu_su=%s executable=%s\n' "$DISU_SU" "$([ -x "$DISU_SU" ] && echo yes || echo no)"
   printf 'disu_socket=%s present=%s\n' "$DISU_SOCKET" "$([ -S "$DISU_SOCKET" ] && echo yes || echo no)"
   printf 'root_helper=%s present=%s\n' "$ROOT_HELPER" "$([ -r "$ROOT_HELPER" ] && echo yes || echo no)"
