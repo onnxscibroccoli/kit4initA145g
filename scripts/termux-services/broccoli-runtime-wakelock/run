@@ -2,14 +2,23 @@
 # User-space partial wakelock held while the Termux runit service is alive.
 set -eu
 HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+PATH="$PREFIX/bin:/system/bin:$PATH"
+export PATH
 STATE_DIR="$HOME_DIR/.local/state"
 LOG="$STATE_DIR/broccoli-runtime-wakelock.log"
 MARKER="$STATE_DIR/broccoli-runtime-wakelock.acquired"
 mkdir -p "$STATE_DIR"
 exec >> "$LOG" 2>&1
 
+SLEEP_PID=""
 cleanup() {
   trap - EXIT HUP INT TERM
+  if [ -n "$SLEEP_PID" ]; then
+    kill "$SLEEP_PID" >/dev/null 2>&1 || true
+    wait "$SLEEP_PID" >/dev/null 2>&1 || true
+    SLEEP_PID=""
+  fi
   termux-wake-unlock >/dev/null 2>&1 || true
   rm -f "$MARKER"
   echo "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date) WAKELOCK_RELEASED"
@@ -24,5 +33,8 @@ printf '%s pid=%s boot_id=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || da
 echo "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date) WAKELOCK_ACQUIRED pid=$$"
 
 while :; do
-  sleep 60
+  sleep 60 &
+  SLEEP_PID=$!
+  wait "$SLEEP_PID" || true
+  SLEEP_PID=""
 done
