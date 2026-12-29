@@ -11,7 +11,6 @@ ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
 # accessibility and shell validation belong to kit-nethunter's centralized
 # preflight, which also accepts a valid /bin/sh fallback.
 export KIT_NH_ROOTFS="$ROOTFS"
-if [ "$#" -eq 0 ]; then
-  set -- /bin/bash --login
-fi
+# Leave the default guest command to kit-nethunter so it can select the
+# shell entry that exists in the mounted rootfs.
 exec bash "$KIT" start --mode disu-proot -- "$@"
