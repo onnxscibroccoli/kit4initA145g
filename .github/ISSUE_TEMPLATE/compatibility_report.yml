@@ -1,0 +1,63 @@
+name: Device compatibility report
+description: Share a reproducible device/build compatibility result
+title: "[Compatibility]: "
+labels: ["compatibility", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "A successful result applies only to the exact reported build unless independently reproduced elsewhere. Do not attach proprietary firmware or private data."
+  - type: input
+    id: model
+    attributes:
+      label: Exact model and CSC
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Build number and baseband
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and security patch
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: uname -r, architecture, page size and KMI
+    validations:
+      required: true
+  - type: textarea
+    id: toolchain
+    attributes:
+      label: DirtyInit, SamsungRootKit and KernelSU versions
+    validations:
+      required: true
+  - type: textarea
+    id: artifacts
+    attributes:
+      label: Source commits, build configuration and SHA-256
+    validations:
+      required: true
+  - type: checkboxes
+    id: gates
+    attributes:
+      label: Independently tested stages
+      options:
+        - label: DirtyInit relay identity (UID 0 and u:r:init:s0)
+        - label: KernelSU LKM loaded and verified
+        - label: KernelSU su shell returns UID 0 / u:r:ksu:s0
+        - label: Integrated ~/init services
+        - label: DISU broker and authorization
+        - label: Kali PRoot guest
+        - label: DISU host-root command from Kali
+        - label: Reboot recovery (manual/automatic must be specified)
+  - type: textarea
+    id: results
+    attributes:
+      label: Exact results, exit codes and sanitized logs
+    validations:
+      required: true
