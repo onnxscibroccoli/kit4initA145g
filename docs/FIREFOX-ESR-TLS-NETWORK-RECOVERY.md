@@ -174,3 +174,57 @@ Timestamp: `2026-12-27 06:48:39 UTC`.
 ### Sandbox-enabled control test — 2026-12-27 06:52 UTC
 
 A separate temporary profile was launched with `MOZ_DISABLE_CONTENT_SANDBOX`, `MOZ_DISABLE_RDD_SANDBOX`, and `MOZ_DISABLE_SOCKET_PROCESS_SANDBOX` all unset. Firefox parent PID 4220 started, but the log recorded repeated content-process exits on signal 11; the parent entered stopped state and did not complete a usable page-render test. Only the test process and its direct children were terminated. The test profile and XWD capture were removed; the failure log was retained at `/tmp/kali-firefox-home/firefox-sandbox-test.log` (SHA-256 `0af05fb77acc9bc740928c5813c5f78fffc0614a5f9ea0f340d10e27b5923eca`). The original working Firefox process (PID 21650) remained running and subsequently rendered the Kali Docs page. This confirms that the sandbox flags are currently required for stable Firefox GUI operation under this PRoot/kernel combination.
+
+## RDC follow-up — 2026-12-29
+
+**Status: PARTIALLY_RESOLVED.** This follow-up does not supersede the 2026-12-27 evidence above. The desktop shortcut's end-to-end launch is still **NOT_PROVEN**.
+
+### Current boot diagnosis
+
+RDC inspected the live rootfs at `/data/local/tmp/kali/rootfs`. The deployed files are present:
+
+- `/usr/local/bin/firefox-kali`
+- `/usr/local/share/applications/firefox-kali.desktop`
+- `/root/Desktop/Firefox-ESR.desktop`
+
+The current launch log contained:
+
+```text
+Invalid MIT-MAGIC-COOKIE-1 key
+Error: cannot open display: :1.0
+```
+
+This is direct evidence of an X11 authorization-cookie mismatch in the attempted launch, not evidence of a TLS or DNS regression.
+
+The RustDesk desktop supervisor also reported `RUSTDESK_GUI=NOT_RUNNING` while the VNC/X11 status checks were otherwise ready. Running the existing `kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh start` reconciled the GUI successfully:
+
+- `RUSTDESK_GUI=STARTED`
+- `RUSTDESK_GUI=RUNNING`
+- `RUSTDESK_DESKTOP_START=PASS`
+- command exit status 0
+
+No RustDesk server restart or network configuration change was performed.
+
+### Xauthority refresh
+
+The active cookie was copied from Kali `/root/.Xauthority` to `/tmp/kali-firefox-home/.Xauthority`, with host UID/GID 10347 and mode 0600. A privileged Kali X11 probe using that file returned `X11_AUTH_RC=0`. This verifies that the refreshed cookie is accepted by the active X server.
+
+A direct chroot Firefox launch probe was then rejected because `runuser -u kali` could not execute the launcher's `test` preflight (permission denied). That probe is outside the supported PRoot execution path and is not a valid end-to-end Firefox launch test. The supported DISU-authorized PRoot launch, visible rendering, and shortcut click remain unverified.
+
+### Installer consistency defect
+
+RDC inspection found that the Termux-side `install-firefox-kali.sh` currently writes an application entry named `firefox-esr-kali.desktop`, while the deployed application entry and MIME defaults use `firefox-kali.desktop`. A reinstall can therefore produce inconsistent application IDs and stale MIME associations. Normalize the installer to the deployed canonical ID and add a regression test before claiming reproducible installation.
+
+### Updated acceptance ledger
+
+| Item | Status | Evidence |
+|---|---|---|
+| Current launch error classified | `VERIFIED_BY_EXECUTION` | Launch log reports invalid MIT-MAGIC-COOKIE and cannot open display |
+| RustDesk GUI supervisor reconciled | `VERIFIED_BY_EXECUTION` | GUI STARTED/RUNNING; desktop start PASS |
+| Refreshed Xauthority accepted by active X server | `VERIFIED_BY_EXECUTION` | Privileged `xdpyinfo` returned exit 0 |
+| Supported PRoot Firefox launch | `NOT_PROVEN` | Direct chroot probe is not equivalent and failed at runuser preflight |
+| Visible Firefox rendering from desktop shortcut | `NOT_PROVEN` | No successful click/visible-window evidence in this follow-up |
+| HTTP/HTTPS/HTML associations after reinstall | `NOT_PROVEN` | Installer/application-ID mismatch identified |
+| Installer filename consistency repaired and tested | `NOT_PROVEN` | Repair not yet applied |
+
+**Next engineering gates:** complete a supported PRoot launch through the existing DISU-authorized path; verify the shortcut opens a visible Firefox ESR window and URL; normalize the installer desktop-entry filename and MIME defaults; add static regression tests for Xauthority refresh and desktop-entry consistency. Keep this PR draft and do not merge until the launch and shortcut gates pass. Preserve the existing Firefox profile and TLS certificate verification.
