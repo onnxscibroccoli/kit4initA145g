@@ -154,3 +154,12 @@ after memory pressure has recovered.
 ## Evidence labels
 
 Use `VERIFIED_BY_EXECUTION`, `SOURCE_DOCUMENTED`, `MODELED`, `PROPOSED`, `NOT_PROVEN`, and `UNAVAILABLE` literally. Do not promote a UI field display, a listening socket, or a process PID into proof of a successful remote-control session.
+
+
+## Cold-start resource guard and idempotent start — 2026-12-28
+
+The manager's `start_server()` now checks whether both runit services and their expected listeners are already healthy **before** applying the cold-start resource guard. Repeating `start` against a healthy running server therefore reports status instead of returning `BLOCKED_LOW_MEMORY` merely because free swap has fallen since startup. The resource guard still applies before any cold start; its memory/swap thresholds were not lowered by this change.
+
+The script defaults remain MemAvailable 262144 kB and SwapFree 524288 kB. The historical prose elsewhere in this document that states 500 MB / 1.2 GB is still a documentation mismatch pending a separately approved threshold decision. At the 2026-12-28 live samples, SwapFree was below both values, so a cold start may correctly fail closed. Capture live `RUSTDESK_SERVER_MIN_*` overrides, PSS, memory PSI, and a controlled start result before changing those thresholds.
+
+Static regression test `tests/nethunter-rustdesk-static.sh` now asserts that the healthy-status check precedes the resource gate. This is a source-level idempotence fix; it does not prove the device's current cold-start overrides or a RustDesk client first-frame connection.
