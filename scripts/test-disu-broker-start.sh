@@ -100,7 +100,7 @@ fi
 exit 64
 DEXEC
 chmod +x "$T/bin/disu-ctl" "$T/fake-dirtyinit" "$T/fake-root-su" "$T/fake-dexec"
-grep -Fq 'EXPECTED_JAR=3fce54b3251db6b263c5e70ce28e819407b295fa1d9c2bdd080db0d0d7a98fe0' "$ROOT/scripts/disu-broker-start" || fail "broker helper is not pinned to the CI-built property-aware DEX"
+grep -Fq 'EXPECTED_JAR=aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24' "$ROOT/scripts/disu-broker-start" || fail "broker helper is not pinned to the CI-built property-aware DEX"
 grep -Fq 'EXPECTED_LIB=f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869' "$ROOT/scripts/disu-broker-start" || fail "broker helper PTY library pin changed unexpectedly"
 ok "broker and PTY artifacts are pinned to verified CI SHA-256 values"
 
