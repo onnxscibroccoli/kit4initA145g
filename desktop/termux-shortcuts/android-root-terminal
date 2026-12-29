@@ -1,0 +1,21 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget shortcut: Android root shell via KernelSU su -M, then DISU su.
+# Fails closed if neither proves root. Install as ~/.shortcuts/android-root-terminal.
+KIT_HOME_SET="${KIT_HOME:+yes}"
+KIT_HOME="${KIT_HOME:-$HOME/kit4initA145g}"
+if [ ! -f "$KIT_HOME/desktop/bin/android-root-terminal" ] && [ -z "$KIT_HOME_SET" ] && [ -f "$HOME/kit4initA145g-rustdesk/desktop/bin/android-root-terminal" ]; then
+  KIT_HOME="$HOME/kit4initA145g-rustdesk"
+fi
+HELPER="$KIT_HOME/desktop/bin/android-root-terminal"
+if [ ! -f "$HELPER" ]; then
+  echo "android-root-terminal shortcut: missing $HELPER" >&2
+  sleep 15
+  exit 69
+fi
+sh "$HELPER" --shell
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "android-root-terminal shortcut: stopped (exit $rc)" >&2
+  sleep 15
+fi
+exit "$rc"

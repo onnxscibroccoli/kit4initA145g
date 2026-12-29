@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Kali Terminal
+GenericName=Kali Shell
+Comment=Open an interactive Kali login shell in xfce4-terminal (Kali PRoot desktop)
+Exec=/root/.local/bin/kali-terminal-launch
+TryExec=/root/.local/bin/kali-terminal-launch
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=kali;terminal;shell;
+StartupNotify=true

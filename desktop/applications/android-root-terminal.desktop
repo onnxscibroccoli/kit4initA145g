@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Android Root Terminal (not Kali)
+GenericName=Android Root Shell
+Comment=Open a real Android root shell through KernelSU or DISU; stops if root is not proven
+Exec=/root/.local/bin/android-root-terminal
+TryExec=/root/.local/bin/android-root-terminal
+Icon=dialog-warning
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=android;root;kernelsu;disu;
+StartupNotify=true

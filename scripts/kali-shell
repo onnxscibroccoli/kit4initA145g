@@ -1,0 +1,194 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# kali-shell - Termux entrypoint into the supported Kali PRoot shell, with
+# staged, timestamped progress so a hang is obvious, and explicit TTY handling.
+#
+# Supported path (same as scripts/nh-disu, lines 9-12):
+#   kit-nethunter start --mode proot -- /bin/bash --login
+# disu-root (real chroot) is refused: Samsung DEFEX SafePlace SIGKILLs the Kali
+# chroot child (scripts/kit-nethunter check_root_chroot, exit 77). The repo has
+# no override for that gate, so this wrapper has none either.
+#
+# Usage:
+#   kali-shell [--check] [-- COMMAND...]
+#   kali-shell --mode root        -> refused (DEFEX)
+#
+# Environment:
+#   KIT_HOME                   repo checkout (default: $HOME/kit4initA145g)
+#   KIT_NH_ROOTFS              Kali rootfs (default: /data/local/tmp/kali/rootfs)
+#   KALI_SHELL_STEP_TIMEOUT    seconds per preflight step (default: 20)
+#   KALI_SHELL_ENTRY           auto | nh-disu | kit-nethunter (default: auto)
+#   KALI_SHELL_NO_PTY_WRAP=1   do not re-exec under script(1) when no TTY
+set -Eeuo pipefail
+
+TOTAL_STEPS=5
+STEP_TIMEOUT="${KALI_SHELL_STEP_TIMEOUT:-20}"
+CHECK_ONLY=0
+ENTRY_MODE="${KALI_SHELL_ENTRY:-auto}"
+GUEST_CMD=()
+
+ts() { date '+%H:%M:%S'; }
+say() { printf '[%s] %s\n' "$(ts)" "$*" >&2; }
+step_ok() { printf '[%s] [%s/%s] %s ... ok%s\n' "$(ts)" "$1" "$TOTAL_STEPS" "$2" "${3:+ ($3)}" >&2; }
+fail() {
+  local code="$1"; shift
+  printf '[%s] kali-shell: STOP: %s\n' "$(ts)" "$*" >&2
+  exit "$code"
+}
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: kali-shell [--check] [-- COMMAND...]
+
+  --check     run the preflight steps only; do not enter Kali
+  -- COMMAND  run COMMAND inside Kali PRoot instead of /bin/bash --login
+  -h, --help  show this help
+
+disu-root / --mode root is refused: Samsung DEFEX SafePlace blocks the real
+Kali chroot on this SM-A146U. The supported path is PRoot (disu-proot).
+EOF
+}
+
+refuse_root_mode() {
+  fail 77 "disu-root (real chroot) is blocked on this phone by Samsung DEFEX SafePlace. Nothing was started. Use plain 'kali-shell' for the supported Kali PRoot shell."
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --check) CHECK_ONLY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; GUEST_CMD=("$@"); break ;;
+    root|disu-root|--root|--mode=root|--mode=disu-root) refuse_root_mode ;;
+    --mode)
+      case "${2:-}" in
+        root|disu-root) refuse_root_mode ;;
+        proot|disu-proot) shift 2 ;;
+        *) fail 64 "--mode needs proot (root is refused)" ;;
+      esac
+      ;;
+    --mode=proot|--mode=disu-proot|proot|disu-proot) shift ;;
+    *) fail 64 "unknown option: $1 (see --help)" ;;
+  esac
+done
+
+case "$STEP_TIMEOUT" in ''|*[!0-9]*|0) fail 64 "KALI_SHELL_STEP_TIMEOUT must be a positive whole number of seconds" ;; esac
+case "$ENTRY_MODE" in auto|nh-disu|kit-nethunter) ;; *) fail 64 "KALI_SHELL_ENTRY must be auto, nh-disu or kit-nethunter" ;; esac
+
+# Restore terminal state when we leave, even on error.
+# shellcheck disable=SC2329  # invoked indirectly by the EXIT trap
+restore_tty() {
+  if [ -t 0 ]; then stty sane 2>/dev/null || true; fi
+}
+trap restore_tty EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+run_step() {
+  # run_step N LABEL CMD...  -> bounded by STEP_TIMEOUT; output kept for errors
+  local n="$1" label="$2"; shift 2
+  local out rc=0
+  out="$(timeout -k 2 "$STEP_TIMEOUT" "$@" 2>&1)" || rc=$?
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    fail 124 "[$n/$TOTAL_STEPS] $label ... TIMED OUT after ${STEP_TIMEOUT}s. The step is hung; nothing was started."
+  fi
+  if [ "$rc" -ne 0 ]; then
+    [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/    /' >&2
+    fail "$rc" "[$n/$TOTAL_STEPS] $label ... FAILED (exit $rc). Nothing was started."
+  fi
+  STEP_OUT="$out"
+}
+
+say "kali-shell: starting Kali PRoot shell preflight"
+
+# [1/5] repo checkout
+KIT_HOME_SET="${KIT_HOME:+yes}"
+KIT_HOME="${KIT_HOME:-$HOME/kit4initA145g}"
+KN="$KIT_HOME/scripts/kit-nethunter"
+NH="$KIT_HOME/scripts/nh-disu"
+if [ ! -f "$KN" ] && [ -z "$KIT_HOME_SET" ] && [ -f "$HOME/kit4initA145g-rustdesk/scripts/kit-nethunter" ]; then
+  KIT_HOME="$HOME/kit4initA145g-rustdesk"
+  KN="$KIT_HOME/scripts/kit-nethunter"
+  NH="$KIT_HOME/scripts/nh-disu"
+  say "note: $HOME/kit4initA145g has no scripts/kit-nethunter; using $KIT_HOME (set KIT_HOME to choose explicitly)"
+fi
+[ -f "$KN" ] || fail 69 "[1/$TOTAL_STEPS] locating repo ... FAILED: missing $KN (set KIT_HOME to the checkout)"
+step_ok 1 "locating repo" "$KIT_HOME"
+
+# [2/5] rootfs
+ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
+[ -d "$ROOTFS" ] || fail 69 "[2/$TOTAL_STEPS] checking rootfs ... FAILED: Kali rootfs not found: $ROOTFS"
+[ -x "$ROOTFS/bin/bash" ] || fail 69 "[2/$TOTAL_STEPS] checking rootfs ... FAILED: Kali rootfs shell unavailable: $ROOTFS/bin/bash"
+export KIT_NH_ROOTFS="$ROOTFS"
+step_ok 2 "checking rootfs" "$ROOTFS"
+
+# [3/5] entrypoint: prefer nh-disu only when its hardcoded checkout matches KIT_HOME
+NH_HARDCODED="$HOME/kit4initA145g/scripts/kit-nethunter"
+ENTRY=""
+if [ "$ENTRY_MODE" = nh-disu ] || { [ "$ENTRY_MODE" = auto ] && [ -f "$NH" ] && [ "$KN" -ef "$NH_HARDCODED" ]; }; then
+  [ -f "$NH" ] || fail 69 "[3/$TOTAL_STEPS] checking entrypoint ... FAILED: missing $NH"
+  ENTRY=nh-disu
+elif [ "$ENTRY_MODE" = auto ] && [ -f "$NH" ]; then
+  ENTRY=kit-nethunter
+  say "note: $NH always runs $NH_HARDCODED, which is not $KN; calling $KN directly with the same arguments nh-disu uses"
+else
+  ENTRY=kit-nethunter
+fi
+step_ok 3 "checking entrypoint" "$ENTRY -> kit-nethunter start --mode proot"
+
+# [4/5] PRoot preflight (pinned hashes, KSU/DISU bridge) - same checks start performs
+run_step 4 "PRoot preflight (kit-nethunter check --mode proot)" bash "$KN" check --mode proot
+grep -Fq 'KIT_NETHUNTER_PREFLIGHT_PASS mode=proot' <<<"$STEP_OUT" \
+  || { printf '%s\n' "$STEP_OUT" | sed 's/^/    /' >&2; fail 69 "[4/$TOTAL_STEPS] PRoot preflight ... FAILED: no PREFLIGHT_PASS line"; }
+bridge="DISU su bridge"
+grep -Fq 'KSU UID 0 verified' <<<"$STEP_OUT" && bridge="KSU direct root (uid 0, u:r:ksu:s0)"
+step_ok 4 "PRoot preflight" "$bridge"
+
+# [5/5] terminal
+if [ -z "${TERM:-}" ] || [ "${TERM:-}" = dumb ]; then export TERM=xterm-256color; fi
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  tty_state="stdin tty=$([ -t 0 ] && echo yes || echo no) stdout tty=$([ -t 1 ] && echo yes || echo no)"
+  step_ok 5 "checking terminal" "$tty_state, TERM=$TERM"
+  say "kali-shell: CHECK PASS (dry run; Kali was not started)"
+  exit 0
+fi
+
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  if [ "${KALI_SHELL_PTY_WRAPPED:-0}" = 1 ]; then
+    fail 74 "[5/$TOTAL_STEPS] checking terminal ... FAILED: still no TTY after PTY wrap"
+  fi
+  if [ "${KALI_SHELL_NO_PTY_WRAP:-0}" != 1 ] && command -v script >/dev/null 2>&1; then
+    say "[5/$TOTAL_STEPS] checking terminal ... no TTY (stdin tty=$([ -t 0 ] && echo yes || echo no), stdout tty=$([ -t 1 ] && echo yes || echo no)); re-running inside a PTY via script(1)"
+    printf -v self_q '%q' "${BASH_SOURCE[0]}"
+    cmd="KALI_SHELL_PTY_WRAPPED=1 bash $self_q"
+    if [ "${#GUEST_CMD[@]}" -gt 0 ]; then
+      printf -v args_q '%q ' "${GUEST_CMD[@]}"
+      cmd="$cmd -- $args_q"
+    fi
+    set +e
+    if [ -t 0 ]; then
+      script -qefc "$cmd" /dev/null
+    else
+      # No stdin TTY (for example a remote command runner): feed script from /dev/null
+      # so it does not fail while putting a non-terminal stdin into raw mode.
+      script -qefc "$cmd" /dev/null </dev/null
+    fi
+    rc=$?
+    set -e
+    exit "$rc"
+  fi
+  fail 74 "[5/$TOTAL_STEPS] checking terminal ... FAILED: no TTY and script(1) unavailable or disabled. Run kali-shell from an interactive Termux terminal."
+fi
+step_ok 5 "checking terminal" "TTY ok, TERM=$TERM"
+
+[ "${#GUEST_CMD[@]}" -gt 0 ] || GUEST_CMD=(/bin/bash --login)
+say "kali-shell: entering Kali (PRoot). Type 'exit' to return to Termux."
+set +e
+if [ "$ENTRY" = nh-disu ]; then
+  bash "$NH" "${GUEST_CMD[@]}"
+else
+  bash "$KN" start --mode proot -- "${GUEST_CMD[@]}"
+fi
+rc=$?
+set -e
+say "kali-shell: Kali session ended (exit $rc)"
+exit "$rc"

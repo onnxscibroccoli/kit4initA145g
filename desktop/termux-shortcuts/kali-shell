@@ -1,0 +1,14 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget shortcut: Kali PRoot shell with staged progress.
+# Install as ~/.shortcuts/kali-shell (see docs/KALI-TERMINAL-LAUNCHERS.md).
+KIT_HOME_SET="${KIT_HOME:+yes}"
+KIT_HOME="${KIT_HOME:-$HOME/kit4initA145g}"
+if [ ! -f "$KIT_HOME/scripts/kali-shell" ] && [ -z "$KIT_HOME_SET" ] && [ -f "$HOME/kit4initA145g-rustdesk/scripts/kali-shell" ]; then
+  KIT_HOME="$HOME/kit4initA145g-rustdesk"
+fi
+if [ ! -f "$KIT_HOME/scripts/kali-shell" ]; then
+  echo "kali-shell shortcut: missing $KIT_HOME/scripts/kali-shell" >&2
+  sleep 15
+  exit 69
+fi
+exec bash "$KIT_HOME/scripts/kali-shell" "$@"
