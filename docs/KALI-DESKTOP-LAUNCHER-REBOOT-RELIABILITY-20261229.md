@@ -4,10 +4,11 @@
 
 - `VERIFIED_BY_EXECUTION`: Firefox ESR starts as the unprivileged Kali account, has a visible X11 window, and uses the live `:1` display after Xauthority reconciliation.
 - `VERIFIED_BY_EXECUTION`: stale Firefox startup/crash state is archived without losing profile data; the browser remains visible with zero new minidumps after the canonical desktop start is rerun.
+- `VERIFIED_BY_EXECUTION`: controlled VNC/XFCE stop followed by the normal `~/krdnh` cold-start path regenerated the desktop session; Firefox and Kali Terminal both launched visibly afterward.
 - `VERIFIED_BY_EXECUTION`: Kali Terminal launcher starts XFCE Terminal and creates a visible window after devpts is remounted with usable PTY options.
 - `VERIFIED_BY_EXECUTION`: Firefox, Kali Terminal, and Android Root Terminal desktop entries pass `desktop-file-validate`.
 - `VERIFIED_BY_EXECUTION`: `~/krdnh --dry-run` reports devpts options verified; `~/krdnh --status` reports `KRDNH_STATUS=READY`.
-- `NOT_PROVEN`: physical device reboot acceptance. The full `init` → `krdnh` flow is integrated, but a destructive reboot was not performed during this live RDC session.
+- `NOT_PROVEN`: physical Android device reboot acceptance. The full `init` → `krdnh` flow is integrated; the desktop stop/start path was exercised cold, but the phone itself was not rebooted because that would interrupt the only remote control channel.
 
 ## Root causes
 
@@ -38,7 +39,8 @@ No separate Firefox setup, desktop-file installation, Xauthority copy, or devpts
 - Existing Firefox profile data was preserved (`places.sqlite`, `cookies.sqlite`, and `key4.db` remained in place); generated crash/cache artifacts were moved to `recovery-archive-20261229-233213`.
 - `gtk-launch firefox-esr` started Firefox as UID 100000; `xwininfo` found a visible `Mozilla Firefox` window after a 12-second stability wait, with no crash reporter and no new minidumps.
 - `gtk-launch kali-terminal` opened visible `xfce4-terminal` windows after the devpts remount; desktop-file validation returned 0 for Firefox ESR, Kali Terminal, and Android Root Terminal entries in both Desktop and applications directories.
-- The normal `~/krdnh` start sequence completed with `KRDNH_STATUS=READY`; `~/krdnh --status` also reported current-boot authorization, HBBS/HBBR, RustDesk server/IPC, X11, full desktop, and VNC all ready.
+- A controlled desktop cold start (`nethunter-rustdesk-start.sh stop` → `~/krdnh`) completed with `KRDNH_STATUS=READY`; it regenerated X11, restored the RustDesk server/supervisor, and then both `gtk-launch firefox-esr` and `gtk-launch kali-terminal` produced visible windows.
+- `~/krdnh --status` also reported current-boot authorization, HBBS/HBBR, RustDesk server/IPC, X11, full desktop, and VNC all ready.
 
 ## Safety / preservation
 
