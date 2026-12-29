@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Artifact SHA pins are CI-verified against reproducible DEX/JNI outputs.
 set -Ee -o pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 fail() { echo "DISU_BROKER_START_FAIL: $*" >&2; exit 1; }
