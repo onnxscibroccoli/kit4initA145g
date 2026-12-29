@@ -86,5 +86,28 @@ export BROCCOLI_OVERLAY_IMAGE="$IMAGE"
 export BROCCOLI_DNS_START="$SCRIPT_DIR/start-broccoli-dns-ksu-aware.sh"
 export BROCCOLI_KSU_PREFLIGHT="$SCRIPT_DIR/kernelsu-preflight-check-only.sh"
 export KSU_SKIP_SUI_CHECK=1
+# Start the bounded app/server OOM guard only after manual KSU root and
+# disabled-module gates pass. No Termux:Boot or automatic root reattach is used.
+OOM_GUARD_INSTALLER="$SCRIPT_DIR/install-broccoli-app-oom-guard-service.sh"
+if [ -x "$OOM_GUARD_INSTALLER" ]; then
+  if "$OOM_GUARD_INSTALLER"; then
+    echo "APP_OOM_GUARD=RUNIT_SUPERVISED"
+  else
+    echo "APP_OOM_GUARD=NOT_STARTED (non-fatal; inspect OOM guard logs)"
+  fi
+else
+  echo "APP_OOM_GUARD=NOT_INSTALLED"
+fi
+
+DESKTOP_OOM_GUARD_INSTALLER="$SCRIPT_DIR/install-broccoli-desktop-oom-guard-service.sh"
+if [ -x "$DESKTOP_OOM_GUARD_INSTALLER" ]; then
+  if "$DESKTOP_OOM_GUARD_INSTALLER"; then
+    echo "DESKTOP_OOM_GUARD=RUNIT_SUPERVISED"
+  else
+    echo "DESKTOP_OOM_GUARD=NOT_STARTED (non-fatal; inspect desktop guard logs)"
+  fi
+else
+  echo "DESKTOP_OOM_GUARD=NOT_INSTALLED"
+fi
 echo "KSU_SERVICES_PREFLIGHT_PASS: root verified; Sui/NeoZygisk remain disabled; SELinux=$MODE"
 exec "$BASH" "$INIT"
