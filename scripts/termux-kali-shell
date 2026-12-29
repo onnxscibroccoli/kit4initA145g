@@ -1,43 +1,38 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Clean Termux Kali shell entrypoint with startup status/progress.
-# Uses supported disu-proot path: PRoot guest UID 0 emulation + DISU su for real host-root.
-# disu-root (real chroot) is fail-closed by Samsung DEFEX SafePlace SIGKILL; do not use for interactive shell.
+# Termux-side entrypoint for the historically verified disu-proot Kali session.
+# Do not inspect /bin/bash through the unprivileged host: kit-nethunter owns
+# the canonical rootfs preflight and its /bin/sh fallback.
 set -Eeuo pipefail
 
 echo "=== Termux Kali Shell (disu-proot) ==="
-echo "Starting... (if this hangs, check DISU broker socket and PRoot binary)"
-echo "Mode: proot (emulated UID 0 inside Kali; use 'su -c' for real Android root)"
+echo "Starting... broker health and PRoot checks follow."
+echo "Mode: PRoot guest UID 0 emulation; actual host-root commands use DISU su."
 
-KIT="${KIT_NH_HOME:-$HOME}/kit4initA145g/scripts/kit-nethunter"
-NH_DISU="${KIT_NH_HOME:-$HOME}/kit4initA145g/scripts/nh-disu"
+NH_HOME="${KIT_NH_HOME:-$HOME}"
+KIT="$NH_HOME/kit4initA145g/scripts/kit-nethunter"
+NH_DISU="$NH_HOME/kit4initA145g/scripts/nh-disu"
 ROOTFS="${KIT_NH_ROOTFS:-/data/local/tmp/kali/rootfs}"
 
-echo "[1/4] Checking kit-nethunter..."
+echo "[1/3] Checking kit-nethunter entrypoint..."
 [ -f "$KIT" ] || { echo "ERROR: missing $KIT" >&2; exit 69; }
 echo "  OK"
-
-echo "[2/4] Checking Kali rootfs shell..."
-[ -x "$ROOTFS/bin/bash" ] || { echo "ERROR: Kali rootfs shell unavailable: $ROOTFS" >&2; exit 69; }
-echo "  OK: $ROOTFS"
-
-echo "[3/4] Checking TTY/PTY..."
+echo "[2/3] Checking Kali rootfs directory..."
+[ -d "$ROOTFS" ] || { echo "ERROR: Kali rootfs directory missing: $ROOTFS" >&2; exit 69; }
+echo "  Directory present; shell/access checks are delegated to kit-nethunter."
+echo "[3/3] Checking terminal allocation..."
 if [ -t 0 ] && [ -t 1 ]; then
-  echo "  TTY present (stdin/stdout)"
+  echo "  TTY present"
 else
-  echo "  WARNING: no controlling TTY; terminal emulator should allocate a PTY"
+  echo "  WARNING: no controlling TTY; ensure the caller allocates a PTY"
 fi
 
-echo "[4/4] Launching kit-nethunter start --mode proot ..."
-echo "Progress: entering Kali. Hangs here usually mean missing DISU broker or PRoot SHA mismatch."
 export KIT_NH_ROOTFS="$ROOTFS"
-
 if [ "$#" -eq 0 ]; then
   set -- /bin/bash --login
 fi
 
-# Prefer the thin nh-disu if present and executable, else call kit-nethunter directly.
-if [ -x "$NH_DISU" ]; then
+# Keep one source of truth for the PRoot/DISU flags and fail-closed gates.
+if [ -f "$NH_DISU" ]; then
   exec bash "$NH_DISU" "$@"
-else
-  exec bash "$KIT" start --mode proot -- "$@"
 fi
+exec bash "$KIT" start --mode disu-proot -- "$@"
