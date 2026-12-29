@@ -3,8 +3,8 @@ Version=1.0
 Type=Application
 Name=Kali Terminal
 GenericName=Kali Shell
-Comment=Launch Kali shell via Termux PRoot (supported disu-proot path)
-Exec=xfce4-terminal --hold --command="bash -lc '$HOME/kit4initA145g/scripts/termux-kali-shell'"
+Comment=Open a login shell inside the current Kali PRoot desktop session
+Exec=xfce4-terminal --hold --command="/bin/bash --login"
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;

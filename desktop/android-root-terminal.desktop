@@ -2,11 +2,11 @@
 Version=1.0
 Type=Application
 Name=Android Root Terminal
-GenericName=Root Shell
-Comment=Android root shell via DISU broker (su / disu-ctl path). Distinct from Kali shell.
-Exec=xfce4-terminal --hold --command="bash -lc 'echo \"=== Android Root via DISU ===\"; echo \"Connecting to DISU su broker...\"; exec /data/local/tmp/disu/bin/su -u 0 -g 0 -c /system/bin/sh'"
+GenericName=Android Host Root Shell
+Comment=Open an Android host-root shell through the DISU broker
+Exec=xfce4-terminal --hold --command="/bin/bash -lc 'echo \"=== Android Root via DISU ===\"; echo \"Connecting to Android host broker...\"; export DISU_SOCKET=/android/data/local/tmp/disu/su.sock; exec /android/data/local/tmp/disu/bin/su -u 0 -g 0 -c /system/bin/sh'"
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
 StartupNotify=true
-Keywords=root;su;disu;android;broker;
+Keywords=android;root;su;disu;broker;

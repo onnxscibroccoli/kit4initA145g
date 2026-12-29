@@ -1,27 +1,56 @@
 #!/bin/bash
-# Setup XFCE desktop launchers and attempt to pin Kali Terminal as primary dock item.
-# Run this inside the Kali XFCE session (PRoot or chroot).
-set -euo pipefail
+# Install launchers inside the Kali XFCE guest.
+# The Kali Terminal opens a shell in the CURRENT guest; it must not nest PRoot.
+set -Eeuo pipefail
 
-REPO_DESKTOP="${KIT_NH_HOME:-$HOME}/kit4initA145g/desktop"
 LOCAL_APPS="$HOME/.local/share/applications"
-PANEL_CONFIG="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+REPO_DESKTOP="${KIT_NH_GUEST_DESKTOP:-}"
 
-echo "Installing desktop entries..."
+if [ -z "$REPO_DESKTOP" ]; then
+  for candidate in \
+    /android/data/data/com.termux/files/home/kit4initA145g/desktop \
+    /android/data/user/0/com.termux/files/home/kit4initA145g/desktop \
+    "$HOME/kit4initA145g/desktop"; do
+    if [ -r "$candidate/kali-terminal.desktop" ] && [ -r "$candidate/android-root-terminal.desktop" ]; then
+      REPO_DESKTOP="$candidate"
+      break
+    fi
+  done
+fi
+
+if [ -z "$REPO_DESKTOP" ] || [ ! -r "$REPO_DESKTOP/kali-terminal.desktop" ] || [ ! -r "$REPO_DESKTOP/android-root-terminal.desktop" ]; then
+  printf 'ERROR: cannot locate both launcher files.\n' >&2
+  printf 'Set KIT_NH_GUEST_DESKTOP to the guest-visible desktop directory.\n' >&2
+  exit 69
+fi
+
+command -v xfce4-terminal >/dev/null 2>&1 || {
+  echo "ERROR: xfce4-terminal is not installed in this Kali guest." >&2
+  exit 69
+}
 mkdir -p "$LOCAL_APPS"
-cp -v "$REPO_DESKTOP/kali-terminal.desktop" "$LOCAL_APPS/"
-cp -v "$REPO_DESKTOP/android-root-terminal.desktop" "$LOCAL_APPS/"
-update-desktop-database "$LOCAL_APPS" 2>/dev/null || true
+install -m 0644 "$REPO_DESKTOP/kali-terminal.desktop" "$LOCAL_APPS/kali-terminal.desktop"
+install -m 0644 "$REPO_DESKTOP/android-root-terminal.desktop" "$LOCAL_APPS/android-root-terminal.desktop"
 
-echo "Desktop files installed to $LOCAL_APPS"
-echo ""
-echo "To pin Kali Terminal as the primary / first dock item in XFCE:"
-echo "1. Right-click the panel/dock > Panel > Add New Items... > Launcher"
-echo "2. Add the 'Kali Terminal' application and move it to the leftmost position."
-echo "3. Or manually edit the panel XML / use xfconf-query to set the launcher list."
-echo ""
-echo "Example xfconf (may need adjustment for your panel ID):"
-echo "  xfconf-query -c xfce4-panel -p /plugins/plugin-XX/items -n -t string -s 'kali-terminal.desktop'"
-echo ""
-echo "After setup, the Kali Terminal should launch the Termux/PRoot Kali shell (not Android sh/bash)."
-echo "Android Root Terminal launches a real UID 0 shell via the DISU su broker."
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  desktop-file-validate "$LOCAL_APPS/kali-terminal.desktop"
+  desktop-file-validate "$LOCAL_APPS/android-root-terminal.desktop"
+else
+  echo "NOTE: desktop-file-validate unavailable; basic launcher checks completed."
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$LOCAL_APPS"
+fi
+
+echo "Installed:"
+echo "  $LOCAL_APPS/kali-terminal.desktop"
+echo "  $LOCAL_APPS/android-root-terminal.desktop"
+echo
+echo "Kali Terminal opens /bin/bash --login in this existing Kali guest."
+echo "It deliberately does NOT call termux-kali-shell or start nested PRoot."
+echo "Android Root Terminal uses the Android-bound DISU path:"
+echo "  /android/data/local/tmp/disu/bin/su"
+echo
+echo "Pin Kali Terminal in XFCE: right-click panel > Panel > Add New Items > Launcher,"
+echo "select Kali Terminal, then move it to the leftmost/primary position."
