@@ -247,7 +247,7 @@ SwapTotal: 3145728 kB
 SwapFree: 1572864 kB
 MEMHIGH
 sed -i 's/VmRSS: 40960 kB/VmRSS: 600000 kB/' "$PROC/1234/status"
-sed -i 's/VmRSS: 8192 kB/VmRSS: 600000 kB/' "$PROC/3456/status"
+sed -i 's/VmRSS: 45056 kB/VmRSS: 600000 kB/' "$PROC/3456/status"
 printf '200\n' > "$PROC/1234/oom_score_adj"
 printf '200\n' > "$PROC/3456/oom_score_adj"
 export BROCCOLI_OOM_GUARD_LOG="$TMP/guard-rss.log"
