@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Kali Terminal
+GenericName=Kali Shell
+Comment=Launch Kali shell via Termux PRoot (supported disu-proot path)
+Exec=xfce4-terminal --hold --command="bash -lc '$HOME/kit4initA145g/scripts/termux-kali-shell'"
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=true
+Keywords=kali;terminal;shell;nethunter;proot;
