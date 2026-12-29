@@ -99,6 +99,19 @@ else
   echo "APP_OOM_GUARD=NOT_INSTALLED"
 fi
 
+# Hold a user-space partial wakelock while Termux runit is active so the
+# supervised RDC/server tree can continue while ChatGPT is foreground.
+RUNTIME_WAKELOCK_INSTALLER="$SCRIPT_DIR/install-broccoli-runtime-wakelock-service.sh"
+if [ -x "$RUNTIME_WAKELOCK_INSTALLER" ]; then
+  if "$RUNTIME_WAKELOCK_INSTALLER"; then
+    echo "RUNTIME_WAKELOCK=RUNIT_SUPERVISED"
+  else
+    echo "RUNTIME_WAKELOCK=NOT_STARTED (non-fatal; inspect wakelock service log)"
+  fi
+else
+  echo "RUNTIME_WAKELOCK=NOT_INSTALLED"
+fi
+
 DESKTOP_OOM_GUARD_INSTALLER="$SCRIPT_DIR/install-broccoli-desktop-oom-guard-service.sh"
 if [ -x "$DESKTOP_OOM_GUARD_INSTALLER" ]; then
   if "$DESKTOP_OOM_GUARD_INSTALLER"; then
