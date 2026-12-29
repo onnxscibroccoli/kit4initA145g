@@ -186,3 +186,48 @@ Therefore the current Firefox failure is not explained by a general Kali DNS out
 | Firefox GUI still reports Server Not Found for Expedia | VERIFIED_BY_EXECUTION (captured screenshot) |
 | Firefox-specific DNS/cache/network-process root cause | NOT_PROVEN |
 | Device-side work fully complete | NO |
+
+
+## Final live verification — 2026-12-28 evening
+
+### RustDesk local server recovery
+
+The live runit templates now enforce firewall persistence:
+- hbbs applies the existing manager's IPv4/IPv6 loopback-only firewall before binding.
+- hbbr waits for a successful firewall check and fails closed if the policy is absent.
+- The templates were installed into the live runit service directories and both services restarted successfully.
+
+Post-restart evidence:
+- hbbs runit service: running.
+- hbbr runit service: running.
+- Firewall manager read-back: FIREWALL_LOCAL_ONLY=PASS.
+- TCP 127.0.0.1:21116: PASS.
+- TCP 127.0.0.1:21117: PASS.
+- Both service logs recorded their local-only firewall gate as ready.
+
+The local connection-refused failure is therefore no longer present at the server/listener layer in this snapshot. The Android RustDesk client was not running during the final readback, so a full client reconnect/first-frame test still requires the next user launch.
+
+### LMKD protection and Chrome
+
+Android exit history also showed repeated LOW_MEMORY exits for com.android.chrome (19:03:57, 19:11:00, 19:17:56). Chrome is now included in the app guard at -500, alongside native ChatGPT at -500. Termux remains -1000; RustDesk Android is -300; hbbs/hbbr and runit are -250; Firefox ESR/desktop targets are -200.
+
+The app guard service was restarted with the Chrome target. Its startup log showed the new target set. The current Termux, hbbs, hbbr, runsvdir, Firefox ESR, and Firefox content-process scores were read directly from /proc and matched the configured values. Chrome and native ChatGPT were not running at the final readback; their live scores will be applied and verified on their next launch.
+
+### Firefox browser-level verification
+
+The active Firefox ESR GUI was tested directly with X11 keyboard input and screenshots:
+- Google loaded successfully over HTTPS.
+- example.com loaded successfully over HTTPS; the browser showed a valid secure-connection indicator and no certificate error.
+- about:networking showed DoH mode 5 (disabled) and a valid cached DNS result for www.expedia.com.
+- Firefox's Clear DNS Cache control was invoked.
+- Expedia produced an HTTP 429 Too Many Requests response in one tab and a slow/waiting response in a fresh tab. This is a site-side response/anti-automation or rate-limit condition, not a DNS connection refusal.
+
+The earlier Server Not Found page was therefore stale/previous failure state; after clearing Firefox's DNS cache, fresh HTTPS navigation to Google and example.com succeeded. General Firefox internet connectivity is VERIFIED_BY_EXECUTION. The exact cause of the earlier stale page is LIKELY cached negative resolution after the prior DNS outage, but remains NOT_PROVEN.
+
+The Firefox security-sandbox warning remains visible because the current PRoot desktop launch requires the existing sandbox compatibility settings. It is separate from TLS validation and did not prevent HTTPS navigation. No certificate verification was disabled and no TLS downgrade was introduced.
+
+### Current remaining risks
+
+- Android memory remains constrained: the last snapshot showed roughly 279 MiB MemAvailable and almost no free swap.
+- The active Desktop Commander MCP server is the runit-managed process PID 6356. A second terminal-attached server tree PID 6052 (parent tree on /dev/pts/3) remains untouched because it may be serving another terminal/client. No ambiguous process was killed.
+- A sustained simultaneous native ChatGPT/Chrome + Termux soak and a RustDesk Android client reconnect/first-frame check remain NOT_PROVEN. The device-side guard configuration and server listener checks are active, but the user should reopen the normal ChatGPT client and RustDesk client for final live confirmation.
