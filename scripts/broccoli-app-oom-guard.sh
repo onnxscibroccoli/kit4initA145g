@@ -14,7 +14,7 @@ LOG="${BROCCOLI_OOM_GUARD_LOG:-/data/local/tmp/broccoli-app-oom-guard.log}"
 PIDFILE="$STATE_DIR/guard.pid"
 LOCKDIR="$STATE_DIR/lock"
 OWNER="$LOCKDIR/owner"
-TARGETS="${BROCCOLI_OOM_PROTECT_PACKAGES:-com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb hbbs hbbr runsvdir runsv}"
+TARGETS="${BROCCOLI_OOM_PROTECT_PACKAGES:-com.termux com.openai.chatgpt com.android.chrome com.carriez.flutter_hbb desktop-commander hbbs hbbr runsvdir runsv}"
 MIN_MEM_KB="${BROCCOLI_OOM_MIN_MEM_AVAILABLE_KB:-65536}"
 MIN_SWAP_KB="${BROCCOLI_OOM_MIN_SWAP_FREE_KB:-0}"
 MAX_RSS_KB="${BROCCOLI_OOM_MAX_APP_RSS_KB:-786432}"
@@ -51,9 +51,27 @@ priority_for_package() {
     com.termux) printf '%s' "$TERMUX_ADJ" ;;
     com.openai.chatgpt|com.android.chrome) printf '%s' "$CHATGPT_ADJ" ;;
     com.carriez.flutter_hbb) printf '%s' "$RUSTDESK_ADJ" ;;
-    hbbs|hbbr|runsvdir|runsv) printf '%s' "$PROCESS_ADJ" ;;
+    desktop-commander|hbbs|hbbr|runsvdir|runsv) printf '%s' "$PROCESS_ADJ" ;;
     *) printf '%s' "$PROTECT_ADJ" ;;
   esac
+}
+read_ppid() {
+  awk '$1 == "PPid:" { print $2; exit }' "$PROC_ROOT/$1/status" 2>/dev/null
+}
+# Protect only the runit-managed Desktop Commander tree. A manual terminal
+# instance may belong to another client and must not inherit this exemption.
+is_runit_descendant() {
+  parent_pid="$1"
+  depth=0
+  while [ "$depth" -lt 8 ]; do
+    parent_pid="$(read_ppid "$parent_pid")"
+    valid_uint "$parent_pid" || return 1
+    [ "$parent_pid" -gt 1 ] || return 1
+    parent_comm="$(read_comm "$parent_pid")"
+    case "$parent_comm" in runsv|runsvdir) return 0 ;; esac
+    depth=$((depth + 1))
+  done
+  return 1
 }
 # Android app processes are app_process64 and expose their package name in
 # /proc/PID/cmdline; pidof(package) misses them on this device.
@@ -69,10 +87,24 @@ find_package_pids() {
   while IFS=' ' read -r pid comm args; do
     case "$pid" in ''|*[!0-9]*) continue ;; esac
     found=0
-    case "$comm" in
-      "$package") found=1 ;;
-      app_process64|app_process)
-        case " $args " in *" $package "*|*" $package:"*) found=1 ;; esac
+    case "$package" in
+      desktop-commander)
+        case "$comm" in
+          node|npm|npx)
+            case "$args" in *desktop-commander*)
+              if is_runit_descendant "$pid"; then found=1; fi
+              ;;
+            esac
+            ;;
+        esac
+        ;;
+      *)
+        case "$comm" in
+          "$package"|"$package":*) found=1 ;;
+          app_process64|app_process)
+            case " $args " in *" $package "*|*" $package:"*) found=1 ;; esac
+            ;;
+        esac
         ;;
     esac
     if [ "$found" -eq 1 ]; then
