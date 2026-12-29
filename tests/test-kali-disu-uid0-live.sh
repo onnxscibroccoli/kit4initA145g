@@ -16,6 +16,10 @@ su_path="$(command -v su || true)"
 [ -x "$su_path" ] || fail "Android DISU shim is not executable"
 pass "Kali PATH resolves the Android DISU shim"
 
+[ "\${DISU_SOCKET:-}" = /android/data/local/tmp/disu/su.sock ] || fail "unexpected or missing DISU_SOCKET: \${DISU_SOCKET:-unset}"
+[ -S "$DISU_SOCKET" ] || fail "guest-visible DISU socket inode is missing"
+pass "Kali guest points to the Android-bound DISU socket"
+
 host_identity="$("$su_path" -c 'id; id -Z')" || fail "DISU broker request failed"
 printf '%s\n' "$host_identity"
 printf '%s\n' "$host_identity" | grep -Eq 'uid=0\(root\).*gid=0\(root\)' || fail "DISU child did not return actual Android UID/GID 0"
