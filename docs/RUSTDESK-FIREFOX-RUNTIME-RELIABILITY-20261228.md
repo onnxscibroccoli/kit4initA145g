@@ -293,3 +293,10 @@ Still NOT_PROVEN:
 - RDC command channel remaining responsive while ChatGPT is foreground.
 - RustDesk Android saved-peer connection, server-side peer registration, and first rendered Kali frame.
 - Restart/reboot persistence and manager resource-guard override behavior.
+
+
+## RustDesk manager follow-up — 2026-12-28 (source change; CI pending)
+
+The manager's `start_server()` now checks `status` first and returns idempotently when hbbs/hbbr and their expected listeners are already healthy. Only a cold start reaches `resource_guard`. This prevents a repeated `start` call from reporting `BLOCKED_LOW_MEMORY` for a server that is already listening after SwapFree falls. The cold-start resource guard and its thresholds remain unchanged; no silent threshold reduction was made.
+
+`tests/nethunter-rustdesk-static.sh` now asserts this ordering. A dedicated workflow `.github/workflows/nethunter-rustdesk-static.yml` was added in commit `e56f682a41b68616fb37bf737fa7aa660b5039cb`; no workflow run has yet been returned for that commit. The change is source-only until CI and device verification complete.
