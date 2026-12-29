@@ -14,10 +14,8 @@ MARKER="$HOME_DIR/.local/state/broccoli-runtime-wakelock.acquired"
 command -v termux-wake-lock >/dev/null 2>&1 || { echo "BROCCOLI_RUNTIME_WAKELOCK=API_UNAVAILABLE"; exit 69; }
 command -v termux-wake-unlock >/dev/null 2>&1 || { echo "BROCCOLI_RUNTIME_WAKELOCK=API_UNAVAILABLE"; exit 69; }
 [ -f "$RUN_SOURCE" ] && [ -f "$FINISH_SOURCE" ] || { echo "BROCCOLI_RUNTIME_WAKELOCK=TEMPLATE_MISSING"; exit 69; }
-"$SV_BIN" status "$PREFIX/var/service/commander" >/dev/null 2>&1 || {
-  echo "BROCCOLI_RUNTIME_WAKELOCK=RUNIT_SUPERVISOR_UNAVAILABLE"
-  exit 69
-}
+# The installer can run before the individual commander service is up;
+# sv up below verifies that the shared runsvdir supervisor is available.
 
 mkdir -p "$SERVICE" "$HOME_DIR/.local/state"
 RUN_TMP="$SERVICE/run.tmp.$$"
