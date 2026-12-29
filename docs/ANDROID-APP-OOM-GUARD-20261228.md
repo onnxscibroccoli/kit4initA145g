@@ -96,3 +96,13 @@ A separate process inspection had shown:
 A source update now adds desktop-commander at -250, but only when the Node/npm process has a runsv or runsvdir ancestor. This deliberately excludes the manual terminal-attached duplicate. The synthetic test covers both cases: the supervised server and npm wrapper must receive -250; the manual duplicate must remain unchanged.
 
 **PROPOSED / TESTED_IN_SOURCE:** Desktop Commander target and runit-ancestry filter are committed to this branch. Device installation and live /proc verification are pending RDC reconnection. Do not treat this target as active on the device until the service run file is updated and the guard startup log confirms it.
+
+
+## CI validation of Desktop Commander matcher
+
+GitHub Actions workflow “Android OOM guard static and synthetic tests” completed successfully on 2026-12-28/29 (run #5, commit 21748c4). It passed:
+- Shell syntax checks.
+- KSU init integration assertions.
+- Synthetic process/OOM-score tests, including runit-managed Desktop Commander Node/npm protection and exclusion of the manual terminal-attached duplicate.
+
+This validates the source/test implementation. It does not replace the pending device-side activation and live /proc readback.
