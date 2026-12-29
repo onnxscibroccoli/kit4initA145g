@@ -17,34 +17,33 @@ The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` i
 
 **2026-12-26 post-reboot verification:** `BROCCOLI_INIT_PROFILE=ksu-only ~/initrdknh start`, `~/rust-init start/status`, and `~/initrdknh check` pass. The handset reports `RUSTDESK_DESKTOP=READY profile=full`, `RUSTDESK_GUI=RUNNING`, HBBS/HBBR and ports 21116/21117 ready, RustDesk server/main IPC ready, X11 `:1`, full XFCE, and TigerVNC `:1`/5901. Recovery follow-up: Termux directional keys restored via `.termux/termux.properties` (`arrows-all`, LEFT/DOWN/UP/RIGHT); Firefox ESR `153.8.0esr` installed in Kali and running in the existing XFCE `:1` session (mapped 1280x669 window). RustDesk services remained running throughout; no RustDesk server/desktop service restart or kill was issued. The supervisor's profile-aware desktop-readiness gate and restored mount/PRoot guards remain in place; GUI policy is enabled without enabling boot autostart. `~/initrdknh check` confirms `AUTOSTART=DISABLED_BY_DESIGN`. Remote client first-frame/input remains `NOT_PROVEN` pending confirmation from the connected peer. Grasshopper docs identify Playwright Core + CDP as the browser automation route; the Kali apt transaction for Python bindings is currently blocked by an outstanding dpkg frontend lock (reported PID 3414), so automation framework installation is NOT_PROVEN and no lock file was removed. See [the current acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md) and [manual recovery runbook](docs/MANUAL-INITRDKNH-RUSTDESK.md).
 
-## One-shot post-boot reinit — `~/krdnh`
+## One-shot RustDesk recovery — `~/krdnh`
 
-After a phone reboot (once SamsungRootKit and the manual DirtyInit step are done), open Termux and run one command:
+`~/krdnh` is the single manual post-init command for the local Kali + RustDesk stack. After reboot, first complete the existing SamsungRootKit/DirtyInit prerequisites and run `~/init` to establish and verify KSU and restore the approved system services. Once `~/init` succeeds, run only:
 
 ```bash
 ~/krdnh
 ```
 
-It brings back the proven-working Kali + RustDesk local stack from REPORT-017, and leaves anything that is already running alone:
+`krdnh` automatically performs the remaining RustDesk/Kali sequence in order: verifies the live KSU root context, invokes `~/rust-init start` internally to write the current-boot authorization and install/enable the three runit-owned RustDesk services, verifies HBBS/HBBR listeners, reconciles Kali `/proc`, `/sys`, `devpts` and `/dev/ptmx`, and delegates VNC + the Kali RustDesk server to the locked canonical desktop supervisor. Do not separately run `~/rust-init start`; it is already part of `~/krdnh`. Then open the Android RustDesk client. `~/krdnh --status` is read-only verification.
 
-1. Takes a Termux wake lock when `termux-wake-lock` exists.
-2. Prints a warning if `/data` is 95% full or more, but keeps going.
-3. Starts `hbbs` (`127.0.0.1:21116`, `ALWAYS_USE_RELAY=N`) and `hbbr` (`127.0.0.1:21117`) from `~/.local/libexec/rustdesk-server/`, using the existing keys and database in `~/.local/share/broccoli-local-remote/server`. Skips either one if its port is already listening.
-4. Uses `su -M` to bind `/proc` (and `/sys` when possible) into `/data/local/tmp/kali/rootfs`, then applies the live PTY fix: mounts devpts on `<rootfs>/dev/pts` with `newinstance,mode=620,ptmxmode=666,gid=5` and links `<rootfs>/dev/ptmx -> pts/ptmx`. Skips either one if it is already in place.
-5. Starts the PRoot `Xvnc :1` desktop with the verified `kit-nethunter start --mode proot` + `vncserver :1` command, unless `:1` already answers.
-6. Starts the kernel-chroot `rustdesk --server` on `DISPLAY=:1`, unless it is already running.
-7. Prints a short status summary and the reminder `Open RustDesk app (Use WebSocket = OFF).`
+The recovery path has one lifecycle owner per component:
 
-Options: `~/krdnh --status` (read-only), `~/krdnh --dry-run` (shows actions, changes nothing), `~/krdnh --restart` (stops and starts hbbs, hbbr, Xvnc :1 and rustdesk --server; keeps mounts and the PTY fix).
+1. `rustdesk-hbbs` and `rustdesk-hbbr` are started and supervised only by Termux runit, after the current-boot authorization marker matches. `krdnh` will not launch unmanaged daemon copies or bypass this gate.
+2. `nethunter-rustdesk-start.sh` is the sole VNC/chroot RustDesk desktop manager. `krdnh` delegates to it and shares its `START_LOCK_DIR` with the runit desktop supervisor, eliminating the former competing-start race.
+3. Desktop health requires the RustDesk `--server` process **and** its live `/tmp/RustDesk-0/ipc` socket, display/desktop readiness, and VNC port 5901. Process existence alone is not accepted as healthy.
+4. The readiness wait is 30 seconds to allow asynchronous PRoot/VNC/IPC initialization.
+
+Options: `~/krdnh --status` (read-only, reports `RUSTDESK_BOOT_AUTH=VALID|STALE` and uses canonical IPC/display/VNC checks), `~/krdnh --dry-run` (changes nothing), and `~/krdnh --restart` (restarts supervised hbbs/hbbr and reconciles the desktop without stopping the runit-owned VNC/RustDesk session). If boot authorization is stale, `krdnh` first invokes the guarded `~/rust-init start` handoff to refresh it. If that handoff cannot verify KSU or start the supervised services, `krdnh` fails closed with the specific failed stage; it never launches unmanaged daemons.
 
 Install from the repository checkout:
 
 ```bash
-install -m 755 "$HOME/kit4initA145g-rustdesk/scripts/krdnh" "$HOME/krdnh"
+install -m 700 "$HOME/kit4initA145g-rustdesk/scripts/krdnh" "$HOME/krdnh"
 ~/krdnh --status
 ```
 
-`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. It does not write the runit boot-authorization marker, so it will not wake the `rustdesk-desktop` supervisor. Off-device test: `bash tests/krdnh-bist.sh`.
+`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. The boot-authorization marker is written only by the guarded `~/rust-init start` implementation called internally by `krdnh`. The single-owner repair and its current acceptance limits are recorded in [the 2026-12-29 reconnect report](docs/RUSTDESK-RECONNECT-SINGLE-PASS-2026-12-29.md). Run `bash tests/krdnh-single-pass-static.sh` and `bash tests/krdnh-bist.sh` for static and hermetic lifecycle regression tests.
 
 ## NetHunter RustDesk local feature
 
