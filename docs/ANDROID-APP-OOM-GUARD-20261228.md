@@ -30,6 +30,7 @@ The previous guard values were insufficient: Termux was observed at oom_score_ad
 | Chrome (com.android.chrome) | -500 | Preserve ChatGPT web sessions in Chrome |
 | RustDesk Android (com.carriez.flutter_hbb) | -300 | Preserve local RustDesk controller |
 | RustDesk hbbs/hbbr | -250 | Preserve local rendezvous and relay |
+| runit-managed Desktop Commander Node/npm tree | -250 | Preserve the active RDC MCP server and supervised launcher |
 | runsvdir/runsv | -250 | Preserve service supervision |
 | Kali Firefox ESR and desktop targets | -200 | Preserve the active browser/desktop |
 
@@ -81,3 +82,17 @@ Chrome and the native ChatGPT package were not running during the final readback
 ## Safety
 
 Do not disable LMKD, alter kernel memory policy globally, kill unrelated Android services, or force-stop the secondary Desktop Commander terminal tree without establishing its ownership. Keep Termux at the highest configured priority; keep ChatGPT/Chrome one tier below it.
+
+
+## Additional RDC process finding — 2026-12-28
+
+The RustDesk Android client was launched and the live guard applied -300 to its process (PID 28592). After the saved-peer connection attempt, the RDC device connection stopped responding. The server-side ports had passed immediately before this attempt, but the subsequent RDC disconnect is not yet causally attributed.
+
+A separate process inspection had shown:
+- The active runit-managed Desktop Commander MCP server was PID 6356, with its Node/npm startup chain under the commander runsv service.
+- A second manual Desktop Commander tree (PID 6052 and parent shell on /dev/pts/3) was attached to a terminal and was left untouched because it may serve another client.
+- The runit-managed Desktop Commander process was not previously in the OOM target list.
+
+A source update now adds desktop-commander at -250, but only when the Node/npm process has a runsv or runsvdir ancestor. This deliberately excludes the manual terminal-attached duplicate. The synthetic test covers both cases: the supervised server and npm wrapper must receive -250; the manual duplicate must remain unchanged.
+
+**PROPOSED / TESTED_IN_SOURCE:** Desktop Commander target and runit-ancestry filter are committed to this branch. Device installation and live /proc verification are pending RDC reconnection. Do not treat this target as active on the device until the service run file is updated and the guard startup log confirms it.
