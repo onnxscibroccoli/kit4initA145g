@@ -202,9 +202,13 @@ scan_once() {
         rm -f "$file"
       fi
 
-      if [ "$mem_available" -ge "$MIN_MEM_KB" ] &&
-         [ "$swap_free" -ge "$MIN_SWAP_KB" ] &&
-         [ "$rss" -le "$MAX_RSS_KB" ]; then
+      # Termux is the user's primary automation runtime: keep its -1000
+      # priority even under low-memory/RSS pressure. Secondary targets remain
+      # resource-gated so the guard does not pin every helper during pressure.
+      if [ "$package" = "com.termux" ] ||
+         { [ "$mem_available" -ge "$MIN_MEM_KB" ] &&
+           [ "$swap_free" -ge "$MIN_SWAP_KB" ] &&
+           [ "$rss" -le "$MAX_RSS_KB" ]; }; then
         if [ -f "$file" ]; then
           # ActivityManager may rewrite the score. Keep the first original
           # value, but reapply only when the current score is less protective.
