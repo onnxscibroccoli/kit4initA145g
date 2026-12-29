@@ -87,7 +87,7 @@ javac --release 8 -Xlint:all,-options -Werror -d "$B/classes" \
   disu/runtime/DisuPtySmoke.java disu/runtime/DisuPtyStress.java
 CLASSES="$(find "$B/classes" -type f -name '*.class' | sort)"
 d8 --min-api 35 --output "$B/dex" $CLASSES
-(cd "$B/dex" && jar cf "$B/disu-broker-pty.jar" classes.dex)
+jar --create --file "$B/disu-broker-pty.jar" --date=1980-01-01T00:00:02Z --no-manifest -C "$B/dex" classes.dex
 JHOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
 clang -shared -fPIC -O2 -Wall -Wextra -Werror \
   -I"$JHOME/include" -I"$JHOME/include/linux" \
