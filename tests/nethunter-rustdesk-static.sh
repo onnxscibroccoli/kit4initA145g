@@ -15,6 +15,14 @@ grep -F 'runit supervise sockets did not appear' "$ROOT/scripts/nethunter-rustde
 if grep -F 'setsid' "$ROOT/scripts/nethunter-rustdesk-local.sh"; then echo 'Detached-process launcher must not be used' >&2; exit 1; fi
 grep -F -- '-k "$PUB"' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'RUSTDESK_SERVER_START=BLOCKED_LOW_MEMORY' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
+# Idempotent start must check a healthy running service before applying cold-start resource gates.
+status_line="$(grep -nF 'if status >/dev/null 2>&1; then status; return 0; fi' "$ROOT/scripts/nethunter-rustdesk-local.sh" | cut -d: -f1)"
+guard_line="$(grep -nF 'resource_guard || exit $?' "$ROOT/scripts/nethunter-rustdesk-local.sh" | cut -d: -f1)"
+[ -n "$status_line" ] && [ -n "$guard_line" ] && [ "$status_line" -lt "$guard_line" ] || {
+  echo 'START_IDEMPOTENCE_ORDER=FAIL' >&2
+  exit 1
+}
+echo 'START_IDEMPOTENCE_ORDER=PASS'
 grep -F '524288' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'RUSTDESK_SERVER_MIN_MEM_AVAILABLE_KB:-262144' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F 'RUSTDESK_CLIENT_MIN_MEM_AVAILABLE_KB:-262144' "$ROOT/scripts/nethunter-rustdesk-install-client.sh" >/dev/null
