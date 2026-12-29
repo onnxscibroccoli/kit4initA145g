@@ -106,7 +106,7 @@ After RDC reconnects:
 1. Verify KSU is already established and `KSU_SU_BIN -M -c 'id; id -Z'` is UID 0 in the KSU context.
 2. Run the documented opt-in integrated init: `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`.
 3. Verify `getenforce`, broker status, socket listener, broker PID/domain, and `allow_all_cli=false`.
-4. From Kali PRoot, run `id; command -v su; su -c id`. Expected: PRoot guest UID 0 remains emulated; the DISU request returns actual Android host UID/GID 0 and the child command reports `u:r:toolbox:s0`.
+4. From Kali PRoot, run `bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-kali-disu-uid0-live.sh`. Expected: PRoot guest UID 0 remains emulated; the Kali PATH resolves the Android DISU shim; the DISU request returns actual Android host UID/GID 0 and the child command reports `u:r:toolbox:s0`.
 5. Confirm a second `~/init` is idempotent and does not restart the healthy broker.
 6. Install the corrected Kali XFCE desktop entries. Kali Terminal must run `/bin/bash --login` inside the already-running guest; it must not call `nh-disu` or start nested PRoot.
 7. Test Android Root Terminal separately through the existing DISU shim.
