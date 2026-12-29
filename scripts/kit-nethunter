@@ -36,7 +36,7 @@ Usage:
 
 root:  DISU-authorized real UID 0/GID 0 chroot, Android root at /android,
        proc/sys/dev/devpts mounts, Broccoli DNS resolver at 127.0.0.1.
-proot: PRoot guest UID 0 emulation; host-root commands go through DISU su.
+proot: PRoot guest UID 0 emulation; host-root writes use KSU direct root when invoked in u:r:ksu:s0, otherwise DISU su.
 EOF
 }
 die() { printf 'kit-nethunter: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
@@ -72,14 +72,22 @@ check_broker() {
 }
 
 check_proot() {
-  local actual
+  local actual uid context
   [ -x "$PROOT_BIN" ] || die "PRoot binary missing/not executable: $PROOT_BIN" 69
   [ -r "$PROOT_LIB" ] || die "pinned libtalloc missing: $PROOT_LIB" 69
   actual="$(sha256sum "$PROOT_BIN" | awk '{print $1}')"
   [ "$actual" = "$PROOT_BIN_SHA" ] || die "PRoot binary SHA-256 mismatch" 77
   actual="$(sha256sum "$PROOT_LIB" | awk '{print $1}')"
   [ "$actual" = "$PROOT_LIB_SHA" ] || die "PRoot libtalloc SHA-256 mismatch" 77
-  check_broker
+  uid="$(id -u)"
+  context="$(id -Z 2>/dev/null || true)"
+  if [ "$uid" = 0 ] && [ "$context" = "u:r:ksu:s0" ]; then
+    PROOT_ROOT_BRIDGE=ksu
+    log "KSU UID 0 verified; PRoot host filesystem operations use direct KSU root."
+  else
+    check_broker
+    PROOT_ROOT_BRIDGE=disu
+  fi
 }
 
 
@@ -182,7 +190,11 @@ cmd_start() {
     unset LD_PRELOAD
     export LD_LIBRARY_PATH="$PROOT_LIB_DIR"
     export PROOT_TMP_DIR TMPDIR="$PROOT_TMP_DIR"
-    log "PRoot guest UID 0 is emulated; host-root commands use DISU su."
+    if [ "${PROOT_ROOT_BRIDGE:-disu}" = ksu ]; then
+      log "PRoot guest UID 0 is emulated; host filesystem writes run under verified KSU UID 0."
+    else
+      log "PRoot guest UID 0 is emulated; host-root commands use DISU su."
+    fi
     exec "${args[@]}"
   fi
 

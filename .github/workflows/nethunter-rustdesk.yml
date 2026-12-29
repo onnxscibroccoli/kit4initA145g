@@ -1,0 +1,90 @@
+name: NetHunter RustDesk static validation
+on:
+  push:
+    branches: [feat/nethunter-rustdesk-local]
+    paths:
+      - 'scripts/nethunter-rustdesk-*.sh'
+      - 'scripts/initrdknh'
+      - 'scripts/krdnh'
+      - 'tests/krdnh-bist.sh'
+      - 'tests/initrdknh-static.sh'
+      - 'tests/nethunter-rustdesk-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
+      - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
+      - 'tests/rustdesk-server-kxv1-verifier-static.sh'
+      - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
+      - 'scripts/install-rustdesk-no-sysv-library.sh'
+      - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/kali-chroot-healthcheck-remediate.sh'
+      - 'tests/kali-chroot-healthcheck-remediate-bist.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
+      - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
+      - 'tests/rustdesk-foreground-relay-capture-bist.sh'
+      - 'scripts/apply-rustdesk-kali-complete-fix.sh'
+      - 'scripts/stop-nethunter-xfce-session.sh'
+      - 'scripts/rollback-rustdesk-stock-library.sh'
+      - 'tests/apply-rustdesk-kali-complete-fix-bist.sh'
+      - '.github/workflows/nethunter-rustdesk.yml'
+  pull_request:
+    paths:
+      - 'scripts/nethunter-rustdesk-*.sh'
+      - 'scripts/initrdknh'
+      - 'scripts/krdnh'
+      - 'tests/krdnh-bist.sh'
+      - 'tests/initrdknh-static.sh'
+      - 'tests/nethunter-rustdesk-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'scripts/smoke-test-rustdesk-server-kxv1-offport.sh'
+      - 'scripts/verify-rustdesk-server-kxv1-artifact.sh'
+      - 'tests/rustdesk-server-kxv1-verifier-static.sh'
+      - 'tests/rustdesk-server-kxv1-offport-smoke-static.sh'
+      - 'scripts/install-rustdesk-no-sysv-library.sh'
+      - 'tests/rustdesk-library-install-guard-mock.sh'
+      - 'scripts/kali-chroot-healthcheck-remediate.sh'
+      - 'tests/kali-chroot-healthcheck-remediate-bist.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
+      - 'scripts/capture-rustdesk-foreground-relay-diag.sh'
+      - 'tests/rustdesk-foreground-relay-capture-bist.sh'
+      - 'scripts/apply-rustdesk-kali-complete-fix.sh'
+      - 'scripts/stop-nethunter-xfce-session.sh'
+      - 'scripts/rollback-rustdesk-stock-library.sh'
+      - 'tests/apply-rustdesk-kali-complete-fix-bist.sh'
+      - '.github/workflows/nethunter-rustdesk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shell-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate manual initrdknh boot authorization contract
+        run: bash tests/initrdknh-static.sh
+      - name: Validate one-shot krdnh post-boot reinit (fake-su BIST)
+        run: |
+          bash -n scripts/krdnh tests/krdnh-bist.sh
+          shellcheck -S warning scripts/krdnh tests/krdnh-bist.sh
+          bash tests/krdnh-bist.sh
+      - name: Validate existing RustDesk scripts and local-only policy
+        run: sh tests/nethunter-rustdesk-static.sh
+      - name: Validate PRoot IPC daemon and password workflow
+        run: sh tests/nethunter-rustdesk-session-static.sh
+      - name: Validate KX-v1 artifact verifier
+        run: bash tests/rustdesk-server-kxv1-verifier-static.sh
+      - name: Validate KX-v1 off-port smoke harness
+        run: bash tests/rustdesk-server-kxv1-offport-smoke-static.sh
+      - name: Validate guarded librustdesk.so installer
+        run: bash tests/rustdesk-library-install-guard-mock.sh
+      - name: Validate foreground relay capture
+        run: bash tests/rustdesk-foreground-relay-capture-bist.sh
+      - name: Validate Kali chroot healthcheck and low-memory mode
+        run: bash tests/kali-chroot-healthcheck-remediate-bist.sh
+      - name: Validate unified RustDesk + Kali complete fix (syntax, shellcheck, leak guard, BIST)
+        run: |
+          set -euo pipefail
+          bash -n scripts/apply-rustdesk-kali-complete-fix.sh tests/apply-rustdesk-kali-complete-fix-bist.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning scripts/apply-rustdesk-kali-complete-fix.sh tests/apply-rustdesk-kali-complete-fix-bist.sh
+          fi
+          bash tests/apply-rustdesk-kali-complete-fix-bist.sh

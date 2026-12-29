@@ -2,19 +2,66 @@
 
 Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 temporary root) on Samsung Galaxy A14 series, focused on **SM-A146U** (Galaxy A14 5G Verizon) and related **A145G** variants.
 
+## Manual authenticated desktop initialization — `~/initrdknh`
+
+`~/initrdknh` is an operator-invoked post-authentication entrypoint, not an Android boot receiver or Termux:Boot hook. It preserves the existing `~/init` and `~/rust-init` entrypoints. The `check`, `status`, and `stop` actions do not start the desktop. Only an explicit `start` action runs the existing `~/init` bootstrap and then authorizes the RustDesk rendezvous (`hbbs`), relay (`hbbr`), and Kali desktop supervisors for the current kernel boot ID. The runit service wrappers may be supervised while waiting, but the network daemons remain stopped until the marker matches the current boot. Revoking the marker stops the daemons; the marker is invalid after reboot.
+
+```bash
+~/initrdknh check   # prerequisite/safety checks; no startup
+~/initrdknh status  # read-only desktop/service status
+~/initrdknh start   # explicit post-authentication startup for this boot
+~/initrdknh stop    # stop RustDesk only; leave KSU/DNS/OverlayFS/DISU intact
+```
+
+The wrapper validates the canonical `kit4initA145g-rustdesk/scripts/rust-init` implementation rather than requiring boot-marker code inside a delegating `~/rust-init` shim. It never overwrites an existing non-regular or non-executable `~/rust-init` path. Do not add `~/initrdknh start` to any boot hook.
+
+**2026-12-26 post-reboot verification:** `BROCCOLI_INIT_PROFILE=ksu-only ~/initrdknh start`, `~/rust-init start/status`, and `~/initrdknh check` pass. The handset reports `RUSTDESK_DESKTOP=READY profile=full`, `RUSTDESK_GUI=RUNNING`, HBBS/HBBR and ports 21116/21117 ready, RustDesk server/main IPC ready, X11 `:1`, full XFCE, and TigerVNC `:1`/5901. Recovery follow-up: Termux directional keys restored via `.termux/termux.properties` (`arrows-all`, LEFT/DOWN/UP/RIGHT); Firefox ESR `153.8.0esr` installed in Kali and running in the existing XFCE `:1` session (mapped 1280x669 window). RustDesk services remained running throughout; no RustDesk server/desktop service restart or kill was issued. The supervisor's profile-aware desktop-readiness gate and restored mount/PRoot guards remain in place; GUI policy is enabled without enabling boot autostart. `~/initrdknh check` confirms `AUTOSTART=DISABLED_BY_DESIGN`. Remote client first-frame/input remains `NOT_PROVEN` pending confirmation from the connected peer. Grasshopper docs identify Playwright Core + CDP as the browser automation route; the Kali apt transaction for Python bindings is currently blocked by an outstanding dpkg frontend lock (reported PID 3414), so automation framework installation is NOT_PROVEN and no lock file was removed. See [the current acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md) and [manual recovery runbook](docs/MANUAL-INITRDKNH-RUSTDESK.md).
+
+## One-shot post-boot reinit — `~/krdnh`
+
+After a phone reboot (once SamsungRootKit and the manual DirtyInit step are done), open Termux and run one command:
+
+```bash
+~/krdnh
+```
+
+It brings back the proven-working Kali + RustDesk local stack from REPORT-017, and leaves anything that is already running alone:
+
+1. Takes a Termux wake lock when `termux-wake-lock` exists.
+2. Prints a warning if `/data` is 95% full or more, but keeps going.
+3. Starts `hbbs` (`127.0.0.1:21116`, `ALWAYS_USE_RELAY=N`) and `hbbr` (`127.0.0.1:21117`) from `~/.local/libexec/rustdesk-server/`, using the existing keys and database in `~/.local/share/broccoli-local-remote/server`. Skips either one if its port is already listening.
+4. Uses `su -M` to bind `/proc` (and `/sys` when possible) into `/data/local/tmp/kali/rootfs`, then applies the live PTY fix: mounts devpts on `<rootfs>/dev/pts` with `newinstance,mode=620,ptmxmode=666,gid=5` and links `<rootfs>/dev/ptmx -> pts/ptmx`. Skips either one if it is already in place.
+5. Starts the PRoot `Xvnc :1` desktop with the verified `kit-nethunter start --mode proot` + `vncserver :1` command, unless `:1` already answers.
+6. Starts the kernel-chroot `rustdesk --server` on `DISPLAY=:1`, unless it is already running.
+7. Prints a short status summary and the reminder `Open RustDesk app (Use WebSocket = OFF).`
+
+Options: `~/krdnh --status` (read-only), `~/krdnh --dry-run` (shows actions, changes nothing), `~/krdnh --restart` (stops and starts hbbs, hbbr, Xvnc :1 and rustdesk --server; keeps mounts and the PTY fix).
+
+Install from the repository checkout:
+
+```bash
+install -m 755 "$HOME/kit4initA145g-rustdesk/scripts/krdnh" "$HOME/krdnh"
+~/krdnh --status
+```
+
+`~/krdnh` is manual only. Do not add it to Termux:Boot or any Android boot hook. It does not write the runit boot-authorization marker, so it will not wake the `rustdesk-desktop` supervisor. Off-device test: `bash tests/krdnh-bist.sh`.
+
+## NetHunter RustDesk local feature
+
+The X11 capture failure was addressed with the XCB GetImage fallback; its AArch64 library is installed, target-Kali `ldd` passes, all required XCB symbols are present, and the live RustDesk server maps the non-deleted installed library. XFCE/X11/VNC reports READY, and a root-window `xwd` capture succeeds. The RustDesk main GUI process was initially misreported as healthy because the supervisor counted the `--tray` child; the supervisor now excludes `--tray`, and the main GUI was started. The Android client still remains at Connecting. New runtime logs identify a separate transport blocker: RustDesk 1.5.5 requests relay at `127.0.0.1:21117`, then fails with `Failed to receive public key`, while hbbr logs the matching relay request. Host ID, loopback ports, and client/host/hbbs/hbbr public-key alignment have been checked. The installed hbbs/hbbr binaries are byte-for-byte the official 1.1.16 ARM64 release; that server source pins hbb_common `69cea8d`, which lacks KX-v1, while hbb_common `4aa4ed2` adds `KX_VERSION_LATEST=1` and transcript negotiation. Upstream issue #770 proposes the same dependency update and the single `IdPk` namespace move; it remains open. A source-pinned AArch64 musl build workflow now targets hbbs/hbbr only, preserving the existing key pair and ID database. The server binaries have not yet been replaced. The app remains disconnected and first frame/input/reconnect/reboot acceptance is NOT_PROVEN. See [KX-v1 relay root cause](docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md), [build workflow](.github/workflows/rustdesk-server-kxv1-arm64.yml), [import patch](patches/rustdesk-server-kxv1-hbb-common.patch), and [artifact/guard review](docs/RUSTDESK-ARTIFACT-AND-GUARD-REVIEW-20261226.md). Keep PR #10 in draft.
 ## Upstream
 
 - **DirtyInit**: https://github.com/combeng6th/DirtyInit (forked to https://github.com/onnxscibroccoli/DirtyInit)
 - **SamsungRootKit**: https://github.com/shangu2003/SamsungRootKit (forked to https://github.com/onnxscibroccoli/SamsungRootKit)
 - XDA Thread: https://xdaforums.com/t/root-dirtyinit-universal-no-config-u-r-init-s0-root-for-all-samsung-devices.4802242/
 
-## Current-boot verification — 2026-12-25
+## Prior-boot verification — 2026-12-25
 
-**Status: VERIFIED_BY_EXECUTION on the current SM-A146U boot.** The KSU rollback is stable with the Sui and NeoZygisk modules still disabled. KSU root/LKM is live (u:r:ksu:s0, KMI android15-6.6, PID 1 mount namespace match). The baseline-alpha `~/init` fast path verifies KSU in read-only check-only mode, then runs the guarded services initializer; it does not invoke `ksud late-load` or a module lifecycle when KSU is already healthy. The full manual `~/init` acceptance run completed on-device with hosts, DNS, OverlayFS and DISU verified.
+**Status: VERIFIED_BY_EXECUTION on the 2026-12-25 SM-A146U boot.** The KSU rollback is stable with the Sui and NeoZygisk modules still disabled. KSU root/LKM is live (u:r:ksu:s0, KMI android15-6.6, PID 1 mount namespace match). The baseline-alpha `~/init` fast path verifies KSU in read-only check-only mode, then runs the guarded services initializer; it does not invoke `ksud late-load` or a module lifecycle when KSU is already healthy. The full manual `~/init` acceptance run completed on-device with hosts, DNS, OverlayFS and DISU verified.
 
 The approved hosts bind is active with SHA-256 127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954. The IPv6 companion contains 217,912 entries. DNS-over-TLS (dns.google) → dnsproxy 127.0.0.1:5354 → dnsmasq 127.0.0.1:5353 is active under Termux UID 10347; Kali's port-53 listener runs as UID 9999. The netd IPv4 redirect completed with APPLY_EXIT=0 and BRCL_DNS4_ACTIVE. Blocked A/AAAA lookups returned 0.0.0.0 / ::; normal example.com resolution succeeded.
 
-Kali PRoot 2025.4 attaches through ~/bin/nh-disu; the DISU shim successfully returned host UID 0. Guest UID 0 is emulated and host-root operations remain broker-authorized. Sui and NeoZygisk remain disabled. SELinux is currently Permissive as explicitly requested for this repair; it may revert after reboot. The mounted scratch image was not copied or fscked; the LKG backup was deferred safely.
+Kali PRoot 2025.4 attaches through ~/bin/nh-disu; the DISU shim successfully returned host UID 0. Guest UID 0 is emulated and host-root operations remain broker-authorized. Sui and NeoZygisk remain disabled. SELinux was Permissive on the 2026-12-25 verified boot after explicit operator request. On 2026-12-26, getenforce reports Enforcing again; no global SELinux mode change was made during the RustDesk capture repair. The mounted scratch image was not copied or fscked; the LKG backup was deferred safely.
 
 Use **[the rollback, hosts, DNS and Kali runbook](docs/KERNELSU-ROLLBACK-HOSTS-DNS-KALI.md)** for exact commands, implementation details and reboot acceptance criteria. Post-reboot automatic restoration remains NOT_PROVEN.
 
@@ -97,7 +144,6 @@ SamsungRootKit v1.0.0 (used in the confirmed working procedure) embeds the prope
 | **KernelSU-Next** | `KernelSU_Next_v3.4.0_33294.apk` | `ksud-samsung-multi-kdp-next` | `com.rifsxd.ksunext` |
 
 These are the versions packaged in the forked SamsungRootKit. For pure DirtyInit (u:r:init:s0) the primary path is user-space OverlayFS rather than kernel-level KernelSU, but the SamsungRootKit-first procedure is what provided stable sessions on this firmware.
-
 ### Key Observations
 
 - OverlayFS present in `/proc/filesystems` (`nodev overlay`).
@@ -180,7 +226,7 @@ See [the unified DISU + NetHunter RC1 specification and SM-A146U acceptance runb
 
 # DNS IPv6 progress and post-DoT validation — 2026-12-17
 
-Device: Samsung Galaxy A14 5G SM-A146U, Android 15.  
+Device: Samsung Galaxy A14 5G SM-A146U, Android 15.
 Runtime: Termux + DirtyInit relay; stable DEXEC build is separate from the installed original.
 
 ## Verified resolver stack
@@ -197,7 +243,6 @@ The already-deployed `/system/etc/hosts` file is read directly. No hosts file co
 ### IPv4 REDIRECT — end-to-end after DoT integration
 
 A raw DNS query was issued from the netd domain to `1.1.1.1:53`, not to the local resolver. The dedicated IPv4 REDIRECT chain delivered it to dnsmasq, which matched the deployed hosts file and returned the block response.
-
 Observed response:
 - transaction ID: `0x1234`;
 - DNS RCODE: 0;
@@ -297,8 +342,7 @@ Tests:
 - a following successful netd invocation worked;
 - auto-label `/system/bin/id` transitioned to toolbox and exited 0;
 - `dexec-safe.sh` passed exit-0, exit-23, and argument-with-spaces tests;
-- the wrapper caps retries at 12 and does not retry after a child has started;
-- the `~/init` hook exports the stable DEXEC binary and `~/bin` path; optional `~/init --dns` starts the resolver stack. The hook passed `bash -n`; the resolver orchestrator was tested directly.
+- the wrapper caps retries at 12 and does not retry after a child has started;- the `~/init` hook exports the stable DEXEC binary and `~/bin` path; optional `~/init --dns` starts the resolver stack. The hook passed `bash -n`; the resolver orchestrator was tested directly.
 
 ### Startup orchestration repair
 
@@ -398,7 +442,6 @@ Important: the current production module package store validates and stages ZIPs
 A separate provider adapter now performs a filesystem-only candidate probe for Magisk and KernelSU and, when a candidate is detected, exposes an explicit confirmed handoff to the provider's own installer CLI. Magisk uses magisk --install-module; KernelSU uses ksud module install. DISU rechecks staged package identity and SHA-256 before delegation, captures provider output in a root-private log, and does not execute provider scripts itself. The probe is not a runtime health check; the response explicitly says runtime_install=not_verified. No module has yet been installed on the Galaxy A14 through this adapter. See docs/DISU-MODULE-COMPATIBILITY-AND-TEST-MATRIX.md and disu/README.md.
 
 ### 2026-12-20 provider adapter validation update
-
 The new provider adapter and Manager UI compile path are covered by local Java 8 lint-as-error tests; provider fake-executable tests, module archive safety tests, and broker request-queue tests passed. On-device, a synthetic no-op ZIP passed the production DISU inert-store lifecycle (stage/list/inspect/metadata enable-disable/remove), and its install/service hook sentinel remained absent. The fixture was removed and the store returned to empty. Privileged preflight confirmed no Magisk or KernelSU binaries/module root on this A14, so actual provider installation remains unavailable on this device. No third-party module was installed.
 
 ### Build and device acceptance closure — 2026-12-20
@@ -498,7 +541,6 @@ Validation added: `tests/dirtyinit-watchdog.test.sh` covers the identity gate, i
 
 
 ### Sui current-boot gate — 2026-12-24
-
 NeoZygisk reports its monitor and Zygote64 healthy and lists Sui as its active module, and KernelSU reports both modules enabled. However, the Sui supervisor is still waiting for injection into the current SystemServer. Its persisted handoff boot ID is stale relative to the current kernel boot ID. Sui Binder/permission acceptance remains NOT_PROVEN. No framework restart or reboot was attempted; see [current-boot Sui diagnosis](docs/ZYGISK-RUNTIME-ACCEPTANCE.md).
 
 
@@ -562,7 +604,7 @@ See docs/INCIDENT-2026-12-24-RECOVERY-BOOT.md. No vendor library, framework bina
 
 Follow-up observation at 17:58 EST: current camerahalserver PID 1179 has /vendor/lib64/libudf.so mapped and shares PID 1's mount namespace. The camera-flash-to-screen-flash workaround is active; both camera HAL services remain running. A separate dnsmasq busy-loop/resource anomaly (approximately 95% of one core) was observed and is not attributed to the recovery incident. DNS/firewall state was preserved pending isolated diagnosis.
 
- 
+
 ## Sui integration — 2026-12-24
 
 Sui v13.5.4.3 build 619 is installed and its supervisor is running, but the current SystemServer injection marker is stale. Diagnostics show the KernelSU per-app Umount-modules policy is already disabled for UID 1000 and UID 10061; that suspected blocker is ruled out. KernelSU manager identity is valid (manager UID 10407, flags 0x7).
@@ -598,7 +640,6 @@ Current live checkpoint: boot ID `c88374ad-3507-441b-a3d2-6781bd37913c`, SystemS
 
 
 ### Post-staging verification — 2026-12-24
-
 - Device read-only verifier: `pass=14 not_proven=7 fail=0`. It correctly distinguishes the staged v2.4-301 candidate from the still-running v2.4-289 tracer and reports current SystemServer/Sui Binder acceptance as NOT_PROVEN.
 - KernelSU LKM/DEX/libksud/script CI run [#51690252206](https://github.com/onnxscibroccoli/kit4initA145g/actions/runs/51690252206): **4/4 jobs successful**.
 - No framework restart or reboot. The candidate remains staged for KernelSU-supported activation; external-SD rollback archive is verified.
@@ -622,3 +663,122 @@ See [late-load activation and persistence record](notes/neozygisk-activation-202
 ### Post-boot root bridge status (2026-12-24)
 
 The latest live RDC/Shizuku probe found Android boot completed and SELinux enforcing, but Termux's su wrapper could not find an executable root backend and /proc/modules did not list kernelsu/zygisk. Shizuku rish is UID 2000 shell, not root. See [post-boot root bridge status](notes/postboot-root-bridge-status-20261224.md); the prior NeoZygisk activation record remains historical and does not prove post-boot persistence.
+
+## Local NetHunter RustDesk (feature branch)
+
+The local-only RustDesk Server OSS implementation for the SM-A146U is developed on [`feat/nethunter-rustdesk-local`](https://github.com/onnxscibroccoli/kit4initA145g/tree/feat/nethunter-rustdesk-local). See [the deployment runbook](docs/NETHUNTER-RUSTDESK-LOCAL.md), [the 2026-12-26 Android memory/RDC investigation](docs/ANDROID-MEMORY-RDC-INVESTIGATION-20261226.md), [Termux service manager](scripts/nethunter-rustdesk-local.sh), and [checksum-verified ARM64 server installer](scripts/nethunter-rustdesk-install-server.sh), plus the [Kali ARM64 desktop-client installer](scripts/nethunter-rustdesk-install-client.sh). The PRoot permission helper changes directory group access only and keeps a restore manifest. This feature is isolated from the baseline `~/init` and does not enable external RustDesk access.
+
+## Android RustDesk and process-pressure follow-up — 2026-12-26
+
+Fresh SM-A146U verification, Android consent gates, OOM guard measurements and RDC process reconciliation are recorded in docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md. The local RustDesk host daemon, IPC, password mode, rendezvous/relay, TigerVNC :1 and XFCE desktop are verified. The Android peer reaches Connected, waiting for image; this confirms connection establishment, not video delivery. The five-minute XFCE/VNC desktop soak now passes 30/30 samples with zero failures, but it is not a RustDesk video-session soak. The first frame remains blocked by the verified SysV shmget ENOSYS capture defect pending the patched ARM64 library build and deployment. Android first frame, input, reconnect and reboot persistence remain NOT_PROVEN. Keep PR #10 in draft.
+### RustDesk PRoot IPC/password correction — 2026-12-26
+
+The first password command did not persist because Kali PRoot had no discoverable RustDesk per-user --server IPC process. The feature branch now starts the --server process before the GUI, validates the IPC socket via /proc/net/unix, and includes a hidden-input Termux password helper that requires RustDesk's Done! acknowledgement and persisted-config verification. Current device status: daemon and IPC are running; permanent password is configured and verified in password approval mode; Android/Kali rendezvous and relay values and public-key fingerprints match. The Android peer reaches the connected/waiting-for-image state, but first-frame delivery remains NOT_PROVEN. See docs/ANDROID-RUSTDESK-FOLLOWUP-20261226.md.
+## NetHunter RustDesk chroot supervisor (2026-12-26)
+
+RustDesk's Linux root-management CLI compares canonical /proc/<pid>/exe paths when routing password changes to the active --server IPC process. Under this PRoot setup, /proc/<pid>/exe resolves to the PRoot launcher (prooted-*), so the CLI reports that no matching --server process exists. The fix is to run only the RustDesk daemon and GUI through the KernelSU-backed Kali chroot, with the rootfs /proc bind-mounted; keep the VNC desktop itself in PRoot.
+
+- Start desktop + chroot daemon + GUI: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh start
+- Inspect state: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh status
+- Set/verify a permanent password (hidden local prompt): ~/set-rustdesk-password.sh
+- Stop RustDesk processes and the VNC display: ~/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh stop
+
+The VNC display is :1, bound to localhost only. The hbbs/hbbr rendezvous and relay services remain separate Termux runit services and loopback-firewalled. Do not run rustdesk --server from the PRoot xstartup script; it is desktop-only now.
+
+Current runtime evidence: chroot daemon and main IPC are running; RustDesk CLI --option reads for rendezvous, relay, approval mode, and verification method succeed. The permanent password is configured and verified in password approval mode. The Android app reaches the peer's connected/waiting-for-image state; authenticated video delivery and the first rendered frame remain NOT_PROVEN.
+
+
+## Kali XFCE desktop restoration — 2026-12-26
+
+The managed VNC xstartup now refreshes GdkPixbuf/MIME/icon caches, selects Adwaita, removes the stale panel plugin reference, and launches a D-Bus-backed XFCE session plus its core clients. X11 checks show xfce4-session, xfwm4, xfce4-panel, xfdesktop, xfsettingsd, Thunar, and the RustDesk tray; an xfce4-terminal smoke window rendered. The five-minute XFCE/VNC host-process soak passed 30/30 samples, and a controlled runit stop/start restored the full desktop with exactly one VNC PRoot launcher. RustDesk Android first-frame delivery remains NOT_PROVEN until the separate SysV shared-memory capture patch builds and is deployed. See [the full XFCE/RustDesk restoration report](docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md).
+
+
+## Current RustDesk first-frame continuation — 2026-12-26 14:57 EST
+
+- Live RustDesk desktop service status: server RUNNING; main IPC, AppIndicator and GUI READY; TigerVNC :1 / X11 1280x720 READY; loopback ports 5901, 21116 and 21117 reachable; exactly one VNC PRoot launcher.
+- Corrected desktop soak: tests/nethunter-rustdesk-soak.py completed 30/30 samples over five minutes with zero failures. All required RustDesk/VNC/XFCE processes retained stable PIDs. Three sampled XWD framebuffer captures each measured 3,689,579 bytes. This verifies the XFCE/VNC desktop pipeline, not RustDesk video delivery.
+- The native RustDesk 1.5.5 library remains stock and unchanged. Its verified SHA-256 is 53c70c2e9f470ac4411cf340097e861f145504d7d1f6fe2024579b7bb623dc5c. KSU/chroot SysV shmget remains -1 / errno 38 / ENOSYS.
+- Grok Bot commit 8cb3fda corrected missing vpx.pc and dynamic codec linkage in the fast workflow, and moved ARM64 codec metadata out of the x86_64 bridge-generation job in the full workflow. The revised workflows stage PIC static libyuv, libvpx, libaom and libopus archives and reject those codec shared objects in DT_NEEDED.
+- Fast ARM64 build 51999396288 and full build 51999396334 failed at compile because the workflow disabled the upstream-required scrap/wayland module (28 E0433/E0432 errors). The corrected workflow now preserves that feature, uses Ubuntu 24.04 ARM, and installs GStreamer/Wayland build dependencies. Static validation 51999401274 and follow-up validation 52000941715 passed. The corrected native build has not yet run; no custom library is installed.
+- Next gate: verify the completed artifact's SHA-256, AArch64 ELF identity, DT_NEEDED and XCB GetImage linkage; then deploy only through the guarded library installer with the verified stock rollback. Require a fresh Android first frame before input, reconnect or session-soak acceptance. PR #10 remains draft.
+
+
+## RustDesk CI compile diagnosis and second-stage correction — 2026-12-26
+
+The first Grok-corrected codec builds reached Rust compilation, then both failed with 28 E0433/E0432 errors: the workflow had removed the upstream scrap/wayland feature to avoid GStreamer/PipeWire build dependencies, but RustDesk 1.5.5 unconditionally references scrap::wayland from its Linux source (including flutter_ffi.rs, server/wayland.rs, ipc.rs, display_service.rs, uinput.rs, rdp_input.rs and input_service.rs). X11 is the runtime desktop backend, but that does not make the upstream Wayland module optional at compile time.
+
+The next workflow revision restores the exact upstream scrap dependency feature, installs GStreamer and Wayland development headers, verifies their pkg-config metadata, and checks the resulting artifact with ldd. The installed stock library's existing DT_NEEDED set already proves the Kali rootfs has compatible GStreamer, gstapp, gstvideo, gstallocators, DBus and Wayland runtime libraries.
+
+The Ubuntu 22.04 ARM runner also reproduced the libunwind-dev dependency conflict previously reported for GitHub-hosted Jammy runners; the build jobs now move to Ubuntu 24.04 ARM and explicitly install libunwind-dev. See openFrameworks issue #8543 for the same Jammy runner issue and its 24.04 workaround: https://github.com/openframeworks/openFrameworks/issues/8543.
+
+Both first native builds (#51999396288 and #51999396334) are FAILED. The corrected workflows, including the preserved upstream Wayland compile feature, GStreamer headers, Ubuntu 24.04 ARM runner, static codec metadata and ldd checks, were pushed in commit 0332ee5; fresh native runs are pending. The stock RustDesk library remains installed and unchanged. First-frame delivery remains NOT_PROVEN.
+
+
+## Current RustDesk engineering checkpoint — 2026-12-26
+
+- Capture root cause: SysV shared memory is unavailable (`shmget=ENOSYS`); X11 framebuffer capture itself works. The XCB GetImage fallback has compiled in the fast ARM64 workflow and its XCB undefined symbols are present in the artifact.
+- Do not deploy the older fast artifact from #52001396327: its ZIP lacks the expected `ldd.txt` and complete manifest. Wait for a corrected artifact with dependency audit, then run `ldd` inside the Kali rootfs before swapping.
+- Install/rollback hardening is committed on this feature branch: XCB symbol and libxcb resolution checks, clean-stop gate, full supervisor health gate, and explicit stock-library rollback. Static tests and the dedicated shell-static workflow are committed; independent execution is pending.
+- The phone RDC endpoint is unresponsive. No device-side changes were made after the endpoint began timing out. Preserve the current stock library and existing desktop/relay services until RDC reconnects.
+- Detailed checkpoints: `docs/RUSTDESK-ENGINEERING-CHECKPOINT-20261226.md`, `docs/RUSTDESK-CI-ARTIFACT-AUDIT-20261226.md`, `docs/RUSTDESK-INSTALL-GUARD-HARDENING-20261226.md`, and `docs/KALI-XFCE-RUSTDESK-DESKTOP-20261226.md`.
+
+The KX-v1 server build now also pins the vendored static OpenSSL feature and ships an on-device artifact verifier: [vendored OpenSSL patch](patches/rustdesk-server-kxv1-vendored-openssl.patch), [artifact verifier](scripts/verify-rustdesk-server-kxv1-artifact.sh). Installer/supervisor stop, swap, rollback, path and live-map gates have been hardened and pass the expanded static acceptance suite. The KX-v1 server artifact is still pending; no hbbs/hbbr binaries have been replaced.
+
+The server build also pins the stale Ed25519 lock entry to the currently used compatible pair (ed25519 1.5.3 / signature 1.6.4), verifies Cargo metadata in locked mode, and retains the vendored static OpenSSL path.
+
+
+## RustDesk Android ↔ Kali live-session verification — 2026-12-26
+
+**First frame, touch, and keyboard are now VERIFIED_BY_EXECUTION.** The Android RustDesk client displays the Kali XFCE desktop; remote touch opened the XFCE Applications menu; a remote keyboard command executed in the Kali UID-0 terminal. The session remained foreground and visible for a 20-second hold.
+
+The working client transport setting is **Use WebSocket = OFF**. With it disabled, the Android client established a direct loopback TCP peer connection; `ALWAYS_USE_RELAY=N`. The server key and loopback ID/relay configuration were not changed.
+
+The live PTY repair created `/dev/ptmx -> pts/ptmx` and mounted devpts inside the Kali rootfs, allowing the root terminal to open. The mount is not yet startup-persistent. Xvnc/XFCE remains PRoot because Samsung DEFEX SafePlace blocks the chroot desktop path; RustDesk host and root terminal use the kernel chroot. Do not force or bypass the blocked desktop path.
+
+The guarded baseline found `/data` at **98% used / ~1.39 GiB free**. Low-memory remediation and reboot testing are paused until at least 2 GiB are free and usage is below 90%. The current session is working; reboot persistence and a five-minute soak remain NOT_PROVEN.
+
+Detailed evidence and remaining gates: [RustDesk Android ↔ Kali acceptance report](docs/RUSTDESK-ANDROID-KALI-ACCEPTANCE-20261226.md). This update supersedes earlier first-frame NOT_PROVEN notes for the current live session only.
+
+
+## Manual post-reboot RustDesk/Kali initialization
+
+After SamsungRootKit and the manually started DirtyInit relay are ready, open Termux and run `~/initrdknh`. This entrypoint runs the existing `~/init` bootstrap first, then explicitly authorizes and starts the RustDesk/Kali desktop supervisor for the current Android boot. It is not installed in Termux:Boot or any Android boot receiver; a new boot requires a fresh manual invocation. See [docs/MANUAL-INITRDKNH-RUSTDESK.md](docs/MANUAL-INITRDKNH-RUSTDESK.md).
+
+
+## Android storage and browser automation audit
+
+The current Termux/Kali filesystem inventory, duplicate-rootfs safety gate, storage recovery requirements, Firefox ESR plan, and Grasshopper/Playwright integration findings are tracked in [docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md](docs/ANDROID-STORAGE-BROWSER-AUDIT-20261226.md).
+
+
+## Firefox ESR and Android mobile-network path — 2026-12-26
+
+**Network path: VERIFIED_BY_EXECUTION. Firefox page rendering: NOT_PROVEN.**
+
+- Installed Kali ARM64 package `firefox-esr` version `153.8.0esr-2` in `/data/local/tmp/kali/rootfs`.
+- Firefox ESR is running in the existing Kali X11 desktop (main process observed as PID `32069`; a `1280x669` Firefox window was present on display `:1`).
+- Android modem properties reported `LTE` and operator `Verizon`.
+- DNS resolution for `example.com` succeeded from inside the Kali chroot.
+- HTTPS HEAD to `https://example.com` returned `HTTP/2 200` from inside the Kali chroot; the Android/Termux host HTTPS check also returned `HTTP/2 200`.
+- A chroot shares the Android host network namespace; no separate cellular modem passthrough, proxy, VPN, or APN configuration is required for ordinary outbound traffic. No proxy settings were added to Firefox.
+- The active Android default transport (cellular versus Wi-Fi) was not independently established: the non-root Termux Settings query was denied, and the available connectivity dump did not expose a readable transport record. LTE radio availability is confirmed, but cellular-only routing remains `NOT_PROVEN`.
+- A browser-level page-load confirmation remains `NOT_PROVEN`: the GUI navigation attempt did not yield a verifiable page title, and a separate headless screenshot smoke test timed out without producing an image. The successful chroot HTTPS probe confirms the network path, not Firefox's rendered page. Firefox's existing GUI process remained running after the test. Keep the RustDesk server, desktop supervisor, and rendezvous/relay services untouched while completing that final UI check.
+
+
+
+## Firefox ESR cellular connectivity root-cause repair — 2026-12-26
+
+**Android cellular + Kali HTTPS: VERIFIED_BY_EXECUTION. Firefox no-proxy profile repair: VERIFIED_BY_EXECUTION. Firefox rendered-page visual acceptance: NOT_PROVEN pending peer-side inspection.** The Android active default network was Verizon `MOBILE[LTE]` (network 100, `TRANSPORT_CELLULAR`, `VALIDATED`) on `rmnet1`, with default IPv4 route via `100.66.0.1`. Tests run inside the Kali chroot returned DNS records and `curl -IL https://example.com = HTTP/2 200`; `wget --spider` returned `HTTP/1.1 200 OK`. The mobile network and Kali TCP/IP/DNS/TLS path were therefore healthy.
+
+The fault boundary was Firefox's proxy selection. The active profile had no explicit proxy override; the minimal Kali desktop has no `gsettings` executable and logs a missing `/etc/dconf/db/local`, so relying on system-proxy integration is unsafe. The active profile now persists `user_pref("network.proxy.type", 0);` in `user.js` (direct connection / no proxy); Firefox's generated `prefs.js` confirms the setting was applied. Firefox was relaunched in the existing X11 :1 display with `https://example.com` as its initial URL. RustDesk services and routing were left untouched. The profile backup remains at `/data/local/tmp/kali/rootfs/tmp/firefox-profile-backup-20261226-0258/profile`. See [the detailed Firefox cellular-network root-cause report](docs/FIREFOX-MOBILE-NETWORK-ROOT-CAUSE-20261226.md). The remaining gate is a peer-side visual confirmation that the page rendered; do not mark browser rendering passed until that is observed.
+
+
+## Firefox real-site network verification correction — 2026-12-26
+
+This section supersedes the earlier example.com-only diagnostic claims above. Real public sites were tested from inside the Kali rootfs: Google, Wikipedia, and Cloudflare each returned HTTP 200 over HTTPS; Google and Wikipedia full response bodies downloaded successfully. Measured DNS, TCP, and TLS timings are recorded in [the corrected Firefox diagnostics report](docs/diagnostics/2026-12-26-firefox-network.md).
+
+The rootfs network stack is not the cause of the general connectivity failure. Firefox's active profile has direct-connection mode configured (network.proxy.type=0), but the GUI screenshot still showed a blank page and no successful Google/Wikipedia render has been captured. Therefore Firefox's browser-specific root cause and rendered-page acceptance remain NOT_PROVEN. The prior README claim that proxy selection was a confirmed root cause is not supported by this test evidence and must not be treated as established. Cellular-only routing also remains NOT_PROVEN in this diagnostic pass because the active default transport was not independently checked. RustDesk services were not intentionally stopped or restarted.
+
+
+## Android runtime reliability (2026-12-28)
+
+Live LMKD, RustDesk listener/firewall, and Firefox diagnostics are tracked in [the runtime reliability report](docs/RUSTDESK-FIREFOX-RUNTIME-RELIABILITY-20261228.md). The report distinguishes verified device evidence from source-only changes and remaining NOT_PROVEN checks. Do not treat the OOM-priority hardening as active until the runit guard is restarted and its effective `oom_score_adj` values are read back.

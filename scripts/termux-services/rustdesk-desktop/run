@@ -1,0 +1,30 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+HOME_TERMUX="$HOME"
+START="$HOME_TERMUX/kit4initA145g-rustdesk/scripts/nethunter-rustdesk-start.sh"
+STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
+AUTH_FILE="$STATE_DIR/authorized_boot_id"
+LOG_FILE="$STATE_DIR/supervisor.log"
+mkdir -p "$STATE_DIR"
+exec >> "$LOG_FILE" 2>&1
+shutdown() {
+  echo "RUSTDESK_SERVICE=TERM"
+  "$START" stop || echo "RUSTDESK_SERVICE=STOP_FAILED"
+  exit 0
+}
+trap shutdown TERM INT HUP
+echo "RUSTDESK_SERVICE=STARTED pid=$$"
+while :; do
+  CURRENT="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  AUTHORIZED="$(cat "$AUTH_FILE" 2>/dev/null || true)"
+  if [ -z "$CURRENT" ] || [ "$AUTHORIZED" != "$CURRENT" ]; then sleep 5; continue; fi
+  if "$START" status >/dev/null 2>&1; then
+    echo "RUSTDESK_SERVICE=HEALTHY"
+    sleep 20
+  else
+    rc=$?
+    echo "RUSTDESK_SERVICE=RECONCILING rc=$rc"
+    "$START" start || echo "RUSTDESK_SERVICE=START_FAILED"
+    sleep 8
+  fi
+done

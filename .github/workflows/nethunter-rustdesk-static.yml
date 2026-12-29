@@ -1,0 +1,40 @@
+name: NetHunter RustDesk static validation
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/nethunter-rustdesk-local.sh'
+      - 'scripts/nethunter-rustdesk-install-server.sh'
+      - 'scripts/nethunter-rustdesk-install-client.sh'
+      - 'scripts/nethunter-rustdesk-prepare-proot.sh'
+      - 'scripts/start-kali-dns-listener.sh'
+      - 'tests/nethunter-rustdesk-static.sh'
+      - 'tests/nethunter-rustdesk-proot-permissions.test.py'
+      - '.github/workflows/nethunter-rustdesk-static.yml'
+  push:
+    branches:
+      - feat/nethunter-rustdesk-local
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          sh -n scripts/nethunter-rustdesk-local.sh
+          sh -n scripts/nethunter-rustdesk-install-server.sh
+          sh -n scripts/nethunter-rustdesk-install-client.sh
+          sh -n scripts/nethunter-rustdesk-prepare-proot.sh
+          sh -n scripts/start-kali-dns-listener.sh
+          sh -n tests/nethunter-rustdesk-static.sh
+
+      - name: Static and PRoot permission regressions
+        run: sh tests/nethunter-rustdesk-static.sh

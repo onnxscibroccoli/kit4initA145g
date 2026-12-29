@@ -1,0 +1,157 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+HOME_TERMUX="$HOME"
+PREFIX=/data/data/com.termux/files/usr
+REPO="$HOME_TERMUX/kit4initA145g-rustdesk"
+START="$REPO/scripts/nethunter-rustdesk-start.sh"
+RUN_SOURCE="$REPO/scripts/termux-services/rustdesk-desktop/run"
+HBBS_RUN_SOURCE="$REPO/scripts/termux-services/rustdesk-hbbs/run"
+HBBR_RUN_SOURCE="$REPO/scripts/termux-services/rustdesk-hbbr/run"
+SERVICE_DIR="$PREFIX/var/service/rustdesk-desktop"
+HBBS_SERVICE_DIR="$PREFIX/var/service/rustdesk-hbbs"
+HBBR_SERVICE_DIR="$PREFIX/var/service/rustdesk-hbbr"
+STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
+AUTH_FILE="$STATE_DIR/authorized_boot_id"
+LOG_FILE="$STATE_DIR/supervisor.log"
+KSU_SU="$(command -v su 2>/dev/null || true)"
+ACTION=start
+[ "$#" -eq 0 ] || ACTION="$1"
+current_boot() { cat /proc/sys/kernel/random/boot_id; }
+require_root() {
+  [ -n "$KSU_SU" ] && [ -x "$KSU_SU" ] || { echo "KSU_SU=UNAVAILABLE; run ~/init first"; return 69; }
+  [ "$("$KSU_SU" -M -c 'id -u' 2>/dev/null | tail -n 1)" = 0 ] || { echo "KSU_ROOT=UNAVAILABLE; run ~/init first"; return 77; }
+}
+port_up() {
+  python3 - "$1" <<'PY' >/dev/null 2>&1
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(1.0)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PY
+}
+install_managed_service() {
+  local name="$1" source="$2" dir="$3" was_enabled=0 n=0
+  [ -f "$source" ] || { echo "RUSTDESK_SERVICE_SOURCE=MISSING name=$name path=$source"; return 69; }
+  mkdir -p "$dir"
+  if [ ! -f "$dir/run" ]; then
+    touch "$dir/down"
+    cp "$source" "$dir/run"
+    chmod 700 "$dir/run"
+    echo "RUSTDESK_SERVICE=$name INSTALLED_DISABLED"
+  elif ! cmp -s "$source" "$dir/run"; then
+    [ -e "$dir/down" ] || was_enabled=1
+    touch "$dir/down"
+    sv down "$dir" >/dev/null 2>&1 || true
+    cp "$source" "$dir/run"
+    chmod 700 "$dir/run"
+    if [ "$was_enabled" -eq 1 ]; then
+      rm -f "$dir/down"
+      sv up "$dir"
+    fi
+    echo "RUSTDESK_SERVICE=$name UPDATED"
+  fi
+  while [ ! -d "$dir/supervise" ]; do
+    n=$((n+1))
+    [ "$n" -lt 40 ] || { echo "RUSTDESK_SERVICE=$name SUPERVISE_NOT_READY"; return 1; }
+    sleep 0.2
+  done
+}
+install_service() {
+  [ -x "$START" ] || { echo "RUSTDESK_START_SCRIPT=MISSING"; return 69; }
+  [ -f "$RUN_SOURCE" ] || { echo "RUSTDESK_SERVICE_SOURCE=MISSING path=$RUN_SOURCE"; return 69; }
+  [ -f "$HBBS_RUN_SOURCE" ] || { echo "RUSTDESK_SERVICE_SOURCE=MISSING path=$HBBS_RUN_SOURCE"; return 69; }
+  [ -f "$HBBR_RUN_SOURCE" ] || { echo "RUSTDESK_SERVICE_SOURCE=MISSING path=$HBBR_RUN_SOURCE"; return 69; }
+  command -v sv >/dev/null 2>&1 || { echo "TERMUX_SERVICES=UNAVAILABLE"; return 69; }
+  sv status "$PREFIX/var/service/commander" >/dev/null 2>&1 || { echo "RUNSVDIR=NOT_RUNNING; open Termux and start termux-services"; return 69; }
+  mkdir -p "$STATE_DIR"
+  install_managed_service hbbs "$HBBS_RUN_SOURCE" "$HBBS_SERVICE_DIR"
+  install_managed_service hbbr "$HBBR_RUN_SOURCE" "$HBBR_SERVICE_DIR"
+  install_managed_service desktop "$RUN_SOURCE" "$SERVICE_DIR"
+}
+enable_services() {
+  local dir
+  for dir in "$HBBS_SERVICE_DIR" "$HBBR_SERVICE_DIR" "$SERVICE_DIR"; do
+    rm -f "$dir/down"
+    sv up "$dir"
+  done
+}
+disable_services() {
+  local dir
+  for dir in "$HBBS_SERVICE_DIR" "$HBBR_SERVICE_DIR" "$SERVICE_DIR"; do
+    mkdir -p "$dir"
+    touch "$dir/down"
+    sv down "$dir" >/dev/null 2>&1 || true
+  done
+}
+start_service() {
+  require_root
+  install_service
+  local boot tmp n state hbbs_state hbbr_state
+  boot="$(current_boot)"
+  tmp="$AUTH_FILE.tmp.$$"
+  printf '%s\n' "$boot" > "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$AUTH_FILE"
+  enable_services
+  n=0
+  while [ "$n" -lt 30 ]; do
+    state="$(sv status "$SERVICE_DIR" 2>&1 || true)"
+    hbbs_state="$(sv status "$HBBS_SERVICE_DIR" 2>&1 || true)"
+    hbbr_state="$(sv status "$HBBR_SERVICE_DIR" 2>&1 || true)"
+    if [[ "$state" == run:* ]] && [[ "$hbbs_state" == run:* ]] && [[ "$hbbr_state" == run:* ]] &&
+       port_up 21116 && port_up 21117 && "$START" status; then
+      echo "RUSTDESK_HBBS_PORT=READY"
+      echo "RUSTDESK_HBBR_PORT=READY"
+      echo "RUSTDESK_INIT=READY"
+      return 0
+    fi
+    n=$((n+1))
+    sleep 2
+  done
+  echo "RUSTDESK_INIT=START_PENDING; inspect ~/rust-init status and logs"
+  return 1
+}
+status_service() {
+  local boot auth state hbbs_state hbbr_state rc=0
+  mkdir -p "$STATE_DIR"
+  boot="$(current_boot)"
+  auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
+  if [ "$auth" = "$boot" ]; then
+    echo "RUSTDESK_AUTHORIZED_THIS_BOOT=YES"
+  else
+    echo "RUSTDESK_AUTHORIZED_THIS_BOOT=NO"
+    rc=1
+  fi
+  hbbs_state="$(sv status "$HBBS_SERVICE_DIR" 2>&1 || true)"
+  hbbr_state="$(sv status "$HBBR_SERVICE_DIR" 2>&1 || true)"
+  state="$(sv status "$SERVICE_DIR" 2>&1 || true)"
+  echo "RUSTDESK_HBBS_SERVICE=$hbbs_state"
+  echo "RUSTDESK_HBBR_SERVICE=$hbbr_state"
+  echo "RUSTDESK_RUNIT_STATUS=$state"
+  if [[ "$hbbs_state" != run:* ]] || [[ "$hbbr_state" != run:* ]] || [[ "$state" != run:* ]]; then rc=1; fi
+  if port_up 21116; then echo "RUSTDESK_HBBS_PORT=READY"; else echo "RUSTDESK_HBBS_PORT=NOT_READY"; rc=1; fi
+  if port_up 21117; then echo "RUSTDESK_HBBR_PORT=READY"; else echo "RUSTDESK_HBBR_PORT=NOT_READY"; rc=1; fi
+  "$START" status || rc=1
+  return "$rc"
+}
+stop_service() {
+  mkdir -p "$STATE_DIR"
+  rm -f "$AUTH_FILE"
+  disable_services
+  "$START" stop
+  echo "RUSTDESK_INIT=STOPPED"
+}
+case "$ACTION" in
+  start) start_service ;;
+  status) status_service ;;
+  stop) stop_service ;;
+  restart) stop_service; start_service ;;
+  install) install_service ;;
+  logs) tail -120 "$LOG_FILE" 2>/dev/null || echo "RUSTDESK_LOG=EMPTY" ;;
+  *) echo "usage: ~/rust-init {start|status|stop|restart|install|logs}"; exit 64 ;;
+esac

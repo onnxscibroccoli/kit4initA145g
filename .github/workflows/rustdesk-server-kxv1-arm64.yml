@@ -1,0 +1,161 @@
+name: RustDesk server KX-v1 ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/nethunter-rustdesk-local
+    paths:
+      - .github/workflows/rustdesk-server-kxv1-arm64.yml
+      - patches/rustdesk-server-kxv1-hbb-common.patch
+      - patches/rustdesk-server-kxv1-vendored-openssl.patch
+      - docs/RUSTDESK-KXV1-RELAY-ROOT-CAUSE-20261226.md
+      - scripts/verify-rustdesk-server-kxv1-artifact.sh
+
+concurrency:
+  group: rustdesk-server-kxv1-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build pinned KX-v1 hbbs/hbbr (AArch64 musl)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      SERVER_REV: 691a45e851f68fd7144d5936990a7f7eab9278b4
+      HBB_COMMON_REV: 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae
+      TARGET: aarch64-unknown-linux-musl
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - name: Checkout build recipe
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Checkout pinned RustDesk server source
+        uses: actions/checkout@v4
+        with:
+          repository: rustdesk/rustdesk-server
+          ref: 691a45e851f68fd7144d5936990a7f7eab9278b4
+          path: upstream/rustdesk-server
+          submodules: recursive
+
+      - name: Install static ARM64 build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential musl-tools pkg-config cmake autoconf automake libtool perl binutils zip
+          command -v musl-gcc
+          musl-gcc --version | head -1
+
+      - name: Install Rust stable and musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Pin KX-v1 hbb_common and apply the single API move
+        working-directory: upstream/rustdesk-server
+        run: |
+          git -C libs/hbb_common fetch --depth=1 origin "$HBB_COMMON_REV"
+          git -C libs/hbb_common checkout --detach "$HBB_COMMON_REV"
+          test "$(git -C libs/hbb_common rev-parse HEAD)" = "$HBB_COMMON_REV"
+          grep -Fq 'pub const KX_VERSION_LATEST: u32 = 1' libs/hbb_common/src/tcp.rs
+          test -s "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
+          git -C libs/hbb_common apply --check "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
+          git -C libs/hbb_common apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch"
+          git -C libs/hbb_common diff --check
+          git apply "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch"
+          grep -Fq 'hbb_common::rendezvous_proto::IdPk' src/rendezvous_server.rs
+          ! grep -Fq 'hbb_common::message_proto::IdPk' src/rendezvous_server.rs
+          git diff --check
+
+      - name: Verify vendored OpenSSL feature selection
+        working-directory: upstream/rustdesk-server
+        run: |
+          cargo update -p signature@1.5.0 --precise 1.6.4
+          cargo update -p ed25519 --precise 1.5.3
+          cargo tree --target "$TARGET" -e features -i openssl | tee "$RUNNER_TEMP/openssl-features.txt"
+          grep -Fq 'feature "vendored"' "$RUNNER_TEMP/openssl-features.txt"
+          cargo tree --target "$TARGET" -p ed25519 | tee "$RUNNER_TEMP/ed25519-tree.txt"
+          grep -Fq 'ed25519 v1.5.3' "$RUNNER_TEMP/ed25519-tree.txt"
+          grep -Fq 'signature v1.6.4' "$RUNNER_TEMP/ed25519-tree.txt"
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/server-metadata.json"
+          test -s "$RUNNER_TEMP/server-metadata.json"
+
+      - name: Build static ARM64 hbbs and hbbr
+        working-directory: upstream/rustdesk-server
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_BUILD_JOBS: 4
+          OPENSSL_STATIC: "1"
+        run: |
+          rustc --version
+          cargo --version
+          cargo build --release --locked --target "$TARGET" --bin hbbs --bin hbbr
+
+      - name: Run hbb_common KX unit tests
+        working-directory: upstream/rustdesk-server
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_BUILD_JOBS: 4
+          OPENSSL_STATIC: "1"
+        run: |
+          cargo test --locked --target "$TARGET" -p hbb_common --lib tcp::tests:: -- --nocapture
+
+      - name: Verify ABI, static linkage, versions and hashes
+        working-directory: upstream/rustdesk-server
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for bin in hbbs hbbr; do
+            src="target/$TARGET/release/$bin"
+            test -s "$src"
+            readelf -h "$src" | grep -Fq 'AArch64'
+            if readelf -l "$src" | grep -q 'INTERP'; then
+              echo "Unexpected dynamic interpreter in $bin" >&2
+              exit 1
+            fi
+            if readelf -d "$src" 2>/dev/null | grep -q '(NEEDED)'; then
+              echo "Unexpected DT_NEEDED dependency in $bin" >&2
+              exit 1
+            fi
+            install -m 0755 "$src" "dist/$bin"
+          done
+          ./dist/hbbs --version | tee dist/hbbs-version.txt
+          ./dist/hbbr --version | tee dist/hbbr-version.txt
+          cp Cargo.lock dist/server-Cargo.lock
+          cp "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" dist/
+          cp "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch" dist/
+          install -m 0755 "$GITHUB_WORKSPACE/project/scripts/verify-rustdesk-server-kxv1-artifact.sh" dist/
+          {
+            echo "SERVER_SOURCE_REV=$SERVER_REV"
+            echo "HBB_COMMON_REV=$HBB_COMMON_REV"
+            echo "TARGET=$TARGET"
+            echo "RUSTC=$(rustc --version)"
+            echo "CARGO=$(cargo --version)"
+            echo "KX_VERSION_LATEST=$(grep -m1 'KX_VERSION_LATEST' libs/hbb_common/src/tcp.rs | sed 's/^[[:space:]]*//')"
+            echo "IMPORT_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-hbb-common.patch" | awk '{print $1}')"
+            echo "OPENSSL_PATCH_SHA256=$(sha256sum "$GITHUB_WORKSPACE/project/patches/rustdesk-server-kxv1-vendored-openssl.patch" | awk '{print $1}')"
+            echo "OPENSSL=VENDORED_STATIC"
+            echo "ED25519=1.5.3"
+            echo "SIGNATURE=1.6.4"
+            echo "LINKAGE=STATIC_NO_INTERP_NO_DT_NEEDED"
+          } > dist/build-manifest.txt
+          (cd dist && sha256sum hbbs hbbr server-Cargo.lock rustdesk-server-kxv1-hbb-common.patch rustdesk-server-kxv1-vendored-openssl.patch verify-rustdesk-server-kxv1-artifact.sh > SHA256SUMS)
+          bash dist/verify-rustdesk-server-kxv1-artifact.sh dist
+          zip -j -9 dist/rustdesk-server-kxv1-aarch64-musl.zip dist/hbbs dist/hbbr dist/build-manifest.txt dist/SHA256SUMS dist/hbbs-version.txt dist/hbbr-version.txt dist/server-Cargo.lock dist/rustdesk-server-kxv1-hbb-common.patch dist/rustdesk-server-kxv1-vendored-openssl.patch dist/verify-rustdesk-server-kxv1-artifact.sh
+          (cd dist && sha256sum rustdesk-server-kxv1-aarch64-musl.zip > ZIP.sha256)
+          cat dist/build-manifest.txt
+          cat dist/SHA256SUMS
+          cat dist/ZIP.sha256
+
+      - name: Upload KX-v1 ARM64 server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustdesk-server-kxv1-aarch64-musl
+          path: upstream/rustdesk-server/dist/*
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,342 @@
+diff --git a/libs/scrap/src/x11/capturer.rs b/libs/scrap/src/x11/capturer.rs
+index 550bfb3..f8fbf09 100644
+--- a/libs/scrap/src/x11/capturer.rs
++++ b/libs/scrap/src/x11/capturer.rs
+@@ -1,6 +1,6 @@
+ use super::ffi::*;
+ use super::Display;
+-use hbb_common::libc;
++use hbb_common::{libc, log};
+ use std::{io, ptr, slice};
+ 
+ pub struct Capturer {
+@@ -8,7 +8,10 @@ pub struct Capturer {
+     shmid: i32,
+     xcbid: u32,
+     buffer: *const u8,
+-
++    // Android kernels may omit CONFIG_SYSVIPC. In that case shmget returns ENOSYS,
++    // so capture through the core X11 GetImage request instead of MIT-SHM.
++    fallback: Option<Vec<u8>>,
++    fallback_log_state: u8,
+     size: usize,
+     saved_raw_data: Vec<u8>, // for faster compare and copy
+ }
+@@ -16,13 +19,11 @@ pub struct Capturer {
+ impl Capturer {
+     pub fn new(display: Display) -> io::Result<Capturer> {
+         // Calculate dimensions.
+-
+         let pixel_width = display.pixfmt().bytes_per_pixel();
+         let rect = display.rect();
+         let size = (rect.w as usize) * (rect.h as usize) * pixel_width;
+ 
+         // Create a shared memory segment.
+-
+         let shmid = unsafe {
+             libc::shmget(
+                 libc::IPC_PRIVATE,
+@@ -32,20 +33,27 @@ impl Capturer {
+             )
+         };
+ 
++        // Fall back to XCB GetImage on kernels without SysV IPC (including Android),
++        // or when the kernel refuses the shared-memory allocation.
+         if shmid == -1 {
+-            return Err(io::Error::last_os_error());
++            let error = io::Error::last_os_error();
++            log::warn!("SCRAP_X11: shmget failed ({error:?}); selecting XCB GetImage fallback");
++            return Ok(Self::new_fallback(display, size));
+         }
+ 
+         // Attach the segment to a readable address.
+-
+         let buffer = unsafe { libc::shmat(shmid, ptr::null(), libc::SHM_RDONLY) } as *mut u8;
+ 
+         if buffer as isize == -1 {
+-            return Err(io::Error::last_os_error());
++            let error = io::Error::last_os_error();
++            log::warn!("SCRAP_X11: shmat failed ({error:?}); selecting XCB GetImage fallback");
++            unsafe {
++                libc::shmctl(shmid, libc::IPC_RMID, ptr::null_mut());
++            }
++            return Ok(Self::new_fallback(display, size));
+         }
+ 
+         // Attach the segment to XCB.
+-
+         let server = display.server().raw();
+         let xcbid = unsafe { xcb_generate_id(server) };
+         unsafe {
+@@ -57,23 +65,156 @@ impl Capturer {
+             );
+         }
+ 
+-        let c = Capturer {
++        Ok(Capturer {
+             display,
+             shmid,
+             xcbid,
+             buffer,
++            fallback: None,
++            fallback_log_state: 2,
+             size,
+             saved_raw_data: Vec::new(),
+-        };
+-        Ok(c)
++        })
++    }
++
++    fn new_fallback(display: Display, size: usize) -> Capturer {
++        Capturer {
++            display,
++            shmid: -1,
++            xcbid: 0,
++            buffer: ptr::null(),
++            fallback: Some(vec![0; size]),
++            fallback_log_state: 0,
++            size,
++            saved_raw_data: Vec::new(),
++        }
+     }
+ 
+     pub fn display(&self) -> &Display {
+         &self.display
+     }
+ 
+-    fn get_image(&self) {
++    fn get_image(&mut self) -> io::Result<()> {
+         let rect = self.display.rect();
++        if let Some(buffer) = self.fallback.as_mut() {
++            if self.fallback_log_state == 0 {
++                log::warn!(
++                    "SCRAP_X11: XCB GetImage begin root={:#x} rect={}x{}+{}+{} pixfmt={:?} size={} connection_error={}",
++                    self.display.root(), rect.w, rect.h, rect.x, rect.y,
++                    self.display.pixfmt(), self.size,
++                    unsafe { xcb_connection_has_error(self.display.server().raw()) }
++                );
++                self.fallback_log_state = 1;
++            }
++            unsafe {
++                let request = xcb_get_image(
++                    self.display.server().raw(),
++                    XCB_IMAGE_FORMAT_Z_PIXMAP,
++                    self.display.root(),
++                    rect.x,
++                    rect.y,
++                    rect.w,
++                    rect.h,
++                    !0,
++                );
++                let mut error: *mut xcb_generic_error_t = ptr::null_mut();
++                let response =
++                    xcb_get_image_reply(self.display.server().raw(), request, &mut error);
++
++                if !error.is_null() {
++                    let code = (*error).error_code;
++                    libc::free(error as *mut _);
++                    if !response.is_null() {
++                        libc::free(response as *mut _);
++                    }
++                    if self.fallback_log_state < 2 {
++                        log::error!("SCRAP_X11: XCB GetImage failed X11 error={code}");
++                        self.fallback_log_state = 2;
++                    }
++                    return Err(io::Error::new(
++                        io::ErrorKind::Other,
++                        format!("XCB GetImage failed with X11 error {}", code),
++                    ));
++                }
++
++                if response.is_null() {
++                    let connection_error = unsafe {
++                        xcb_connection_has_error(self.display.server().raw())
++                    };
++                    if self.fallback_log_state < 2 {
++                        log::error!("SCRAP_X11: XCB GetImage returned no reply connection_error={connection_error}");
++                        self.fallback_log_state = 2;
++                    }
++                    return Err(io::Error::new(
++                        io::ErrorKind::Other,
++                        "XCB GetImage returned no reply",
++                    ));
++                }
++
++                let data_len = xcb_get_image_data_length(response);
++                let height = rect.h as usize;
++                let row_bytes = (rect.w as usize) * self.display.pixfmt().bytes_per_pixel();
++                if data_len < 0 || height == 0 || (data_len as usize) < self.size
++                    || (data_len as usize) % height != 0
++                {
++                    libc::free(response as *mut _);
++                    if self.fallback_log_state < 2 {
++                        log::error!("SCRAP_X11: invalid XCB image length bytes={data_len} required={} height={height}", self.size);
++                        self.fallback_log_state = 2;
++                    }
++                    return Err(io::Error::new(
++                        io::ErrorKind::UnexpectedEof,
++                        format!(
++                            "XCB GetImage returned {} bytes; need at least {}",
++                            data_len, self.size
++                        ),
++                    ));
++                }
++                let stride = (data_len as usize) / height;
++                if stride < row_bytes {
++                    libc::free(response as *mut _);
++                    if self.fallback_log_state < 2 {
++                        log::error!("SCRAP_X11: invalid XCB image stride stride={stride} row_bytes={row_bytes} height={height}");
++                        self.fallback_log_state = 2;
++                    }
++                    return Err(io::Error::new(
++                        io::ErrorKind::UnexpectedEof,
++                        format!("XCB GetImage stride {} is smaller than row {}", stride, row_bytes),
++                    ));
++                }
++
++                let data = xcb_get_image_data(response);
++                if data.is_null() {
++                    libc::free(response as *mut _);
++                    if self.fallback_log_state < 2 {
++                        log::error!("SCRAP_X11: XCB GetImage returned null pixel data");
++                        self.fallback_log_state = 2;
++                    }
++                    return Err(io::Error::new(
++                        io::ErrorKind::Other,
++                        "XCB GetImage returned a null pixel buffer",
++                    ));
++                }
++
++                for row in 0..height {
++                    ptr::copy_nonoverlapping(
++                        data.add(row * stride),
++                        buffer.as_mut_ptr().add(row * row_bytes),
++                        row_bytes,
++                    );
++                }
++                libc::free(response as *mut _);
++                if self.fallback_log_state == 1 {
++                    log::warn!(
++                        "SCRAP_X11: XCB GetImage frame copied bytes={} required={} stride={} row_bytes={} height={}",
++                        data_len, self.size, stride, row_bytes, height
++                    );
++                    self.fallback_log_state = 2;
++                }
++            }
++            return Ok(());
++        }
++
+         unsafe {
+             let request = xcb_shm_get_image_unchecked(
+                 self.display.server().raw(),
+@@ -89,13 +230,23 @@ impl Capturer {
+             );
+             let response =
+                 xcb_shm_get_image_reply(self.display.server().raw(), request, ptr::null_mut());
++            if response.is_null() {
++                return Err(io::Error::new(
++                    io::ErrorKind::Other,
++                    "XCB MIT-SHM capture returned no reply",
++                ));
++            }
+             libc::free(response as *mut _);
+         }
++        Ok(())
+     }
+ 
+     pub fn frame<'b>(&'b mut self) -> std::io::Result<&'b [u8]> {
+-        self.get_image();
+-        let result = unsafe { slice::from_raw_parts(self.buffer, self.size) };
++        self.get_image()?;
++        let result = match self.fallback.as_ref() {
++            Some(buffer) => buffer.as_slice(),
++            None => unsafe { slice::from_raw_parts(self.buffer, self.size) },
++        };
+         crate::would_block_if_equal(&mut self.saved_raw_data, result)?;
+         Ok(result)
+     }
+@@ -103,13 +254,15 @@ impl Capturer {
+ 
+ impl Drop for Capturer {
+     fn drop(&mut self) {
+-        unsafe {
+-            // Detach segment from XCB.
+-            xcb_shm_detach(self.display.server().raw(), self.xcbid);
+-            // Detach segment from our space.
+-            libc::shmdt(self.buffer as *mut _);
+-            // Destroy the shared memory segment.
+-            libc::shmctl(self.shmid, libc::IPC_RMID, ptr::null_mut());
++        if self.shmid >= 0 {
++            unsafe {
++                // Detach segment from XCB.
++                xcb_shm_detach(self.display.server().raw(), self.xcbid);
++                // Detach segment from our space.
++                libc::shmdt(self.buffer as *mut _);
++                // Destroy the shared memory segment.
++                libc::shmctl(self.shmid, libc::IPC_RMID, ptr::null_mut());
++            }
+         }
+     }
+ }
+diff --git a/libs/scrap/src/x11/ffi.rs b/libs/scrap/src/x11/ffi.rs
+index 370ce78..23ae8ef 100644
+--- a/libs/scrap/src/x11/ffi.rs
++++ b/libs/scrap/src/x11/ffi.rs
+@@ -47,6 +47,26 @@ extern "C" {
+         cookie: xcb_shm_get_image_cookie_t,
+         e: *mut *mut xcb_generic_error_t,
+     ) -> *mut xcb_shm_get_image_reply_t;
++    pub fn xcb_get_image(
++        c: *mut xcb_connection_t,
++        format: u8,
++        drawable: xcb_drawable_t,
++        x: i16,
++        y: i16,
++        width: u16,
++        height: u16,
++        plane_mask: u32,
++    ) -> xcb_get_image_cookie_t;
++
++    pub fn xcb_get_image_reply(
++        c: *mut xcb_connection_t,
++        cookie: xcb_get_image_cookie_t,
++        e: *mut *mut xcb_generic_error_t,
++    ) -> *mut xcb_get_image_reply_t;
++
++    pub fn xcb_get_image_data(reply: *const xcb_get_image_reply_t) -> *const u8;
++
++    pub fn xcb_get_image_data_length(reply: *const xcb_get_image_reply_t) -> i32;
+ 
+     pub fn xcb_randr_get_monitors_unchecked(
+         c: *mut xcb_connection_t,
+@@ -201,6 +221,12 @@ pub struct xcb_shm_get_image_cookie_t {
+     pub sequence: u32,
+ }
+ 
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct xcb_get_image_cookie_t {
++    pub sequence: u32,
++}
++
+ #[repr(C)]
+ #[derive(Clone, Copy)]
+ pub struct xcb_void_cookie_t {
+@@ -236,6 +262,15 @@ pub struct xcb_shm_get_image_reply_t {
+     pub size: u32,
+ }
+ 
++#[repr(C)]
++pub struct xcb_get_image_reply_t {
++    pub response_type: u8,
++    pub depth: u8,
++    pub sequence: u16,
++    pub length: u32,
++    pub visual: xcb_visualid_t,
++}
++
+ #[repr(C)]
+ pub struct xcb_randr_get_monitors_reply_t {
+     pub response_type: u8,
+
+[executed on device: localhost (5983b5e0-bb36-4296-935b-be374fa2f9af)]
