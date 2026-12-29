@@ -34,6 +34,18 @@ grep -Fxq "$TMP/overlay.img" "$TMP/capture"
 grep -Fxq "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh" "$TMP/capture"
 grep -Fxq "$ROOT/scripts/kernelsu-preflight-check-only.sh" "$TMP/capture"
 grep -Fxq '1' "$TMP/capture"
+# Both direct-home and PATH-friendly launchers must be installed identically.
+cmp -s "$ROOT/scripts/nh-disu" "$HOME/nh-disu"
+cmp -s "$ROOT/scripts/nh-disu" "$HOME/bin/nh-disu"
+[ -x "$HOME/nh-disu" ] && [ -x "$HOME/bin/nh-disu" ]
+[ "$(stat -c '%a' "$HOME/nh-disu")" = 700 ]
+[ "$(stat -c '%a' "$HOME/bin/nh-disu")" = 700 ]
+# Re-running with a changed launcher preserves the prior copy before replacement.
+printf '#!/bin/sh\necho stale\n' > "$HOME/nh-disu"
+chmod 700 "$HOME/nh-disu"
+bash "$ROOT/scripts/ksu-services-init.sh" > "$TMP/reinstall.log"
+compgen -G "$HOME/nh-disu.pre-ksu-hosts-dns-kali-*" >/dev/null
+cmp -s "$ROOT/scripts/nh-disu" "$HOME/nh-disu"
 # Enforcing is a hard stop unless the operator explicitly opts in.
 rm -f "$KSU_SERVICES_CAPTURE"
 set +e
@@ -43,4 +55,4 @@ set -e
 [ "$rc" -eq 77 ]
 [ ! -e "$KSU_SERVICES_CAPTURE" ]
 grep -Fq 'BROCCOLI_SETENFORCE_PERMISSIVE=1' "$TMP/enforcing.log"
-echo "KSU_SERVICES_INIT_TEST_PASS: root gate, disabled-module gate, explicit SELinux opt-in, wrapper wiring"
+echo "KSU_SERVICES_INIT_TEST_PASS: root gate, disabled-module gate, explicit SELinux opt-in, both nh-disu install paths and backup"

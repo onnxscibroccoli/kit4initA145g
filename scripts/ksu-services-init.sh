@@ -18,17 +18,25 @@ elif [ ! -e "$HOME_INIT" ]; then
   cp -p "$INIT" "$HOME_INIT"
   chmod 755 "$HOME_INIT"
 fi
+
+# Install the same supported launcher at both requested direct-home path
+# (~/nh-disu) and the conventional ~/bin path. Preserve replaced copies.
+install_nh_disu() {
+  local destination="$1"
+  if [ -f "$destination" ] && ! cmp -s "$SCRIPT_DIR/nh-disu" "$destination"; then
+    cp -p "$destination" "$destination.pre-ksu-hosts-dns-kali-$(date +%Y%m%d%H%M%S)"
+    install -m 700 "$SCRIPT_DIR/nh-disu" "$destination"
+  elif [ ! -e "$destination" ]; then
+    install -m 700 "$SCRIPT_DIR/nh-disu" "$destination"
+  elif [ ! -x "$destination" ]; then
+    chmod 700 "$destination"
+  fi
+}
+install_nh_disu "$HOME/nh-disu"
 BIN_DIR="$HOME/bin"
-NH_DISU="$BIN_DIR/nh-disu"
 mkdir -p "$BIN_DIR"
-if [ -f "$NH_DISU" ] && ! cmp -s "$SCRIPT_DIR/nh-disu" "$NH_DISU"; then
-  cp -p "$NH_DISU" "$NH_DISU.pre-ksu-hosts-dns-kali-$(date +%Y%m%d%H%M%S)"
-  cp -p "$SCRIPT_DIR/nh-disu" "$NH_DISU"
-  chmod 700 "$NH_DISU"
-elif [ ! -e "$NH_DISU" ]; then
-  cp -p "$SCRIPT_DIR/nh-disu" "$NH_DISU"
-  chmod 700 "$NH_DISU"
-fi
+install_nh_disu "$BIN_DIR/nh-disu"
+
 [ -x "$SU_BIN" ] || { echo "KernelSU su binary unavailable" >&2; exit 69; }
 ROOT_PROBE="$(timeout 8 "$SU_BIN" -M -c 'id -u; id -Z' 2>&1)" || {
   echo "KernelSU root verification failed: $ROOT_PROBE" >&2; exit 77;
@@ -68,4 +76,5 @@ export BROCCOLI_DNS_START="$SCRIPT_DIR/start-broccoli-dns-ksu-aware.sh"
 export BROCCOLI_KSU_PREFLIGHT="$SCRIPT_DIR/kernelsu-preflight-check-only.sh"
 export KSU_SKIP_SUI_CHECK=1
 echo "KSU_SERVICES_PREFLIGHT_PASS: root verified; Sui/NeoZygisk remain disabled; SELinux=$MODE"
+echo "KALI_LAUNCHERS_INSTALLED: $HOME/nh-disu $HOME/bin/nh-disu"
 exec "$BASH" "$INIT"
