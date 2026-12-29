@@ -40,6 +40,12 @@ read_starttime() { read_starttime_from "$PROC_ROOT" "$1"; }
 read_boot_id() { cat "$BOOT_ID_FILE" 2>/dev/null; }
 state_value() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 valid_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+valid_score() {
+  case "$1" in
+    -[0-9]*|[0-9]*) [ "$1" -ge -1000 ] && [ "$1" -le 1000 ] ;;
+    *) return 1 ;;
+  esac
+}
 valid_adj() {
   case "$1" in
     -[0-9]*) [ "$1" -ge -1000 ] && [ "$1" -le -1 ] ;;
@@ -154,7 +160,7 @@ restore_pid() {
   protected="$(state_value "$file" protected_adj)"
   [ -n "$protected" ] || protected="$PROTECT_ADJ"
   current="$(read_adj "$pid" 2>/dev/null || true)"
-  if valid_uint "$original" && valid_adj "$protected" && [ "$current" = "$protected" ] && [ -w "$PROC_ROOT/$pid/oom_score_adj" ]; then
+  if valid_score "$original" && valid_adj "$protected" && [ "$current" = "$protected" ] && [ -w "$PROC_ROOT/$pid/oom_score_adj" ]; then
     printf '%s\n' "$original" > "$PROC_ROOT/$pid/oom_score_adj" 2>/dev/null || true
     log "RESTORED pid=$pid oom_score_adj=$original"
   else
