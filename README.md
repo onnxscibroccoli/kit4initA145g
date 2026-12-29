@@ -686,3 +686,8 @@ The helper refuses to bind unless the Android source matches the approved
 SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
 It does not replace the approved source, rewrite Kali's resolver, or bypass
 Broccoli DNS integrity checks.
+
+
+## Android app/process reliability
+
+The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
