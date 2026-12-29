@@ -1,4 +1,5 @@
 name: Termux Kali launcher and DISU relay regression
+# Pin the previously accepted PRoot/DISU path and the manual DirtyInit init-domain gate.
 
 on:
   push:
