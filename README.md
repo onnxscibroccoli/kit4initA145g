@@ -132,6 +132,24 @@ The recovery helper now reads protected PID evidence through the already-verifie
 
 Detailed evidence and the exact recovery procedure are in [DISU broker entrypoint regression and recovery](docs/DISU-BROKER-ENTRYPOINT-REGRESSION-20261229.md). Live broker restart, Kali `su -c id`, and XFCE launcher acceptance remain pending until the RDC device session is available; no success is inferred from static tests.
 
+## Kali XFCE desktop launchers — Termux/PRoot boundary
+
+The launcher files are installed inside the Kali XFCE guest, but the repository is stored in Termux on Android. kit-nethunter binds the Android filesystem at /android inside PRoot; the installer therefore locates the checked-in desktop entries at /android/data/data/com.termux/files/home/kit4initA145g/desktop (or accepts KIT_NH_GUEST_DESKTOP as an explicit override).
+
+The two desktop actions have different execution boundaries:
+
+- Kali Terminal runs /bin/bash --login in the already-running Kali guest. It must not call termux-kali-shell, nh-disu, or kit-nethunter from inside XFCE; doing so would attempt to start a second PRoot session from within the first guest.
+- Android Root Terminal invokes /android/data/local/tmp/disu/bin/su and sets DISU_SOCKET=/android/data/local/tmp/disu/su.sock. This is the Android-host DISU broker exposed through the PRoot /android bind, not a guest-local /data/local/tmp path.
+
+After ~/init has restored KSU/DISU and the supported disu-proot guest is running with XFCE, install the launchers from the Kali guest:
+
+    bash /android/data/data/com.termux/files/home/kit4initA145g/scripts/setup-xfce-kali-dock.sh
+    bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-termux-kali-launchers.sh
+
+The installer validates the two .desktop files when desktop-file-validate is available. Pin Kali Terminal through XFCE Panel > Add New Items > Launcher, then move it to the leftmost position. Panel plugin IDs and existing panel XML are installation-specific, so the script deliberately does not rewrite panel configuration.
+
+Static launcher regression tests are in tests/test-termux-kali-launchers.sh. A live GUI launch and an Android-root DISU shell acceptance test require an active Kali XFCE session and remain NOT_PROVEN until exercised on-device.
+
 ## Termux command-line operation
 
 The supported operator workflow is Termux CLI first. DISU is not limited to the Manager APK: the repository builds and documents a command-line `su` shim and `disu-ctl` client. The Manager is an optional approval/management UI; it does not replace the CLI or bypass broker authorization.
