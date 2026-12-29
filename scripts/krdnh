@@ -137,6 +137,8 @@ sv_available() { command -v sv >/dev/null 2>&1; }
 svc_dir() { printf '%s/rustdesk-%s' "$SVDIR" "$1"; }
 svc_supervised() { [ -d "$(svc_dir "$1")/supervise" ] && sv_available; }
 svc_gated() { grep -Fq 'authorized_boot_id' "$(svc_dir "$1")/run" 2>/dev/null; }
+svc_running() { sv status "$(svc_dir "$1")" 2>&1 | grep -q '^run:'; }
+relay_ready() { svc_running "$1" && port_up "$2"; }
 boot_authorized() {
   local cur auth
   cur="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
@@ -177,14 +179,14 @@ ensure_relay() { # ensure_relay hbbs|hbbr port
     say "NEXT_STEP=run ~/rust-init start after manual KSU root verification"
     return 1
   fi
-  if port_up "$port"; then say "${name^^}=ALREADY_RUNNING port=$port"; return 0; fi
+  if relay_ready "$name" "$port"; then say "${name^^}=ALREADY_RUNNING via=runit port=$port"; return 0; fi
   if [ "$MODE" = dry-run ]; then
     say "DRY_RUN: rm -f $(svc_dir "$name")/down; sv up $(svc_dir "$name"); wait for port $port"
     return 0
   fi
   rm -f "$(svc_dir "$name")/down"
   sv up "$(svc_dir "$name")" >/dev/null 2>&1 || true
-  if wait_for port_up "$port"; then say "${name^^}=READY via=runit port=$port"; return 0; fi
+  if wait_for relay_ready "$name" "$port"; then say "${name^^}=READY via=runit port=$port"; return 0; fi
   say "${name^^}=RUNIT_NOT_READY port=$port (direct fallback disabled)"
   return 1
 }
@@ -293,8 +295,9 @@ stop_relay() { # stop_relay hbbs|hbbr port
 # ---------------------------------------------------------------- status
 
 st_relay() {
-  if port_up "$2"; then say "$1=RUNNING port=$2"; return 0; fi
-  say "$1=STOPPED port=$2"; return 1
+  local name="${1,,}"
+  if svc_running "$name" && port_up "$2"; then say "$1=RUNNING via=runit port=$2"; return 0; fi
+  say "$1=NOT_READY port=$2"; return 1
 }
 
 print_status() {

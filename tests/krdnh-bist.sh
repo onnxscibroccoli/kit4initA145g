@@ -36,6 +36,8 @@ cat >"$MOCK/sv" <<'MOCK'
 #!/data/data/com.termux/files/usr/bin/bash
 action="$1"; service="$2"
 case "$service:$action" in
+  */rustdesk-hbbs:status) [ -e "$KRDNH_TEST_PORTS/21116" ] && { echo "run: $service (pid 101)"; exit 0; } || { echo "down: $service"; exit 1; } ;;
+  */rustdesk-hbbr:status) [ -e "$KRDNH_TEST_PORTS/21117" ] && { echo "run: $service (pid 102)"; exit 0; } || { echo "down: $service"; exit 1; } ;;
   */rustdesk-hbbs:up) touch "$KRDNH_TEST_PORTS/21116" ;;
   */rustdesk-hbbr:up) touch "$KRDNH_TEST_PORTS/21117" ;;
   */rustdesk-hbbs:down) rm -f "$KRDNH_TEST_PORTS/21116" ;;

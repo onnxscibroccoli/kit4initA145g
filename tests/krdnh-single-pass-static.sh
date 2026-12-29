@@ -19,6 +19,8 @@ fi
 grep -Fq 'direct fallback disabled' "$SCRIPT"
 grep -Fq 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' "$SCRIPT"
 grep -Fq 'svc_supervised "$name"' "$SCRIPT"
+grep -Fq 'relay_ready "$name" "$port"' "$SCRIPT"
+grep -Fq 'svc_running "$name"' "$SCRIPT"
 # --restart must not stop the desktop behind runit's back.
 if grep -A5 -F 'if [ "$MODE" = restart ]; then' "$SCRIPT" | grep -Eq 'stop_server|stop_xvnc'; then
   echo '--restart must not stop the runit-owned desktop' >&2
