@@ -1,0 +1,37 @@
+name: KRDNH startup safety
+on:
+  push:
+    branches:
+      - main
+      - 'integration/**'
+      - 'fix/**'
+    paths:
+      - 'scripts/krdnh'
+      - 'scripts/nethunter-rustdesk-start.sh'
+      - 'scripts/rust-init'
+      - 'scripts/firefox-kali'
+      - 'scripts/termux-services/commander/run'
+      - 'tests/test-krdnh-startup-safety.sh'
+      - '.github/workflows/test-krdnh-startup-safety.yml'
+  pull_request:
+    paths:
+      - 'scripts/krdnh'
+      - 'scripts/nethunter-rustdesk-start.sh'
+      - 'scripts/rust-init'
+      - 'scripts/firefox-kali'
+      - 'scripts/termux-services/commander/run'
+      - 'tests/test-krdnh-startup-safety.sh'
+      - '.github/workflows/test-krdnh-startup-safety.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  startup-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate KRDNH and Android navigation safety
+        run: bash tests/test-krdnh-startup-safety.sh
