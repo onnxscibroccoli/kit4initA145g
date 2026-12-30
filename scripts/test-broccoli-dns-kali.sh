@@ -34,6 +34,8 @@ grep -Fq 'bash "$SCRIPT_DIR/start-dnsmasq.sh"' "$ROOT/scripts/start-broccoli-dns
 ! grep -Fq 'bash "$ROOT/start-dnsmasq.sh"' "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
 bash -n "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
 bash -n "$ROOT/scripts/start-dnsproxy.sh"
+bash -n "$ROOT/scripts/test-dnsproxy-doh-listener.sh"
+bash "$ROOT/scripts/test-dnsproxy-doh-listener.sh"
 bash -n "$ROOT/scripts/start-dnsmasq.sh"
 bash -n "$ROOT/scripts/install-broccoli-dns-runit.sh"
 ! grep -Fq 'tls://dns.google' "$ROOT/scripts/start-dnsproxy.sh"
