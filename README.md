@@ -2,6 +2,30 @@
 
 Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 temporary root) on Samsung Galaxy A14 series, focused on **SM-A146U** (Galaxy A14 5G Verizon) and related **A145G** variants.
 
+## Current integration status — 2026-12-30
+
+The current integration branch is still under review; PR #23 is a draft. Its
+baseline source commit passed the DISU native/Manager, OOM-guard and launcher
+GitHub Actions workflows. The later test/workflow cleanup commits are recorded
+in [the integration evidence report](docs/FIREFOX-DISU-BOOTSTRAP-INTEGRATION-20261230.md)
+and still need fresh CI evidence.
+
+**Important `~/krdnh` distinction:** this integration branch currently carries
+the PR #22 version of `scripts/krdnh`. The separate [PR #17 single-pass
+recovery branch](https://github.com/onnxscibroccoli/kit4initA145g/pull/17)
+contains a materially different script that internally refreshes current-boot
+KSU authorization before starting the canonical supervisor. The two scripts
+and their BIST suites have not yet been reconciled. Do not assume the PR #17
+single-pass behavior is present in this branch.
+
+Live device acceptance is still pending because RDC reports the handset online
+but its command requests remain pending. The live DISU broker, post-broker
+Firefox/RustDesk coexistence, sustained memory-pressure stability, and physical
+reboot persistence remain `NOT_PROVEN`. Samsung One UI's **Lock Home screen
+layout** setting is also not yet confirmed disabled; it is separate from the
+Kali XFCE panel launchers and must be changed in the One UI launcher settings.
+
+
 ## Manual authenticated desktop initialization — `~/initrdknh`
 
 `~/initrdknh` is an operator-invoked post-authentication entrypoint, not an Android boot receiver or Termux:Boot hook. It preserves the existing `~/init` and `~/rust-init` entrypoints. The `check`, `status`, and `stop` actions do not start the desktop. Only an explicit `start` action runs the existing `~/init` bootstrap and then authorizes the RustDesk rendezvous (`hbbs`), relay (`hbbr`), and Kali desktop supervisors for the current kernel boot ID. The runit service wrappers may be supervised while waiting, but the network daemons remain stopped until the marker matches the current boot. Revoking the marker stops the daemons; the marker is invalid after reboot.
