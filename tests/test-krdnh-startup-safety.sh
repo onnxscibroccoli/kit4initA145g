@@ -126,7 +126,8 @@ grep -Fq 'xdotool type --clearmodifiers --delay 25' scripts/firefox-kali || {
 
 # A single RDC recovery entrypoint must hand ownership to runit rather than
 # starting another npm/npx client from an interactive shell.
-grep -q 'sv.*restart.*commander' scripts/rdc || {
+grep -q 'SERVICE=.*var/service/commander' scripts/rdc &&
+  grep -Fq 'sv" restart "$SERVICE"' scripts/rdc || {
   echo "FAIL: rdc recovery does not restart the supervised Commander service" >&2
   exit 1
 }
