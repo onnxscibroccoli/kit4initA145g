@@ -13,13 +13,13 @@ REMOTE=/data/local/tmp/apply-v4-production.sh
 [ -x "$RELAY" ] && [ -x "$DEXEC" ] && [ -x "$SU_BIN" ] || {
   echo "KSU-aware DNS relay wrappers are missing" >&2; exit 69;
 }
-[ -x "$ROOT/start-dnsproxy.sh" ] && [ -x "$ROOT/start-dnsmasq.sh" ] || {
+[ -x "$SCRIPT_DIR/start-dnsproxy.sh" ] && [ -x "$SCRIPT_DIR/start-dnsmasq.sh" ] || {
   echo "Broccoli DNS resolver scripts are missing" >&2; exit 69;
 }
 # These two daemons must remain UID 10347 so the OUTPUT redirect exempts only
 # the resolver itself and cannot create an upstream DNS loop.
-bash "$ROOT/start-dnsproxy.sh"
-bash "$ROOT/start-dnsmasq.sh"
+bash "$SCRIPT_DIR/start-dnsproxy.sh"
+bash "$SCRIPT_DIR/start-dnsmasq.sh"
 # The Kali port-53 listener uses the authorized DISU su shim and DirtyInit.
 "$SU_BIN" -c "export HOME=$HOME PREFIX=${PREFIX:-/data/data/com.termux/files/usr} PATH=${PREFIX:-/data/data/com.termux/files/usr}/bin:/system/bin:/system/xbin DISU_ADMIN_UID=10347 DISU_CTL=/data/local/tmp/disu/bin/disu-ctl; exec $BASH_BIN $KALI_SCRIPT"
 # Stage and execute the dedicated netd firewall helper through the correct
