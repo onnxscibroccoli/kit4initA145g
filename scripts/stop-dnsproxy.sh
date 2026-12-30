@@ -6,10 +6,10 @@ ROOT="$HOME/broccoli-dns"
 BIN="$ROOT/bin/linux-arm64/dnsproxy"
 PIDFILE="$ROOT/run/dnsproxy.pid"
 LOG="$ROOT/logs/dnsproxy-doh.log"
-CERT="$PREFIX/etc/tls/cert.pem"
+PREFIX_ROOT="${PREFIX:-/data/data/com.termux/files/usr}"
+CERT="$PREFIX_ROOT/etc/tls/cert.pem"
 PROC_ROOT="${BROCCOLI_PROC_ROOT:-/proc}"
 SERVICE_UID="${BROCCOLI_DNS_SERVICE_UID:-$(id -u)}"
-PREFIX_ROOT="${PREFIX:-/data/data/com.termux/files/usr}"
 RUN_SERVICE_DIR="$PREFIX_ROOT/var/service/broccoli-dnsproxy"
 
 listener_pid() {
