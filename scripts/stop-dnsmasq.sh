@@ -102,7 +102,16 @@ if [ -n "$SUPERVISOR_PID" ] && [ "$PARENT_PID" = "$SUPERVISOR_PID" ]; then
   echo "dnsmasq is owned by the runit supervisor; use sv down, not the manual stop helper" >&2
   exit 78
 fi
-PARENT_CMDLINE="$(tr '\0' ' ' < "$PROC_ROOT/$PARENT_PID/cmdline" 2>/dev/null || true)"
+PARENT_CMDLINE_FILE="$PROC_ROOT/$PARENT_PID/cmdline"
+[ -r "$PARENT_CMDLINE_FILE" ] || {
+  echo "dns process parent command line is not inspectable; refusing to signal" >&2
+  exit 78
+}
+PARENT_CMDLINE="$(tr '\0' ' ' < "$PARENT_CMDLINE_FILE" 2>/dev/null || true)"
+[ -n "$PARENT_CMDLINE" ] || {
+  echo "dns process parent command line is empty; refusing to signal" >&2
+  exit 78
+}
 case "$PARENT_CMDLINE" in
   *"/runsv "*"$RUN_SERVICE_DIR"*|*"/runsv"*"broccoli-dnsmasq"*)
     echo "dnsmasq parent is the runit supervisor; use sv down, not the manual stop helper" >&2
