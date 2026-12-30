@@ -11,7 +11,8 @@ SERVICE_UID="${BROCCOLI_DNS_SERVICE_UID:-$(id -u)}"
 PREFIX_ROOT="${PREFIX:-/data/data/com.termux/files/usr}"
 DNSMASQ_BIN="${BROCCOLI_DNSMASQ_BIN:-/system/bin/dnsmasq}"
 TERMUX_DNSMASQ_BIN="${BROCCOLI_TERMUX_DNSMASQ_BIN:-$PREFIX_ROOT/bin/dnsmasq}"
-RUN_SERVICE_PID="$PREFIX_ROOT/var/service/broccoli-dnsmasq/supervise/pid"
+RUN_SERVICE_DIR="$PREFIX_ROOT/var/service/broccoli-dnsmasq"
+RUN_SERVICE_SUPERVISOR_PIDFILE="$RUN_SERVICE_DIR/supervise/pid"
 
 clear_pid_state() {
   rm -f "$PIDFILE" "$BOOTFILE"
@@ -91,10 +92,23 @@ case "$LIVE_EXE" in
     ;;
 esac
 
-if [ -r "$RUN_SERVICE_PID" ] && [ "$(cat "$RUN_SERVICE_PID" 2>/dev/null || true)" = "$PID" ]; then
+PARENT_PID="$(awk '$1 == "PPid:" {print $2; exit}' "$PROC_ROOT/$PID/status" 2>/dev/null || true)"
+[ -n "$PARENT_PID" ] && [[ "$PARENT_PID" =~ ^[0-9]+$ ]] || {
+  echo "dnsmasq parent process is not inspectable; refusing to signal" >&2
+  exit 78
+}
+SUPERVISOR_PID="$(cat "$RUN_SERVICE_SUPERVISOR_PIDFILE" 2>/dev/null || true)"
+if [ -n "$SUPERVISOR_PID" ] && [ "$PARENT_PID" = "$SUPERVISOR_PID" ]; then
   echo "dnsmasq is owned by the runit supervisor; use sv down, not the manual stop helper" >&2
   exit 78
 fi
+PARENT_CMDLINE="$(tr '\0' ' ' < "$PROC_ROOT/$PARENT_PID/cmdline" 2>/dev/null || true)"
+case "$PARENT_CMDLINE" in
+  *"/runsv "*"$RUN_SERVICE_DIR"*|*"/runsv"*"broccoli-dnsmasq"*)
+    echo "dnsmasq parent is the runit supervisor; use sv down, not the manual stop helper" >&2
+    exit 78
+    ;;
+esac
 
 kill -TERM "$PID"
 for i in $(seq 1 20); do
