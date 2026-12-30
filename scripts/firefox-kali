@@ -30,19 +30,46 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1
 export MOZ_DISABLE_RDD_SANDBOX=1
 export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 
+verify_example_domain() {
+  [ "$#" -gt 0 ] && [ "$1" = "https://example.com" ] || return 0
+  i=0
+  TITLE=""
+  while [ "$i" -lt 15 ]; do
+    TITLE="$(/usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xprop -id "$WID" WM_NAME 2>/dev/null || true)"
+    case "$TITLE" in
+      *"Example Domain"*)
+        echo "FIREFOX_NETWORK=READY title=Example_Domain"
+        return 0
+        ;;
+    esac
+    sleep 1
+    i=$((i + 1))
+  done
+  echo "FIREFOX_NETWORK=FAIL title=$TITLE" >&2
+  return 1
+}
+
 if pgrep -x firefox-esr >/dev/null 2>&1; then
   WID=""
   i=0
   while [ "$i" -lt 8 ]; do
-    WID="$(/usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/timeout 2 /usr/bin/xdotool search --onlyvisible --class firefox-esr 2>/dev/null | tail -n 1 || true)"
+    # Search all Firefox windows, not only mapped ones. A minimized Firefox
+    # window is still the user's browser and must be restored, not abandoned.
+    for candidate in $(/usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/timeout 2 /usr/bin/xdotool search --class firefox-esr 2>/dev/null || true); do
+      if /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xwininfo -id "$candidate" 2>/dev/null |
+        /usr/bin/awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w >= 640 && h >= 400)}'; then
+        WID="$candidate"
+      fi
+    done
     [ -n "$WID" ] && break
     sleep 1
     i=$((i + 1))
   done
   if [ -z "$WID" ]; then
-    echo "Firefox is running but its X11 window is not visible yet." >&2
+    echo "Firefox is running but no browser-sized X11 window was found." >&2
     exit 1
   fi
+  /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowmap "$WID" 2>/dev/null || true
   /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowactivate --sync "$WID" 2>/dev/null || true
   /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowraise "$WID" 2>/dev/null || true
   /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowfocus "$WID" 2>/dev/null || true
@@ -50,7 +77,9 @@ if pgrep -x firefox-esr >/dev/null 2>&1; then
     /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool key --clearmodifiers ctrl+l
     /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool type --clearmodifiers --delay 1 "$1"
     /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool key --clearmodifiers Return
+    verify_example_domain "$1"
   fi
+  echo "FIREFOX_WINDOW=RESTORED id=$WID"
   exit 0
 fi
 
@@ -65,4 +94,26 @@ fi
   MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 \
   /usr/bin/firefox-esr --no-remote --new-instance --profile "$PROFILE" --new-window "$@" \
   >"$BROWSER_HOME/firefox-kali-launch.log" 2>&1 </dev/null &
-exit 0
+# Do not report success until a browser-sized X11 window exists and is raised.
+i=0
+while [ "$i" -lt 20 ]; do
+  WID=""
+  for candidate in $(/usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/timeout 2 /usr/bin/xdotool search --class firefox-esr 2>/dev/null || true); do
+    if /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xwininfo -id "$candidate" 2>/dev/null |
+      /usr/bin/awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w >= 640 && h >= 400)}'; then
+      WID="$candidate"
+    fi
+  done
+  if [ -n "$WID" ]; then
+    /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowmap "$WID" 2>/dev/null || true
+    /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowactivate --sync "$WID" 2>/dev/null || true
+    /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowraise "$WID" 2>/dev/null || true
+    verify_example_domain "$1"
+    echo "FIREFOX_WINDOW=STARTED id=$WID"
+    exit 0
+  fi
+  sleep 1
+  i=$((i + 1))
+done
+echo "Firefox did not create a browser-sized X11 window within 20 seconds." >&2
+exit 1

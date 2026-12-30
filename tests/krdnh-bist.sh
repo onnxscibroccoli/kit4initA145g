@@ -68,12 +68,33 @@ EOF
   cat >"$MOCK/mount" <<'EOF'
 #!/usr/bin/env bash
 echo "MOUNT $*" >>"$KRDNH_TEST_LOG"
-target="${*: -1}"
+target="$(printf '%s\n' "$@" | tail -n 1)"
 fstype=none
+opts=""
 prev=""
-for a in "$@"; do [ "$prev" = "-t" ] && fstype="$a"; prev="$a"; done
+for a in "$@"; do
+  case "$prev" in
+    -t) fstype="$a" ;;
+    -o) opts="$a" ;;
+  esac
+  prev="$a"
+done
+if [[ "$opts" == remount,* ]]; then
+  # Model an in-place remount: replace the existing mount record rather than
+  # adding another devpts instance.
+  opts="$(printf '%s' "$opts" | sed 's/^remount,//')"
+  tmp="$KRDNH_TEST_MOUNTS.tmp"
+  awk -v target="$target" '$2 != target {print}' "$KRDNH_TEST_MOUNTS" >"$tmp"
+  mv "$tmp" "$KRDNH_TEST_MOUNTS"
+  fstype=devpts
+  opts="rw,$opts"
+elif [ "$fstype" = devpts ]; then
+  opts="rw,$opts"
+else
+  [ -n "$opts" ] || opts=rw
+fi
 [ "$fstype" = none ] && fstype=bind
-printf '%s %s %s rw 0 0\n' "$fstype" "$target" "$fstype" >>"$KRDNH_TEST_MOUNTS"
+printf '%s %s %s %s 0 0\n' "$fstype" "$target" "$fstype" "$opts" >>"$KRDNH_TEST_MOUNTS"
 EOF
 
   cat >"$MOCK/chroot" <<'EOF'
@@ -157,7 +178,7 @@ mark_running() {
   touch "$STATE/x11" "$STATE/rdserver" "$STATE/hbbs" "$STATE/hbbr" "$PORTS/21116" "$PORTS/21117"
   printf 'proc %s/proc proc rw 0 0\n' "$ROOTFS" >>"$MOUNTS"
   printf 'sysfs %s/sys sysfs rw 0 0\n' "$ROOTFS" >>"$MOUNTS"
-  printf 'devpts %s/dev/pts devpts rw,newinstance 0 0\n' "$ROOTFS" >>"$MOUNTS"
+  printf 'devpts %s/dev/pts devpts rw,newinstance,mode=620,ptmxmode=666,gid=5 0 0\n' "$ROOTFS" >>"$MOUNTS"
   ln -sfn pts/ptmx "$ROOTFS/dev/ptmx"
 }
 
@@ -248,7 +269,7 @@ if grep -Eq "MOUNT .* /dev( |$)|MOUNT .* /dev/pts( |$)" "$LOG"; then fail "mount
 if run_krdnh >"$TMP/warm.out" 2>&1; then pass "warm run exit 0"; else fail "warm run exit"; sed 's/^/    | /' "$TMP/warm.out" >&2; fi
 assert_has "$TMP/warm.out" "HBBS=ALREADY_RUNNING" "warm run keeps hbbs"
 assert_has "$TMP/warm.out" "HBBR=ALREADY_RUNNING" "warm run keeps hbbr"
-assert_has "$TMP/warm.out" "DEVPTS=ALREADY_MOUNTED" "warm run keeps devpts"
+assert_has "$TMP/warm.out" "DEVPTS=OPTIONS_VERIFIED" "warm run keeps valid devpts options"
 assert_has "$TMP/warm.out" "PTMX=ALREADY_LINKED" "warm run keeps ptmx"
 assert_has "$TMP/warm.out" "XVNC_1=ALREADY_RUNNING" "warm run keeps Xvnc :1"
 assert_has "$TMP/warm.out" "RUSTDESK_SERVER=ALREADY_RUNNING" "warm run keeps rustdesk --server"
@@ -259,6 +280,19 @@ assert_not "$LOG" "vncserver" "warm run does not restart Xvnc"
 assert_not "$LOG" "KILL" "warm run kills nothing"
 assert_not "$LOG" "STOP_XFCE" "warm run stops no desktop"
 [ "$(grep -c " $ROOTFS/dev/pts " "$MOUNTS")" = 1 ] && pass "devpts mounted once" || fail "devpts duplicated"
+
+# ---------------------------------------------------------------- remount unusable inherited devpts in place
+new_fixture
+mark_running
+sed -i 's/rw,newinstance,mode=620,ptmxmode=666,gid=5/rw,mode=600,ptmxmode=000,gid=5/' "$MOUNTS"
+: >"$LOG"
+if run_krdnh >"$TMP/remount.out" 2>&1; then pass "bad devpts options repaired"; else fail "bad devpts repair exit"; sed 's/^/    | /' "$TMP/remount.out" >&2; fi
+assert_has "$TMP/remount.out" "DEVPTS=RECONFIGURING_EXISTING_MOUNT options=rw,mode=600,ptmxmode=000,gid=5" "detects inherited bad devpts options"
+assert_has "$TMP/remount.out" "DEVPTS=REPAIRED mode=620 ptmxmode=666 gid=5" "reports devpts remount repair"
+assert_has "$LOG" "MOUNT -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts" "remounts existing devpts in place"
+assert_not "$LOG" "MOUNT -t devpts" "does not create a duplicate devpts instance during repair"
+[ "$(grep -c " $ROOTFS/dev/pts " "$MOUNTS")" = 1 ] && pass "remount preserves one devpts instance" || fail "remount duplicated devpts"
+assert_has "$TMP/remount.out" "KRDNH_STATUS=READY" "repaired devpts restores ready status"
 
 # ---------------------------------------------------------------- status running (read-only)
 before="$(snapshot)"
@@ -278,7 +312,7 @@ assert_has "$TMP/restart.out" "HBBR=STOPPED" "restart stops hbbr"
 assert_has "$LOG" "START_hbbs" "restart starts hbbs again"
 assert_has "$LOG" "START_hbbr" "restart starts hbbr again"
 assert_has "$LOG" "vncserver :1 -localhost" "restart starts Xvnc again"
-assert_has "$TMP/restart.out" "DEVPTS=ALREADY_MOUNTED" "restart keeps devpts"
+assert_has "$TMP/restart.out" "DEVPTS=OPTIONS_VERIFIED" "restart keeps valid devpts options"
 assert_has "$TMP/restart.out" "PTMX=ALREADY_LINKED" "restart keeps ptmx"
 assert_not "$LOG" "MOUNT " "restart does not touch mounts"
 assert_has "$TMP/restart.out" "KRDNH_STATUS=READY" "restart ends READY"

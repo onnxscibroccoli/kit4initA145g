@@ -786,3 +786,19 @@ Live LMKD, RustDesk listener/firewall, and Firefox diagnostics are tracked in [t
 ## Kali desktop launchers and reboot recovery
 
 The canonical Kali desktop start reconciles Firefox's Xauthority/profile ownership plus the Firefox, Kali Terminal, and Android Root Terminal launchers. `krdnh` now validates devpts PTY permissions and remounts inherited mounts in place when options are unusable. See [Kali desktop launcher reboot reliability](docs/KALI-DESKTOP-LAUNCHER-REBOOT-RELIABILITY-20261229.md). After the normal KSU reattach, the supported sequence remains `~/init` followed by `~/krdnh`.
+
+
+## Firefox online-state and automatic startup correction — 2026-12-29
+
+Firefox's PRoot profile now pins network.manage-offline-status=false and network.online=true. A fresh-profile A/B test rendered Example Domain while the same Kali UID's DNS and HTTPS probes passed, isolating the browser failure to Firefox offline/link-state handling rather than Android routing or TLS. The canonical desktop start now performs a Kali-UID HTTPS preflight, opens Firefox, and waits for the page title before reporting READY. The launcher also restores minimized Firefox windows. See docs/KALI-DESKTOP-LAUNCHER-REBOOT-RELIABILITY-20261229.md.
+
+The current-boot Broccoli DNS service marker was separately found stale while SELinux was Enforcing. This change does not silently change SELinux or claim the filtering DNS stack is active; that remains an explicitly gated init task.
+
+
+## Final Firefox browser acceptance — 2026-12-30
+
+Firefox's PRoot offline/link-state issue is now VERIFIED_BY_EXECUTION on the live SM-A146U desktop. The Kali UID 100000 profile pins network.manage-offline-status=false, network.online=true, direct connection (network.proxy.type=0), and the tested system resolver (network.trr.mode=5). The canonical ~/init → ~/krdnh path runs a certificate-verified HTTPS preflight, opens/restores Firefox at https://example.com, and waits for the rendered Example Domain window title before reporting READY. Firefox remained running after ~/krdnh exited, and live X11 windows showed rendered Google/Example Domain content. No network toggle or manual proxy setting is needed.
+
+The previous GitHub BIST failure was in the devpts test fixture, not the device mount path. The hermetic fixture now models valid devpts options and verifies an inherited mode=600,ptmxmode=000 mount is remounted in place without creating a duplicate. Local Kali PRoot results: KRDNH_BIST=PASS and ALL_TESTS_PASSED; GitHub CI must be rerun on the pushed commit before CI is called green. Physical handset reboot acceptance remains NOT_PROVEN.
+
+The Android Root Terminal is a separate DISU-dependent feature. Its broker socket was unavailable on this boot while SELinux was Enforcing; this Firefox repair did not bypass the broker, relax its default-deny policy, or claim that terminal path is functional.

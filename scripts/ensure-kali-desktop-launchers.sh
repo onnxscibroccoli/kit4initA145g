@@ -34,6 +34,10 @@ if [ "${KALI_LAUNCHER_TEST:-0}" != 1 ]; then chown 100000:100000 "$XAUTH"; fi
 USER_JS="$PROFILE/user.js"
 : >> "$USER_JS"
 for pref in \
+  'user_pref("network.manage-offline-status", false);' \
+  'user_pref("network.online", true);' \
+  'user_pref("network.proxy.type", 0);' \
+  'user_pref("network.trr.mode", 5);' \
   'user_pref("security.sandbox.content.level", 0);' \
   'user_pref("security.sandbox.rdd.level", 0);' \
   'user_pref("security.sandbox.socket.process.level", 0);' \

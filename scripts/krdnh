@@ -246,7 +246,13 @@ ensure_mounts() {
   if [ "$MODE" = dry-run ]; then
     mounted_at "$ROOTFS/proc" && say "DRY_RUN: /proc already mounted" || say "DRY_RUN: su -M -c mount --bind $PROC_SRC $ROOTFS/proc"
     mounted_at "$ROOTFS/sys" && say "DRY_RUN: /sys already mounted" || say "DRY_RUN: su -M -c mount --bind $SYS_SRC $ROOTFS/sys (optional)"
-    pts_mounted && say "DRY_RUN: devpts options verified" || say "DRY_RUN: su -M -c mount -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts"
+    if pts_mounted; then
+      say "DRY_RUN: devpts options verified"
+    elif mounted_at "$ROOTFS/dev/pts"; then
+      say "DRY_RUN: su -M -c mount -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts"
+    else
+      say "DRY_RUN: su -M -c mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $ROOTFS/dev/pts"
+    fi
     ptmx_ok && say "DRY_RUN: /dev/ptmx already -> pts/ptmx" || say "DRY_RUN: su -M -c ln -s pts/ptmx $ROOTFS/dev/ptmx (only if missing)"
     return 0
   fi

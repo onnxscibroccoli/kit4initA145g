@@ -154,6 +154,20 @@ case "$ACTION" in
     "$SUPERVISOR" start
     "$SUPERVISOR" status
     port_up "$VNC_PORT" || { echo "RUSTDESK_VNC=NOT_READY"; exit 1; }
+    # Verify outbound HTTPS from the same unprivileged Kali account Firefox uses.
+    # This catches resolver/routing failures before opening the browser.
+    if ! run_guest 'runuser -u kali -- /usr/bin/curl -4 -fsS --connect-timeout 8 --max-time 15 https://example.com -o /dev/null'; then
+      echo "KALI_FIREFOX_NETWORK_PREFLIGHT=FAIL" >&2
+      exit 1
+    fi
+    echo "KALI_FIREFOX_NETWORK_PREFLIGHT=PASS"
+    # Always leave a usable browser window open after the normal init -> krdnh
+    # sequence. The wrapper restores an existing minimized window or launches
+    # Firefox with the known-good online-state preferences.
+    run_guest '/usr/local/bin/firefox-kali https://example.com'
+    # firefox-kali returns success only after the active window title confirms
+    # Example Domain, so this is a browser-rendered HTTPS check, not just curl.
+    echo "KALI_FIREFOX_NETWORK=READY page=Example_Domain"
     echo "RUSTDESK_DESKTOP_START=PASS"
     ;;
   status)
