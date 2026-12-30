@@ -774,3 +774,11 @@ configured CA-bundle environment. An old DoT or wrong-CA listener is left
 running and reported as a mismatch (exit 78); the script does not kill it or
 silently treat it as healthy. A dedicated fake-proc regression test covers
 valid DoH reuse, stale DoT rejection, and wrong-CA rejection.
+
+The manual dnsmasq launcher also detects an existing port-5353 listener
+before starting. It reuses only a listener whose process command line points
+at the approved `$HOME/broccoli-dns/dnsmasq.conf`. Unknown owners and
+listeners using another config fail closed with exit 78; no existing daemon
+is killed or replaced. This covers an already-running runit service that
+does not maintain the manual launcher's PID file. A fake-proc regression
+test covers valid reuse, wrong-config rejection, and unknown-owner rejection.
