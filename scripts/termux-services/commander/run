@@ -11,7 +11,7 @@ mkdir -p "$(dirname "$LOG")"
 # instance instead of spawning a duplicate. If it exits, runit owns the
 # replacement, allowing the current-boot OOM guard to recognize its ancestry.
 while :; do
-  if "$P/bin/pgrep" -f '[d]esktop-commander/dist/index.js' >/dev/null 2>&1; then
+  if "$P/bin/pgrep" -f '[d]esktop-commander@latest remote|[d]esktop-commander/dist/index.js' >/dev/null 2>&1; then
     sleep 30
   else
     exec "$P/bin/npx" -y @wonderwhy-er/desktop-commander@latest remote >> "$LOG" 2>&1
