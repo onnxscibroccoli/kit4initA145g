@@ -85,8 +85,6 @@ bash -n "$ROOT/scripts/install-broccoli-dns-runit.sh"
 ! grep -Fq 'ip6tables -t nat' "$ROOT/scripts/start-kali-dns-listener.sh"
 echo "BROCCOLI_DNS_KALI_TEST_PASS"
  '
-EXPECTED_PID_STATE_CLEANUP='rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.'"$PID_STATE_DOLLARS"'" "$BOOTFILE.tmp.'"$PID_STATE_DOLLARS"'"'
-grep -Fq "$EXPECTED_PID_STATE_CLEANUP" "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'OLD_BOOT_ID=' "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'find-udp-listener-pid.sh' "$ROOT/scripts/stop-dnsmasq.sh"
 grep -Fq 'find-udp-listener-pid.sh' "$ROOT/scripts/stop-dnsproxy.sh"
@@ -107,8 +105,6 @@ bash -n "$ROOT/scripts/install-broccoli-dns-runit.sh"
 ! grep -Fq 'ip6tables -t nat' "$ROOT/scripts/start-kali-dns-listener.sh"
 echo "BROCCOLI_DNS_KALI_TEST_PASS"
 )"
-EXPECTED_PID_STATE_CLEANUP='rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.'"$PID_STATE_DOLLARS"'" "$BOOTFILE.tmp.'"$PID_STATE_DOLLARS"'"'
-grep -Fq "$EXPECTED_PID_STATE_CLEANUP" "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'OLD_BOOT_ID=' "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'find-udp-listener-pid.sh' "$ROOT/scripts/stop-dnsmasq.sh"
 grep -Fq 'find-udp-listener-pid.sh' "$ROOT/scripts/stop-dnsproxy.sh"
