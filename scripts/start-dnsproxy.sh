@@ -17,6 +17,7 @@ listener_pid() {
 verify_doh_listener() {
   local pid="$1"
   local cmdline_file="$PROC_ROOT/$pid/cmdline"
+  local exe_file="$PROC_ROOT/$pid/exe"
   local environ_file="$PROC_ROOT/$pid/environ"
   local environ
   local -a ARGV=() EXPECTED=()
