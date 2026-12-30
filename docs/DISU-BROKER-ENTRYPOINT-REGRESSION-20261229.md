@@ -275,3 +275,31 @@ No Firefox profile, browser launcher, Xauthority, RustDesk service, X11 session,
 - Firefox/RustDesk coexistence after a live broker restart and physical reboot: `NOT_PROVEN`.
 
 The next production step remains guarded: create a timestamped root-owned backup of the installed JAR/controller, install only the verified pinned JAR/controller, verify their hashes, run the PR helper, and accept only a live Kali request that returns actual host UID/GID 0. Keep the current SELinux state unless the operator explicitly opts into the repository's existing permissive-mode contract.
+
+### Boot-scoped DNS process identity
+
+The manual dnsmasq state now consists of PID plus
+`$HOME/broccoli-dns/run/dnsmasq.boot_id`. A current kernel boot ID is required
+before startup. State is atomically recorded only after the listener is
+verified. If the sidecar is missing or refers to a previous boot, the PID is
+discarded as stale state without sending any signal; this prevents Android
+PID reuse from blocking bootstrap or targeting an unrelated process.
+
+A reusable port-5353 listener must have exactly three NUL-separated argv
+entries: approved binary, `--no-daemon`, and the exact Broccoli config path.
+Its `/proc/<pid>/exe` link must identify the same canonical approved binary
+inode, and the process must be the same-UID socket owner. The Termux binary
+version must be readable and must not be 2.51. Prefix-like config paths,
+extra flags, missing executable/version identity, and ambiguous owners fail
+closed.
+
+The DNSProxy re-use check now has the same exact-NUL-argv and executable
+image requirement, in addition to both approved DoH URLs, parallel mode, and
+the exact configured CA environment. Its regression test rejects DoT,
+extra `--insecure`, wrong CA, foreign executable, and foreign-UID owners.
+
+The manual stop helpers use the socket-inode finder and exact process identity
+before sending SIGTERM. They discard stale DNSMasq PID/boot state without
+signaling, reject a different socket owner, and refuse a process whose parent
+is the relevant runit supervisor. Neither helper sends SIGKILL. Actions checks
+shell syntax and verifies owner/supervisor checks occur before SIGTERM.
