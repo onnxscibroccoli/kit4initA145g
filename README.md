@@ -1032,3 +1032,8 @@ reuse requires exactly three NUL-separated argv entries
 The stop helpers apply the same process-identity checks, refuse runit-owned
 processes, and send only SIGTERM after ownership validation; they never
 escalate to SIGKILL.
+
+
+### Android foreground / Home / Recents forensic audit — 2026-12-30
+
+The read-only source audit found two Broccoli Core foreground-control paths that must be distinguished from the Kali RustDesk start path: the heal daemon repeatedly foregrounds Grok through `chat_focus_first.sh`, and `tools/heal_debug_all.py` contains an explicit Android Home key injection (`input keyevent 3`). KRDNH itself does not contain Android Home/Recents injection in the inspected start path; its Firefox activation is confined to the Kali Xvnc display. Current-boot callers and the actual Home/Recents event remain unverified until RDC reconnects in Shizuku-only mode. See [the full forensic report](docs/ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md).
