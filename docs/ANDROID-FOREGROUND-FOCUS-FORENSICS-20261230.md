@@ -264,3 +264,46 @@ This section supersedes the earlier pre-root acceptance gates where newer live e
 | `scripts/rdc` recovery command | SOURCE_DOCUMENTED — CI run 51 passed; not yet installed on-device |
 | Current RDC connectivity after `sv restart` | NOT_PROVEN — device registry reported Offline |
 | Full integrated `~/init` hosts/OverlayFS/DISU/DNS profile | BLOCKED_PENDING_EXPLICIT_SECURITY_APPROVAL — SELinux remains Enforcing |
+
+
+## 10. User-approved Permissive init and idempotent npx reuse — 2026-12-30 16:07–16:15 local
+
+### SELinux and integrated initialization
+
+- The user explicitly approved `setenforce 0`. Executed through KSU UID 0; `getenforce` changed from `Enforcing` to `Permissive`.
+- Ran `bash ~/init`. The integrated KSU preflight verified UID 0 / `u:r:ksu:s0` and the live LKM. The services initializer then completed these stages:
+  - App OOM guard active; Termux target `-900`.
+  - Desktop OOM guard active; VNC, XFCE, RustDesk and Firefox targets `-200`.
+  - Overlay scratch image mounted; `/vendor`, `/system_ext`, and `/product` OverlayFS mounts each reported success.
+  - Approved hosts bind mounted into Kali; SHA-256 matched `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+  - DISU broker started and its Unix socket appeared; Manager package UID registration completed.
+  - DNS proxy, dnsmasq, Kali DNS listener and IPv4 interception reported their ready markers.
+- The first full init attempt did not exit cleanly: its final inline DNS functional test raised a Python `TimeoutError` on one UDP query. Immediately afterward, independent probes all passed: `adservice.google.com` through IPv4, `example.com` through IPv4, and the hosts-block query through IPv6 loopback. Thus the live DNS stack is responding, but a clean end-to-end `~/init` exit-0 remains **NOT_PROVEN** until the full command is rerun.
+- SELinux is currently Permissive by explicit user approval. Do not silently restore Enforcing during this boot; the user approved the mode change.
+
+### Idempotent repeated npx invocation
+
+- The observed process topology has a runit-owned Commander service plus an interactive `npx`/Node Commander process. Repeatedly executing the raw `npx ... remote` command can add another independent client; restarting the service while the interactive client owns the live RDC tool channel can also interrupt that channel.
+- Implemented a safer command contract on the integration branch:
+  - `scripts/termux/npx-commander-guard.sh` defines an interactive Bash `npx` function.
+  - Only the exact `npx @wonderwhy-er/desktop-commander@latest remote` invocation (also `-y` / `--yes` form) is intercepted.
+  - It calls `~/rdc ensure` as a child process, never `exec`, so the Termux shell remains alive.
+  - `~/rdc ensure` returns `RDC_SESSION=REUSED_ACTIVE` when any matching Commander process already exists. It does not restart, kill, or spawn another process in that case.
+  - If no Commander client process exists, it asks runit to restart/up the existing Commander service and waits for a process to appear. It does not start a second foreground npx client.
+  - All unrelated `npx` commands are delegated unchanged to the real Termux `npx`.
+- Added `tests/test-rdc-command-reuse.sh` covering active-session reuse without service restart, recovery through runit when no client exists, unrelated npx delegation, and the shell continuing after a nonzero helper result.
+- GitHub Actions KRDNH startup-safety run 61 (`52841135744`) passed both the existing KRDNH safety test and the new RDC command-reuse test. The job log includes `SHELL_CONTINUED=YES` and the final `PASS: repeated npx remote reuses active Commander...` line.
+- This code is committed but not yet installed into the live Termux `~/.bashrc` / `~/rdc`; RDC remote command dispatch stopped returning results while the device registry still showed Online with an aging last-seen timestamp. Installation and on-device command behavior therefore remain **NOT_PROVEN**.
+
+### Current acceptance ledger
+
+| Claim | Classification |
+|---|---|
+| User-approved SELinux transition to Permissive | VERIFIED_BY_EXECUTION |
+| OverlayFS targets mounted; approved hosts bind applied | VERIFIED_BY_EXECUTION |
+| DISU broker socket and Manager UID registration | VERIFIED_BY_EXECUTION |
+| DNS services started; three independent DNS probes passed after transient timeout | VERIFIED_BY_EXECUTION |
+| Full `~/init` exit 0 | NOT_PROVEN — initial final DNS query timed out; rerun pending |
+| Idempotent npx/RDC behavior in GitHub tests | VERIFIED_BY_EXECUTION — Actions run 61 |
+| Helper installed and sourced by live Termux `.bashrc` | NOT_PROVEN — RDC dispatch currently pending |
+| User-requested additional soak | NOT_REQUIRED — user explicitly declined another soak |
