@@ -180,3 +180,12 @@ starting a second dnsmasq, so the optional runit lifecycle remains
   acceptance: `NOT_PROVEN` because RDC command execution is still timing out.
 - No device-side file, socket, service, grant, resolver, Firefox, rootfs, or
   SELinux change has been made by this GitHub-only source integration.
+
+The DoH launcher additionally verifies any existing port-5354 process before
+reusing it. It inspects the process command line for both approved DoH
+endpoints and parallel mode, then checks the process environment for the
+configured Termux CA bundle. A listener with old DoT arguments, missing DoH
+arguments, or the wrong CA bundle is left untouched and causes a visible
+exit-78 mismatch. The fake-proc test
+`scripts/test-dnsproxy-doh-listener.sh` covers valid reuse, stale DoT, and
+wrong-CA cases without launching, killing, or restarting a real process.
