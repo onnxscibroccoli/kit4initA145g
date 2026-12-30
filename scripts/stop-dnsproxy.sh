@@ -47,7 +47,7 @@ EXPECTED=(
   "--cache" "--timeout=8s" "--verbose"
   "--output=$ROOT/logs/dnsproxy-doh.log"
 )
-[ "${#ARGV[@]}" -eq "${#EXPECTED[@]}" || {
+[ "${#ARGV[@]}" -eq "${#EXPECTED[@]}" ] || {
   echo "dnsproxy argv length does not match the approved DoH invocation; refusing to signal" >&2
   exit 78
 }
