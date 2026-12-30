@@ -42,3 +42,30 @@ The Firefox PR's canonical sequence remains `~/init` then `~/krdnh` (or the expl
 | Physical reboot persistence of integrated stack | NOT_PROVEN |
 
 No production runtime files were replaced during branch integration. Deployment remains gated on green CI for this exact commit, a manifest-verified Actions artifact, responsive RDC, live host UID/GID/context acceptance, and Firefox/RustDesk coexistence retest.
+
+
+## Integrated GitHub Actions and artifact verification
+
+Validated on 2026-12-30 for PR #23 head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
+
+| Workflow | Run | Result |
+|---|---:|---|
+| DISU native AArch64 + Manager build | `52665315621` (run 301) | SUCCESS — all 18 steps |
+| Standalone Manager build/checksum | `52665315634` (run 156) | SUCCESS |
+| Kali launcher regression | `52665315562` (run 120) | SUCCESS |
+| NetHunter/RustDesk static validation | `52665315580` (run 10) | SUCCESS |
+| Android OOM guard tests | `52665315614` (run 77) | SUCCESS |
+
+All five runs were GitHub `pull_request` events on the same integrated branch head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
+
+The native workflow artifact is `disu-aarch64-manager-9eec4c8b471d2ed4b0352826b1489d54f02dd64c` (artifact ID `18204997958`, artifact archive digest `sha256:8fbda768cc6b389e78abcb0bbf29669359ec1fc70161d714ef2a64188e60d9d1`). It was downloaded and fully checked with `sha256sum -c SHA256SUMS`.
+
+- `BUILD_COMMIT`: `9eec4c8b471d2ed4b0352826b1489d54f02dd64c`.
+- The build commit is GitHub's synthetic merge commit for the exact PR #23 head; its parents are PR #22 `d96ee87c4adfca8e3c46b816c6146c0c3007466a` and PR #23 head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
+- Deterministic broker JAR: `aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24`.
+- JNI PTY library: `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`.
+- `su` shim and `disu_shim`: `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`.
+- `disu-ctl`: `cb022f29084f98104a470975e0e36c61e773bead248ec726ff891df8674ab35a`.
+- Manager APK: `50cd9d674b3c002fe7ff511d214abbefa32a57a80f2a237d12ac860ce55ba162`.
+
+These are CI/build and artifact-integrity results. They do not constitute a live device broker test. At the last responsive RDC inspection the KSU root command worked, but the DISU broker socket/listener was absent under SELinux Enforcing. Production runtime files, policy grants, SELinux mode, Firefox profile, RustDesk state, and Kali rootfs were not modified by this integration session. The following remain `NOT_PROVEN`: current live broker health, Kali-originated host UID/GID 0 + `u:r:toolbox:s0`, second-run `~/init` idempotency after broker activation, Firefox/RustDesk operation after broker activation, and physical reboot persistence.
