@@ -16,7 +16,7 @@ CERT="$PREFIX_TEST/etc/tls/cert.pem"
 DNSROOT="$HOME_TEST/broccoli-dns"
 
 mkdir -p "$DNSROOT/bin/linux-arm64" "$DNSROOT/run" "$DNSROOT/logs" \
-  "$PREFIX_TEST/etc/tls" "$PROC_TEST/$DNSPID" "$PROC_TEST/$MASQPID" \
+  "$PREFIX_TEST/etc/tls" "$PREFIX_TEST/bin" "$PROC_TEST/$DNSPID" "$PROC_TEST/$MASQPID" \
   "$PROC_TEST/net" "$BIN_TEST"
 : > "$DNSROOT/bin/linux-arm64/dnsproxy"
 chmod 755 "$DNSROOT/bin/linux-arm64/dnsproxy"
@@ -35,14 +35,15 @@ chmod 755 "$BIN_TEST/netstat"
 
 cat > "$BIN_TEST/dnsmasq" <<'DNSMASQ'
 #!/bin/sh
-if [ "$1" = "--test" ]; then
-  echo 'dnsmasq config test passed'
-  exit 0
-fi
+case "${1:-}" in
+  --test) echo 'dnsmasq config test passed'; exit 0 ;;
+  --version) echo 'Dnsmasq version 2.90'; exit 0 ;;
+esac
 echo 'FAIL: attempted to start a second dnsmasq' >&2
 exit 99
 DNSMASQ
 chmod 755 "$BIN_TEST/dnsmasq"
+cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 
 printf '%s\0' \
   '/data/data/com.termux/files/usr/bin/dnsproxy' \
@@ -55,7 +56,13 @@ printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$DNSPID/environ"
 
 write_dnsmasq_process() {
   printf '%s\0' \
-    '/data/data/com.termux/files/usr/bin/dnsmasq' \
+    "$PREFIX_TEST/bin/dnsmasq" \
+    '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
+    > "$PROC_TEST/$MASQPID/cmdline"
+}
+write_manual_dnsmasq_process() {
+  printf '%s\0' \
+    "$BIN_TEST/dnsmasq" \
     '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
     > "$PROC_TEST/$MASQPID/cmdline"
 }
@@ -73,9 +80,14 @@ GOOD_OUTPUT="$(run_launcher)"
 grep -Fq 'dnsmasq already listening with verified Broccoli config' <<< "$GOOD_OUTPUT"
 grep -Fxq "$MASQPID" "$DNSROOT/run/dnsmasq.pid"
 
+# The manual Android system dnsmasq binary is an allowed owner too.
+write_manual_dnsmasq_process
+GOOD_SYSTEM_OUTPUT="$(run_launcher)"
+grep -Fq 'dnsmasq already listening with verified Broccoli config' <<< "$GOOD_SYSTEM_OUTPUT"
+
 # A process on 5353 using another config must not be accepted or replaced.
 printf '%s\0' \
-  '/data/data/com.termux/files/usr/bin/dnsmasq' \
+  "$PREFIX_TEST/bin/dnsmasq" \
   '--no-daemon' "--conf-file=$DNSROOT/unapproved.conf" \
   > "$PROC_TEST/$MASQPID/cmdline"
 if run_launcher > "$T/wrong-config.out" 2>&1; then
@@ -83,6 +95,35 @@ if run_launcher > "$T/wrong-config.out" 2>&1; then
   exit 1
 fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_MISMATCH' "$T/wrong-config.out"
+
+# Termux dnsmasq 2.51 is explicitly rejected by the runit installer; a
+# pre-existing 2.51 service must not be reused by the manual path either.
+cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_251'
+#!/bin/sh
+case "${1:-}" in
+  --test) echo 'dnsmasq config test passed'; exit 0 ;;
+  --version) echo 'Dnsmasq version 2.51'; exit 0 ;;
+esac
+exit 99
+DNSMASQ_251
+chmod 755 "$PREFIX_TEST/bin/dnsmasq"
+write_dnsmasq_process
+if run_launcher > "$T/termux-251.out" 2>&1; then
+  echo 'FAIL: known-busy-loop Termux dnsmasq 2.51 was reused' >&2
+  exit 1
+fi
+grep -Fq 'known-busy-loop Termux dnsmasq 2.51' "$T/termux-251.out"
+cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
+
+# An arbitrary executable with the same config is not an approved owner.
+printf '%s\0' '/tmp/unapproved/dnsmasq' '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" > "$PROC_TEST/$MASQPID/cmdline"
+if run_launcher > "$T/wrong-binary.out" 2>&1; then
+  echo 'FAIL: unapproved dnsmasq executable was reused' >&2
+  exit 1
+fi
+grep -Fq 'executable is not an approved system or Termux binary' "$T/wrong-binary.out"
+
+write_dnsmasq_process
 if grep -Fq 'FAIL: attempted to start a second dnsmasq' "$T/wrong-config.out"; then
   echo 'FAIL: mismatched dnsmasq was followed by a second launch' >&2
   exit 1
