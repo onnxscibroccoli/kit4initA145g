@@ -183,3 +183,26 @@ with live focus or activity logs. Do not attribute it to touchscreen ghost
 input, an accessibility service, the navigation bar, or the launcher without
 fresh evidence. Samsung One UI's `Lock Home screen layout` remains a separate
 user-interface setting and is still NOT_PROVEN disabled.
+
+### Samsung One UI settings reference — layout and navigation
+
+The handset's Home/Recents controls are Android system navigation, not Kali
+XFCE launcher entries. Samsung documents these controls as the left Recents
+button, center Home button, and right Back button when button navigation is
+selected. To remove the dedicated touch targets, the reversible UI option is
+**Settings → Display → Navigation bar → Swipe gestures**; gesture sensitivity
+and behavior depend on the installed One UI version. See Samsung's
+[navigation bar guide](https://www.samsung.com/us/support/answer/ANS10002427/).
+
+The separate **Lock Home screen layout** switch is reached by long-pressing
+an empty area of the Home screen → **Settings** → turn **Lock Home screen
+layout** OFF. This unlock action has not been performed remotely.
+
+For accidental screen touches, Samsung's documented A14 path is
+**Settings → Display → Accidental touch protection**. This feature is
+intended for dark/pocket conditions, not proof or a cure for active-screen
+ghost touches. Do not diagnose phantom touch from unwanted Home/Recents
+transitions alone; capture foreground-activity/focus events and reproduce
+the event before changing accessibility services, touch settings or
+navigation behavior. See Samsung's [accidental-touch guidance](https://www.samsung.com/us/support/answer/ANS10003301/)
+and the [Galaxy A14 5G user guide](https://content.syndigo.com/asset/1683b9ba-861e-4653-a11c-aa6ad8d87214/original.pdf).
