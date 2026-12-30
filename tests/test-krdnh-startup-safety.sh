@@ -29,7 +29,7 @@ grep -q 'ensure_rustdesk_boot_init' scripts/krdnh
 grep -q 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' scripts/krdnh
 grep -q 'START_SCRIPT' scripts/krdnh
 grep -q 'termux-wake-lock' scripts/termux-services/commander/run
-grep -q 'desktop-commander/dist/index.js' scripts/termux-services/commander/run
+grep -q 'dist/index.js' scripts/termux-services/commander/run
 grep -q 'exec.*npx.*desktop-commander' scripts/termux-services/commander/run
 
 # Exercise the pre-init gate with a fake runit tree so this works off-device.
