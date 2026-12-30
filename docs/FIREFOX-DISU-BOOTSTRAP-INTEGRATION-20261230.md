@@ -18,6 +18,35 @@ This branch integrates the existing Firefox/RustDesk desktop stack (PR #22) with
 
 The Firefox PR's canonical sequence remains `~/init` then `~/krdnh` (or the explicit `~/initrdknh` operator entrypoint). The Firefox profile, Xauthority, X11 session, RustDesk keys, rendezvous/relay, Kali rootfs and PRoot desktop are not rewritten by the DISU helper. Firefox's live Google/Example Domain rendering and existing RustDesk desktop/peer state remain the acceptance baseline. A post-DISU-start `~/krdnh` retest is required.
 
+## Single-pass `~/krdnh` integration dependency
+
+The single-pass recovery work in PR #17 is **not present** in this PR #23
+integration branch as of the reviewed source head `4e490d318791003be5e58754b3dc5e7a31735087`.
+
+This was verified by fetching and comparing the tracked files:
+
+- PR #22 branch `fix/kali-desktop-launcher-reboot-20261229` has
+  `scripts/krdnh` blob `3333d522dedc7294c14bcc637bbc0545bbd7c09c`.
+- PR #17 branch `fix/rustdesk-reconnect-single-pass-20261229` has
+  `scripts/krdnh` blob `120cc61d01fdc2e7ef973631878c445e1b6d9535`.
+- The scripts differ; PR #22's version does not contain the internal
+  `~/rust-init start` recovery step present in PR #17.
+- Their `tests/krdnh-bist.sh` files also differ. PR #17's BIST verifies
+  single-pass authorization recovery and idempotency; PR #22's BIST covers
+  the desktop/devpts path.
+
+Both source branches have separate successful static CI evidence:
+PR #17 run `52607437927` and PR #22 run `52654233284`. Those results do
+not prove the combined script and test suite.
+
+**Required reconciliation:** combine PR #17's single-pass current-boot KSU
+authorization and canonical supervisor handoff with PR #22's Xauthority,
+Firefox launcher and devpts repair behavior. Preserve one lifecycle owner;
+do not copy one script over the other or start HBBS/HBBR as unmanaged
+duplicates. Run the combined BIST and the complete NetHunter/RustDesk static
+suite before deployment. Keep Issue #16 open until the combined implementation
+is verified on the device through repeated one-command recovery.
+
 ## DISU/security invariants
 
 - Reuse the installed DISU bridge and current broker/control protocol; do not build a second root transport.
