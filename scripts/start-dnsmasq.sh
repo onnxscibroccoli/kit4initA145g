@@ -121,8 +121,8 @@ fi
 if [ -x "$TERMUX_DNSMASQ_BIN" ] &&
    [ -x "$DNSPROXY_SERVICE/run" ] && [ -x "$DNSMASQ_SERVICE/run" ]; then
   [ -n "$BOOT_ID" ] || { echo "Kernel boot ID unavailable; refusing runit authorization" >&2; exit 78; }
-  printf '%s\n' "$BOOT_ID" > "$DNS_AUTH.tmp.$"
-  mv -f "$DNS_AUTH.tmp.$" "$DNS_AUTH"
+  printf '%s\n' "$BOOT_ID" > "$DNS_AUTH.tmp.${BASHPID}"
+  mv -f "$DNS_AUTH.tmp.${BASHPID}" "$DNS_AUTH"
   rm -f "$DNSPROXY_SERVICE/down" "$DNSMASQ_SERVICE/down"
   wait_port() {
     local hex="$1" label="$2"
