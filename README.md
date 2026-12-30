@@ -918,9 +918,12 @@ This integration branch reuses the existing DISU DEX/JNI broker and Kali
 
 The manual `~/init` path enters the existing KSU services initializer,
 reconciles DISU, then starts the resolver through
-`scripts/start-broccoli-dns-ksu-aware.sh`. That wrapper now invokes the
-tracked branch-local `scripts/start-dnsproxy.sh` and
-`scripts/start-dnsmasq.sh`. The proxy source uses certificate-verified
+`scripts/start-broccoli-dns-ksu-aware.sh`. That wrapper delegates resolver
+startup only to `scripts/start-dnsmasq.sh`, which is the single owner of
+both daemon launch paths. It enables the current-boot runit supervisor when
+available; otherwise it starts/verifies DNSProxy before dnsmasq itself. This
+prevents an unsupervised proxy from racing first-run runit installation. The
+proxy source uses certificate-verified
 Google and Cloudflare DoH in parallel over HTTPS/443 with
 `SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem`; it does not enable insecure TLS
 or plaintext upstream fallback. The existing dnsmasq, Kali port-53 listener,
