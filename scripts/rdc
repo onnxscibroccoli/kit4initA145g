@@ -1,0 +1,90 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Recover Desktop Commander through runit; never launch a second npm/npx client.
+set -Eeuo pipefail
+P=/data/data/com.termux/files/usr
+SERVICE="$P/var/service/commander"
+CLIENT_RE='[d]esktop-commander@latest remote|[d]esktop-commander/dist/index.js|[d]esktop-commander remote'
+ACTION="${1:-restart}"
+
+service_status() {
+  "$P/bin/sv" status "$SERVICE" 2>&1 || true
+}
+client_pids() {
+  "$P/bin/pgrep" -f "$CLIENT_RE" 2>/dev/null || true
+}
+node_pids() {
+  "$P/bin/pgrep" -f '[d]esktop-commander/dist/index.js' 2>/dev/null || true
+}
+is_runit_descendant() {
+  local current="$1" parent comm n
+  for n in $(seq 1 16); do
+    [ -r "/proc/$current/comm" ] || return 1
+    comm="$(cat "/proc/$current/comm" 2>/dev/null || true)"
+    [ "$comm" = runsv ] && return 0
+    parent="$(awk '/^PPid:/ {print $2; exit}' "/proc/$current/status" 2>/dev/null || true)"
+    [[ "$parent" =~ ^[0-9]+$ ]] || return 1
+    [ "$parent" -gt 1 ] || return 1
+    current="$parent"
+  done
+  return 1
+}
+count_words() {
+  local value="${1:-}"
+  if [ -n "$value" ]; then wc -w <<<"$value" | tr -d ' '; else echo 0; fi
+}
+
+case "$ACTION" in
+  status)
+    state="$(service_status)"
+    pids="$(node_pids)"
+    echo "COMMANDER_SERVICE=$state"
+    echo "COMMANDER_NODE_COUNT=$(count_words "$pids")"
+    for pid in $pids; do
+      if is_runit_descendant "$pid"; then
+        echo "COMMANDER_NODE=$pid ownership=runit"
+      else
+        echo "COMMANDER_NODE=$pid ownership=interactive"
+      fi
+    done
+    exit 0
+    ;;
+  start|restart) ;;
+  *)
+    echo "usage: ~/rdc [start|restart|status]" >&2
+    exit 64
+    ;;
+esac
+
+echo "RDC_RECOVERY=RESTARTING_SUPERVISED_SERVICE"
+"$P/bin/sv" restart "$SERVICE" >/dev/null 2>&1 || "$P/bin/sv" up "$SERVICE" >/dev/null
+
+# If an interactive npx/npm client survived the service restart, remove only
+# processes that are not descendants of runsv. This is an explicit recovery
+# command, so it may disconnect an unmanaged duplicate; the managed service is
+# retained and starts one replacement after the orphan exits.
+for attempt in $(seq 1 20); do
+  pids="$(client_pids)"
+  for pid in $pids; do
+    if ! is_runit_descendant "$pid"; then
+      kill -TERM "$pid" 2>/dev/null || true
+    fi
+  done
+  sleep 0.25
+done
+
+for attempt in $(seq 1 60); do
+  state="$(service_status)"
+  pids="$(node_pids)"
+  count="$(count_words "$pids")"
+  if [[ "$state" == run:* ]] && [ "$count" = 1 ]; then
+    pid="$(printf '%s\n' "$pids" | head -n 1)"
+    if is_runit_descendant "$pid"; then
+      echo "RDC_MANAGED=READY pid=$pid"
+      exit 0
+    fi
+  fi
+  sleep 1
+done
+
+echo "RDC_MANAGED=FAIL service=$(service_status) node_pids=$(client_pids)" >&2
+exit 1
