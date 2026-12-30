@@ -205,8 +205,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXPECTED_JAR="$(grep -E '^EXPECTED_JAR=[0-9a-f]{64}$' scripts/disu-broker-start | cut -d= -f2)"
-          EXPECTED_LIB="$(grep -E '^EXPECTED_LIB=[0-9a-f]{64}$' scripts/disu-broker-start | cut -d= -f2)"
+          mapfile -t JAR_PINS < <(grep -Eo 'EXPECTED_JAR=[0-9a-f]{64}' scripts/disu-broker-start)
+          mapfile -t LIB_PINS < <(grep -Eo 'EXPECTED_LIB=[0-9a-f]{64}' scripts/disu-broker-start)
+          test "${#JAR_PINS[@]}" -eq 1
+          test "${#LIB_PINS[@]}" -eq 1
+          EXPECTED_JAR="${JAR_PINS[0]#EXPECTED_JAR=}"
+          EXPECTED_LIB="${LIB_PINS[0]#EXPECTED_LIB=}"
           ACTUAL_JAR="$(sha256sum dist/disu-broker-pty.jar | awk '{print $1}')"
           ACTUAL_LIB="$(sha256sum dist/bin/libdisu_pty.so | awk '{print $1}')"
           printf 'broker_jar_expected=%s\nbroker_jar_actual=%s\n' "$EXPECTED_JAR" "$ACTUAL_JAR"
