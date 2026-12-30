@@ -17,7 +17,9 @@ listener_pid() {
   netstat -anp 2>/dev/null | awk '$4=="127.0.0.1:5353" && $NF ~ /dnsmasq/ {split($NF,a,"/"); pid=a[1]} END {if (pid != "") print pid}'
 }
 verify_dnsmasq_listener() {
-  local pid="$1" cmdline_file="$PROC_ROOT/$pid/cmdline" cmdline
+  local pid="$1"
+  local cmdline_file="$PROC_ROOT/$pid/cmdline"
+  local cmdline
   if [ ! -r "$cmdline_file" ]; then
     echo "dnsmasq listener pid=$pid is not inspectable; refusing to accept an unverified resolver" >&2
     return 1
