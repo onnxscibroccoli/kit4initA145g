@@ -62,8 +62,8 @@ bash -n "$ROOT/scripts/stop-dnsproxy.sh"
 grep -Fq 'mapfile -d' "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'mapfile -d' "$ROOT/scripts/start-dnsproxy.sh"
 grep -Fq 'BOOTFILE="$ROOT/run/dnsmasq.boot_id"' "$ROOT/scripts/start-dnsmasq.sh"
-PID_STATE_DOLLARS="$(printf '%c%c' 36 36)"
-EXPECTED_PID_STATE_CLEANUP='rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.'"$PID_STATE_DOLLARS"'" "$BOOTFILE.tmp.'"$PID_STATE_DOLLARS"'"'
+DOLLAR_CHAR="$(printf '\044')"
+EXPECTED_PID_STATE_CLEANUP='rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.'"$DOLLAR_CHAR""$DOLLAR_CHAR"'" "$BOOTFILE.tmp.'"$DOLLAR_CHAR""$DOLLAR_CHAR"'"'
 grep -Fq "$EXPECTED_PID_STATE_CLEANUP" "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'OLD_BOOT_ID=' "$ROOT/scripts/start-dnsmasq.sh"
 grep -Fq 'find-udp-listener-pid.sh' "$ROOT/scripts/stop-dnsmasq.sh"
