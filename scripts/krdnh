@@ -382,7 +382,7 @@ print_status() {
     say "RUSTDESK_DESKTOP_STACK=NOT_READY"
     rc=1
   fi
-  if [ "$KRDNH_STARTUP_FAILED" = 1 ]; then rc=1; fi
+  if [ "${KRDNH_STARTUP_FAILED:-0}" = 1 ]; then rc=1; fi
   if [ "$rc" = 0 ]; then say "KRDNH_STATUS=READY"; else say "KRDNH_STATUS=NOT_READY"; fi
   return "$rc"
 }
