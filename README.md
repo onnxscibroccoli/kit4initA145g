@@ -767,3 +767,10 @@ have not yet been deployed or re-tested on the device; Wi-Fi and post-reboot
 persistence remain `NOT_PROVEN`. Firefox profiles, sandbox flags, CA
 certificates, the approved hosts file, and rootfs contents are not changed by
 this source integration.
+
+The DoH launcher also inspects an already-listening process on port 5354 before
+reusing it. It requires both DoH endpoint arguments, parallel mode, and the
+configured CA-bundle environment. An old DoT or wrong-CA listener is left
+running and reported as a mismatch (exit 78); the script does not kill it or
+silently treat it as healthy. A dedicated fake-proc regression test covers
+valid DoH reuse, stale DoT rejection, and wrong-CA rejection.
