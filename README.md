@@ -1037,3 +1037,18 @@ escalate to SIGKILL.
 ### Android foreground / Home / Recents forensic audit — 2026-12-30
 
 Root-enabled runtime follow-up (2026-12-30): KSU UID 0 / `u:r:ksu:s0` and the live LKM are verified. User-approved `setenforce 0` was applied. `~/init` mounted `/vendor`, `/system_ext`, and `/product` OverlayFS, applied the approved hosts bind, started DISU and the DNS services; its final DNS functional test timed out once, but three immediate independent IPv4/IPv6 DNS probes passed. Clean `~/init` exit 0 remains pending a rerun. App/desktop OOM guards are active (Termux -900; Commander -250; VNC/RustDesk/Firefox -200). `~/krdnh` completed with `KRDNH_STATUS=READY`; Firefox's PRoot/X11 URL-entry defect was fixed at 25 ms and a browser-rendered Example Domain check passed. Added `scripts/termux/npx-commander-guard.sh` and changed `scripts/rdc` so repeating the exact `npx @wonderwhy-er/desktop-commander@latest remote` command reuses any existing Commander process without restarting it or replacing the Termux shell; if no client exists, runit recovery is requested. GitHub Actions KRDNH safety run 61 passed both startup safety and the new npx reuse tests (`SHELL_CONTINUED=YES`). The new helper is committed but not yet installed/sourced on-device because RDC command dispatch stopped responding while the registry retained a stale Online status. No extra soak was run, per user instruction. See [the full forensic report](docs/ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md) and the [KRDNH startup-safety workflow](.github/workflows/test-krdnh-startup-safety.yml).
+
+
+## RDC idempotent session reattachment — 2026-12-30
+
+The exact interactive Termux command
+
+```bash
+npx @wonderwhy-er/desktop-commander@latest remote
+```
+
+is routed by `~/npx-commander-guard.sh` (sourced from `~/.bashrc`) to the executable `~/rdc ensure`. The wrapper calls the helper as a child process, not with `exec`, so Termux's shell remains available. If a Commander client already exists, `~/rdc ensure` reports `RDC_SESSION=REUSED_ACTIVE` and does not restart runit, kill a process, or launch another npx client. If no client exists, it requests recovery from the existing runit Commander service and waits for the client. Unrelated npx commands continue to use Termux's real npx.
+
+**On-device verification — 2026-12-30:** installed the guard and executable helper; backed up the previous `.bashrc`; a fresh login shell resolved `npx` as a function; the exact rerun returned `RDC_SESSION=REUSED_ACTIVE`, printed `SHELL_CONTINUED=YES`, and then successfully ran `npx --version` (11.20.0). A separate post-run status check found the Commander service active and the same six pre-existing matching wrapper/Node processes. The on-device RDC reuse BIST passed, including the no-client runit recovery fixture and unrelated-npx delegation. No existing Commander process or service was restarted or killed, and no additional soak was run.
+
+The installation and live evidence are recorded in [the RDC / foreground forensics report](docs/ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md). Physical reboot persistence is not claimed.
