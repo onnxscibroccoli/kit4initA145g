@@ -61,9 +61,9 @@ grep -Fq 'PARENT_PID=' "$ROOT/scripts/stop-dnsproxy.sh"
 ! grep -Fq 'kill -KILL' "$ROOT/scripts/stop-dnsmasq.sh"
 ! grep -Fq 'kill -KILL' "$ROOT/scripts/stop-dnsproxy.sh"
 DNSMASQ_PARENT_LINE="$(grep -nF 'PARENT_PID=' "$ROOT/scripts/stop-dnsmasq.sh" | head -1 | cut -d: -f1)"
-DNSMASQ_TERM_LINE="$(grep -nF '^kill -TERM "\$PID"' "$ROOT/scripts/stop-dnsmasq.sh" | head -1 | cut -d: -f1)"
+DNSMASQ_TERM_LINE="$(grep -nF 'kill -TERM "$PID"' "$ROOT/scripts/stop-dnsmasq.sh" | head -1 | cut -d: -f1)"
 DNSPROXY_PARENT_LINE="$(grep -nF 'PARENT_PID=' "$ROOT/scripts/stop-dnsproxy.sh" | head -1 | cut -d: -f1)"
-DNSPROXY_TERM_LINE="$(grep -nF '^kill -TERM "\$PID"' "$ROOT/scripts/stop-dnsproxy.sh" | head -1 | cut -d: -f1)"
+DNSPROXY_TERM_LINE="$(grep -nF 'kill -TERM "$PID"' "$ROOT/scripts/stop-dnsproxy.sh" | head -1 | cut -d: -f1)"
 [ -n "$DNSMASQ_PARENT_LINE" ] && [ -n "$DNSMASQ_TERM_LINE" ] && [ "$DNSMASQ_PARENT_LINE" -lt "$DNSMASQ_TERM_LINE" ]
 [ -n "$DNSPROXY_PARENT_LINE" ] && [ -n "$DNSPROXY_TERM_LINE" ] && [ "$DNSPROXY_PARENT_LINE" -lt "$DNSPROXY_TERM_LINE" ]
 bash -n "$ROOT/scripts/install-broccoli-dns-runit.sh"
