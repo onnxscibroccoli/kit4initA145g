@@ -122,7 +122,10 @@ done
 
 rm -f "$ROOTFS/etc/resolv.conf"
 printf 'nameserver %s\n' "$DNS_SERVER" > "$ROOTFS/etc/resolv.conf"
-[ "$DNS_SERVER" != 127.0.0.1 ] || printf 'nameserver ::1\n' >> "$ROOTFS/etc/resolv.conf"
+if [ "$DNS_SERVER" = 127.0.0.1 ]; then
+  # The Kali port-53 listener is IPv4 loopback only; public DNS is failover.
+  printf 'nameserver 1.1.1.1\nnameserver 1.0.0.1\n' >> "$ROOTFS/etc/resolv.conf"
+fi
 shift 4
 if [ "$#" -eq 0 ]; then
   if [ -x "$ROOTFS/bin/bash" ]; then set -- /bin/bash -l; else set -- /bin/sh -l; fi
