@@ -22,9 +22,10 @@ REMOTE=/data/local/tmp/apply-v4-production.sh
 [ -x "$SCRIPT_DIR/start-dnsproxy.sh" ] && [ -x "$SCRIPT_DIR/start-dnsmasq.sh" ] || {
   echo "Broccoli DNS resolver scripts are missing" >&2; exit 69;
 }
-# These two daemons must remain UID 10347 so the OUTPUT redirect exempts only
-# the resolver itself and cannot create an upstream DNS loop.
-bash "$SCRIPT_DIR/start-dnsproxy.sh"
+# start-dnsmasq.sh is the sole resolver orchestrator. It chooses one runit-
+# supervised path when available, or starts/verifies DNSProxy then dnsmasq in
+# manual mode. Do not pre-start DNSProxy here: that races first-run runit
+# installation and could leave an unsupervised duplicate on port 5354.
 bash "$SCRIPT_DIR/start-dnsmasq.sh"
 # The Kali port-53 listener uses the authorized DISU su shim and DirtyInit.
 "$SU_BIN" -c "export HOME=$HOME PREFIX=${PREFIX:-/data/data/com.termux/files/usr} PATH=${PREFIX:-/data/data/com.termux/files/usr}/bin:/system/bin:/system/xbin DISU_ADMIN_UID=10347 DISU_CTL=/data/local/tmp/disu/bin/disu-ctl; exec $BASH_BIN $KALI_SCRIPT"
