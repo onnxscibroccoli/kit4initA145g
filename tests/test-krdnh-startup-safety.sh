@@ -107,3 +107,11 @@ grep -q 'KRDNH_STATUS=READY' <<<"$status_output" || {
   printf '%s\\n' "$status_output" >&2
   exit 1
 }
+
+# The runit Commander must recognize the npx/npm wrapper during startup, not
+# only the eventual dist/index.js child; otherwise a simultaneous manual launch
+# can race the supervisor and register two remote sessions for one device.
+grep -q 'desktop-commander@latest remote' scripts/termux-services/commander/run || {
+  echo "FAIL: Commander adoption does not cover the npx/npm startup wrapper" >&2
+  exit 1
+}
