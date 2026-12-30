@@ -242,3 +242,25 @@ This section supersedes the earlier pre-root acceptance gates where newer live e
 | RDC device remained Online after the soak | VERIFIED_BY_EXECUTION |
 | Full integrated hosts/OverlayFS/DISU/DNS init under SELinux Enforcing | BLOCKED_PENDING_EXPLICIT_SECURITY_APPROVAL |
 | Multi-hour / reboot persistence | NOT_PROVEN |
+
+
+## 9. Duplicate recurrence and managed recovery entrypoint — 2026-12-30 15:38–15:41 local
+
+- After the successful 120-second soak, a second interactive `npm exec @wonderwhy-er/desktop-commander@latest remote` tree appeared alongside the runit-owned client. The second tree was not a child of runsv and had its own outbound TLS connections. This confirms that manually starting another remote client while the service is already active can recreate the duplicate-session condition; the runit startup matcher alone cannot prevent a later interactive launch.
+- A controlled `sv restart commander` was attempted to clear the duplicate and re-establish one supervised owner. RDC then appeared Offline in the device registry. No claim of successful recovery is made after that restart; further on-device validation is waiting for RDC to reconnect.
+- Added `scripts/rdc` as the explicit recovery entrypoint. It restarts the runit-owned Commander service, sends TERM only to matching client processes that are not runsv descendants, and waits for exactly one Node entrypoint with a runsv ancestor before printing `RDC_MANAGED=READY`. It never starts `npx` or `npm exec` itself.
+- Added the recovery script to the KRDNH safety test and workflow path filter. GitHub Actions KRDNH startup safety run 51 (`52835990426`) passed. The recovery script is committed on the integration branch but has not yet been installed as `~/rdc` on-device because RDC went Offline.
+- The prior 120-second 12/12 soak remains valid for the one-client interval it covered. It does not cover the later manual duplicate launch or the post-restart state.
+
+### Final state at this checkpoint
+
+| Area | State |
+|---|---|
+| `~/krdnh` normal start | VERIFIED_BY_EXECUTION — exit 0; browser-rendered Example Domain check passed |
+| Firefox URL navigation | VERIFIED_BY_EXECUTION — 25 ms typing interval fixed the 1 ms input-loss defect |
+| OOM guards | VERIFIED_BY_EXECUTION — active and target scores applied |
+| RDC soak | VERIFIED_BY_EXECUTION — 120 seconds, 12/12 checks before duplicate recurrence |
+| Commander wrapper-aware runit startup | VERIFIED_BY_EXECUTION — source updated; CI run 37 passed |
+| `scripts/rdc` recovery command | SOURCE_DOCUMENTED — CI run 51 passed; not yet installed on-device |
+| Current RDC connectivity after `sv restart` | NOT_PROVEN — device registry reported Offline |
+| Full integrated `~/init` hosts/OverlayFS/DISU/DNS profile | BLOCKED_PENDING_EXPLICIT_SECURITY_APPROVAL — SELinux remains Enforcing |
