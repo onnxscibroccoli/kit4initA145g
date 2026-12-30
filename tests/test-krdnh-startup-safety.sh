@@ -28,8 +28,23 @@ grep -q 'ensure_rustdesk_boot_init' scripts/krdnh
 grep -q 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' scripts/krdnh
 grep -q 'START_SCRIPT' scripts/krdnh
 
-# The pre-init dry-run must remain read-only and refuse direct relay startup.
-dry_run="$(KRDNH_SU=/nonexistent timeout 30 bash scripts/krdnh --dry-run 2>&1)"
+# Exercise the pre-init gate with a fake runit tree so this works off-device.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/sv/rustdesk-hbbs/supervise" "$tmp/sv/rustdesk-hbbr/supervise" "$tmp/state"
+cp scripts/termux-services/rustdesk-hbbs/run "$tmp/sv/rustdesk-hbbs/run"
+cp scripts/termux-services/rustdesk-hbbr/run "$tmp/sv/rustdesk-hbbr/run"
+: > "$tmp/state/authorized_boot_id"
+cat > "$tmp/bin/sv" <<'SV'
+#!/usr/bin/env bash
+case "${1:-}" in
+  status) echo "down: ${2:-unknown}"; exit 1 ;;
+  *) exit 0 ;;
+esac
+SV
+chmod +x "$tmp/bin/sv"
+
+dry_run="$(PATH="$tmp/bin:$PATH" KRDNH_SU=/nonexistent KRDNH_SVDIR="$tmp/sv" KRDNH_STATE_DIR="$tmp/state" timeout 30 bash scripts/krdnh --dry-run 2>&1)"
 grep -q 'DRY_RUN=DONE changes=0' <<<"$dry_run"
 grep -q 'HBBS=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' <<<"$dry_run"
 grep -q 'HBBR=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' <<<"$dry_run"
