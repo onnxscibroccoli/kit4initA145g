@@ -218,3 +218,14 @@ Only after the process image matches the Termux binary does it query that
 binary's version and reject 2.51. The fake-proc test now supplies an
 `exe` symlink and exercises both permitted image paths and an unapproved
 image.
+
+The proxy and dnsmasq launchers no longer depend on `netstat -anp` to
+identify existing listeners. The shared
+`scripts/find-udp-listener-pid.sh` helper reads the socket inode from
+`/proc/net/udp`, then scans same-UID process file descriptors for the
+matching `socket:[inode]` symlink. This matches the design requirement that
+both daemons run under the Termux service UID rather than root, avoids
+requiring privileged PID visibility from Toybox netstat, and distinguishes
+no listener (exit 1) from active but unidentifiable/ambiguous ownership
+(exit 78). The latter prevents any duplicate start. CI runs
+`scripts/test-find-udp-listener-pid.sh` against fake procfs state.
