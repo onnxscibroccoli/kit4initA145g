@@ -790,3 +790,9 @@ Termux dnsmasq 2.51 is never reused because the existing runit installer
 rejects that known-busy-loop release. Unknown executables/configurations fail
 closed without being killed or replaced; the regression test covers both
 approved binaries and the rejection cases.
+
+For port-5353 reuse, the launcher now also reads the live process executable
+link at `/proc/<pid>/exe` and compares it with the canonical approved system
+or Termux binary path. The Termux version check is run only after the live
+executable matches that path; an unreadable link, replaced/deleted binary,
+or unverified version is rejected without touching the process.
