@@ -15,7 +15,14 @@ if [ ! -r "$UDP_TABLE" ]; then
   exit 78
 fi
 
-mapfile -t INODES < <(awk -v address="$ADDRESS" '$2 == address {print $10}' "$UDP_TABLE" | sed '/^$/d')
+if ! RAW_INODES="$(awk -v address="$ADDRESS" '$2 == address {print $10}' "$UDP_TABLE" 2>/dev/null)"; then
+  echo "Unable to parse UDP socket table: $UDP_TABLE" >&2
+  exit 78
+fi
+INODES=()
+while IFS= read -r INODE; do
+  [ -n "$INODE" ] && INODES+=("$INODE")
+done <<< "$RAW_INODES"
 if [ "${#INODES[@]}" -eq 0 ]; then
   exit 1
 fi
