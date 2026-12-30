@@ -61,3 +61,49 @@ grep -q 'HBBS=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' <<<"$dry_run"
 grep -q 'HBBR=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' <<<"$dry_run"
 
 echo "PASS: KRDNH syntax, pre-init authorization gate, no Android Home/Recents injection, and dry-run safety"
+
+
+# Regression: read-only --status must be safe before a startup attempt.
+# A status invocation has no KRDNH_STARTUP_FAILED variable unless the caller
+# initializes it; nounset must not terminate the diagnostic path.
+status_tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp" "$status_tmp"' EXIT
+mkdir -p "$status_tmp/bin" "$status_tmp/sv/rustdesk-hbbs/supervise" \
+  "$status_tmp/sv/rustdesk-hbbr/supervise" "$status_tmp/state" \
+  "$status_tmp/ports" "$status_tmp/rootfs/proc" "$status_tmp/rootfs/dev/pts" \
+  "$status_tmp/rootfs/dev" "$status_tmp/home"
+printf 'status-boot-id\\n' > "$status_tmp/boot_id"
+printf 'status-boot-id\\n' > "$status_tmp/state/authorized_boot_id"
+: > "$status_tmp/ports/21116"
+: > "$status_tmp/ports/21117"
+ln -s pts/ptmx "$status_tmp/rootfs/dev/ptmx"
+cat > "$status_tmp/mounts" <<MOUNTS
+none $status_tmp/rootfs/proc proc rw,relatime 0 0
+devpts $status_tmp/rootfs/dev/pts devpts rw,mode=620,ptmxmode=666,gid=5 0 0
+MOUNTS
+for svc in rustdesk-hbbs rustdesk-hbbr; do
+  printf 'authorized_boot_id\\n' > "$status_tmp/sv/$svc/run"
+done
+cat > "$status_tmp/bin/sv" <<'SV'
+#!/usr/bin/env bash
+case "${1:-}" in
+  status) echo "run: ${2:-unknown} (pid 1) 1s"; exit 0 ;;
+  *) exit 0 ;;
+esac
+SV
+cat > "$status_tmp/start" <<'START'
+#!/usr/bin/env bash
+[ "${1:-}" = status ]
+START
+chmod +x "$status_tmp/bin/sv" "$status_tmp/start"
+status_output="$(PATH="$status_tmp/bin:$PATH" HOME="$status_tmp/home" PREFIX="$status_tmp/prefix" \
+  KRDNH_ROOTFS="$status_tmp/rootfs" KRDNH_MOUNTS="$status_tmp/mounts" \
+  KRDNH_SU=/nonexistent KRDNH_SVDIR="$status_tmp/sv" \
+  KRDNH_STATE_DIR="$status_tmp/state" KRDNH_BOOT_ID_FILE="$status_tmp/boot_id" \
+  KRDNH_PORT_STATE="$status_tmp/ports" KRDNH_START_SCRIPT="$status_tmp/start" \
+  bash scripts/krdnh --status 2>&1)"
+grep -q 'KRDNH_STATUS=READY' <<<"$status_output" || {
+  echo "FAIL: KRDNH --status did not complete cleanly:" >&2
+  printf '%s\\n' "$status_output" >&2
+  exit 1
+}
