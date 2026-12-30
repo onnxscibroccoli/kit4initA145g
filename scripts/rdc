@@ -27,7 +27,7 @@ wait_for_client() {
     pids="$(client_pids)"
     if [ -n "$pids" ]; then
       count="$(count_words "$pids")"
-      echo "RDC_SESSION=RESTORED clients=$count pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
+      echo "RDC_SESSION=RESTORED process_matches=$count pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
       return 0
     fi
     sleep "$WAIT_INTERVAL"
@@ -47,7 +47,7 @@ case "$ACTION" in
   ensure|start)
     pids="$(client_pids)"
     if [ -n "$pids" ]; then
-      echo "RDC_SESSION=REUSED_ACTIVE clients=$(count_words "$pids") pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
+      echo "RDC_SESSION=REUSED_ACTIVE process_matches=$(count_words "$pids") pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
       exit 0
     fi
     echo "RDC_SESSION=RECOVERY_REQUESTED"
