@@ -49,6 +49,9 @@ write_dnsproxy_process() {
     '-u' 'https://dns.google/dns-query' \
     '-u' 'https://cloudflare-dns.com/dns-query' \
     '--upstream-mode=parallel' \
+    '-b' '8.8.8.8:53' '-b' '1.1.1.1:53' \
+    '--cache' '--timeout=8s' '--verbose' \
+    "--output=$HOME_TEST/broccoli-dns/logs/dnsproxy-doh.log" \
     > "$PROC_TEST/$DNSPID/cmdline"
   printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$DNSPID/environ"
   printf 'Name:\tdnsproxy\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$DNSPID/status"
