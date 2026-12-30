@@ -158,8 +158,8 @@ host UID/GID/context acceptance, and Firefox/RustDesk coexistence retest.
 ## RDC and Android foreground/background recheck — 2026-12-30
 
 **BLOCKED / NOT_PROVEN:** The phone remained registered as `localhost`, but
-the RDC registry heartbeat became stale (last seen 8 minutes ago in the
-latest check). A fresh minimal shell probe (`echo` + `date`) timed out with
+the RDC registry heartbeat became stale (last seen 11 minutes ago in the
+latest check). Two minimal shell probes (`echo` + `date`) each timed out with
 `Timeout - no response from device`. A process-list RPC remained executing
 for more than 10 minutes; a read-only multi-file request and recent-call
 history request also timed out. RDC configuration metadata reports Android
