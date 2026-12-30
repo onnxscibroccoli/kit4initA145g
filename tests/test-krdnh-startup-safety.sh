@@ -7,7 +7,9 @@ files=(
   scripts/nethunter-rustdesk-start.sh
   scripts/rust-init
   scripts/firefox-kali
-  scripts/termux-services/commander/run
+  scripts/termux-services/rustdesk-desktop/run
+  scripts/termux-services/rustdesk-hbbs/run
+  scripts/termux-services/rustdesk-hbbr/run
 )
 for file in "${files[@]}"; do
   test -s "$file"
@@ -25,8 +27,6 @@ grep -q 'RUST_INIT=' scripts/krdnh
 grep -q 'ensure_rustdesk_boot_init' scripts/krdnh
 grep -q 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' scripts/krdnh
 grep -q 'START_SCRIPT' scripts/krdnh
-grep -q 'termux-wake-lock' scripts/termux-services/commander/run
-grep -q 'desktop-commander/dist/index.js' scripts/termux-services/commander/run
 
 # The pre-init dry-run must remain read-only and refuse direct relay startup.
 dry_run="$(KRDNH_SU=/nonexistent timeout 30 bash scripts/krdnh --dry-run 2>&1)"
