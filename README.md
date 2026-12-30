@@ -4,11 +4,12 @@ Device-specific tooling, notes, and experiments for **DirtyInit** (u:r:init:s0 t
 
 ## Current integration status — 2026-12-30
 
-The current integration branch is still under review; PR #23 is a draft. Its
-baseline source commit passed the DISU native/Manager, OOM-guard and launcher
-GitHub Actions workflows. The later test/workflow cleanup commits are recorded
-in [the integration evidence report](docs/FIREFOX-DISU-BOOTSTRAP-INTEGRATION-20261230.md)
-and still need fresh CI evidence.
+The current integration branch is still under review; PR #23 is a draft.
+The cleanup head `c4f5adb2da5cadb0f659b04fcf515296a810a525` has fresh successful
+push and pull-request GitHub Actions checks for the Android OOM guard, DISU
+native build, DISU Manager checksum, and Termux/Kali launcher regression.
+Detailed source and device-acceptance boundaries remain in
+[the integration evidence report](docs/FIREFOX-DISU-BOOTSTRAP-INTEGRATION-20261230.md).
 
 **Important `~/krdnh` distinction:** this integration branch currently carries
 the PR #22 version of `scripts/krdnh`. The separate [PR #17 single-pass
@@ -18,12 +19,17 @@ KSU authorization before starting the canonical supervisor. The two scripts
 and their BIST suites have not yet been reconciled. Do not assume the PR #17
 single-pass behavior is present in this branch.
 
-Live device acceptance is still pending because RDC reports the handset online
-but its command requests remain pending. The live DISU broker, post-broker
-Firefox/RustDesk coexistence, sustained memory-pressure stability, and physical
-reboot persistence remain `NOT_PROVEN`. Samsung One UI's **Lock Home screen
-layout** setting is also not yet confirmed disabled; it is separate from the
-Kali XFCE panel launchers and must be changed in the One UI launcher settings.
+Live device acceptance remains pending. The 2026-12-30 recheck shows a
+registry heartbeat for `localhost`, but process enumeration and file/shell
+RPCs remain queued or time out; the heartbeat is not treated as proof that the
+command channel is responsive. No device-side service, process, or navigation
+setting was changed during that recheck. See
+[Issue #15's 2026-12-30 runtime/RDC evidence](https://github.com/onnxscibroccoli/kit4initA145g/issues/15#issuecomment-8232576500).
+The live DISU broker, post-broker Firefox/RustDesk coexistence, sustained
+memory-pressure stability, physical reboot persistence, Samsung navigation
+behavior, and **Lock Home screen layout** state remain `NOT_PROVEN`. The
+home-screen lock is separate from Kali XFCE panel launchers and must be
+verified in One UI Home settings.
 
 
 ## Manual authenticated desktop initialization — `~/initrdknh`
