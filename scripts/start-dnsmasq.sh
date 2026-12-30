@@ -22,12 +22,19 @@ verify_dnsmasq_listener() {
   local pid="$1"
   local cmdline_file="$PROC_ROOT/$pid/cmdline"
   local exe_file="$PROC_ROOT/$pid/exe"
-  local cmdline live_exe system_exe termux_exe termux_version
+  local live_exe system_exe termux_exe termux_version
+  local -a ARGV=()
   if [ ! -r "$cmdline_file" ] || [ ! -L "$exe_file" ]; then
     echo "dnsmasq listener pid=$pid is not fully inspectable; refusing to accept an unverified resolver" >&2
     return 1
   fi
-  cmdline="$(tr '\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
+  mapfile -d '' -t ARGV < "$cmdline_file"
+  if [ "${#ARGV[@]}" -ne 3 ] ||
+     [ "${ARGV[1]:-}" != "--no-daemon" ] ||
+     [ "${ARGV[2]:-}" != "--conf-file=$ROOT/dnsmasq.conf" ]; then
+    echo "dnsmasq listener pid=$pid argv is not the exact approved command/config" >&2
+    return 1
+  fi
   live_exe="$(readlink "$exe_file" 2>/dev/null || true)"
   system_exe="$(readlink -f "$DNSMASQ_BIN" 2>/dev/null || true)"
   termux_exe="$(readlink -f "$TERMUX_DNSMASQ_BIN" 2>/dev/null || true)"
@@ -37,16 +44,24 @@ verify_dnsmasq_listener() {
   fi
   case "$live_exe" in
     "$system_exe")
-      case "$cmdline" in
-        "$DNSMASQ_BIN "*|"$system_exe "*) ;;
-        *) echo "dnsmasq listener pid=$pid argv does not match the system executable" >&2; return 1 ;;
-      esac
+      [ "$exe_file" -ef "$DNSMASQ_BIN" ] || {
+        echo "dnsmasq listener pid=$pid live image does not match the system binary inode" >&2
+        return 1
+      }
+      [ "${ARGV[0]}" = "$DNSMASQ_BIN" ] || [ "${ARGV[0]}" = "$system_exe" ] || {
+        echo "dnsmasq listener pid=$pid argv does not match the system executable" >&2
+        return 1
+      }
       ;;
     "$termux_exe")
-      case "$cmdline" in
-        "$TERMUX_DNSMASQ_BIN "*|"$termux_exe "*) ;;
-        *) echo "dnsmasq listener pid=$pid argv does not match the Termux executable" >&2; return 1 ;;
-      esac
+      [ "$exe_file" -ef "$TERMUX_DNSMASQ_BIN" ] || {
+        echo "dnsmasq listener pid=$pid live image does not match the Termux binary inode" >&2
+        return 1
+      }
+      [ "${ARGV[0]}" = "$TERMUX_DNSMASQ_BIN" ] || [ "${ARGV[0]}" = "$termux_exe" ] || {
+        echo "dnsmasq listener pid=$pid argv does not match the Termux executable" >&2
+        return 1
+      }
       if ! termux_version="$("$TERMUX_DNSMASQ_BIN" --version 2>/dev/null | sed -n '1p')" || [ -z "$termux_version" ]; then
         echo "dnsmasq listener pid=$pid Termux binary version cannot be verified; refusing reuse" >&2
         return 1
@@ -63,13 +78,7 @@ verify_dnsmasq_listener() {
       return 1
       ;;
   esac
-  case "$cmdline" in
-    *"--conf-file=$ROOT/dnsmasq.conf"*) return 0 ;;
-    *)
-      echo "dnsmasq listener pid=$pid is not using the Broccoli config: $ROOT/dnsmasq.conf" >&2
-      return 1
-      ;;
-  esac
+  return 0
 }
 
 # The optional runit service does not write this launcher's PID file. Detect
