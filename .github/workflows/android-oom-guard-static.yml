@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - fix/nh-disu-home-launcher
+      - integration/firefox-rustdesk-disu-bootstrap-20261230
   workflow_dispatch:
 
 permissions:
