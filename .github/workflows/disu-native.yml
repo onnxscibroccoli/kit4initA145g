@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1, fix/disu-broker-entrypoint-recovery-current]
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1, fix/disu-broker-entrypoint-recovery-current, integration/firefox-rustdesk-disu-bootstrap-20261230]
     paths:
       - "disu/**"
       - "companion/**"
