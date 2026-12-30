@@ -725,3 +725,45 @@ Broccoli DNS integrity checks.
 The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, Desktop Commander, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
 
 The same manual `~/init` path now installs a user-space `broccoli-runtime-wakelock` runit service when Termux:API's `termux-wake-lock` / `termux-wake-unlock` commands are available. It holds a partial CPU wakelock while Termux runit is active and releases it on service stop; it does not require root, install a Termux:Boot hook, or disable LMKD. The OOM guard also protects `com.termux.api` at the process tier. Android battery-optimization exemption for Termux remains a separate device setting that must be verified.
+
+## 2026-12-30 integration: retain the proven DISU and Firefox stack
+
+This integration branch reuses the existing DISU DEX/JNI broker and Kali
+`su` shim. The acceptance target remains an actual Kali-originated
+`su -c 'id; id -Z'` result of Android host UID/GID 0 in
+`u:r:toolbox:s0`; PRoot's emulated guest UID 0 is not sufficient.
+
+The manual `~/init` path enters the existing KSU services initializer,
+reconciles DISU, then starts the resolver through
+`scripts/start-broccoli-dns-ksu-aware.sh`. That wrapper now invokes the
+tracked branch-local `scripts/start-dnsproxy.sh` and
+`scripts/start-dnsmasq.sh`. The proxy source uses certificate-verified
+Google and Cloudflare DoH in parallel over HTTPS/443 with
+`SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem`; it does not enable insecure TLS
+or plaintext upstream fallback. The existing dnsmasq, Kali port-53 listener,
+approved hosts source, and netd redirect topology are retained.
+
+Kali PRoot and root/chroot resolver files are generated in this order:
+`127.0.0.1`, `1.1.1.1`, `1.0.0.1`. The obsolete `::1` fallback was
+removed because the Kali listener is IPv4 loopback only. The DNS regression
+tests now check the exact IPv4 fallback policy and the tracked DoH launch path.
+
+The optional `scripts/install-broccoli-dns-runit.sh` is included as a
+reproducible service installer, but it is **not invoked automatically** by
+`~/init`. Its generated services wait for
+`$HOME/broccoli-dns/run/authorized_boot_id` to match the current kernel boot
+ID. No writer for that authorization marker is present in the tracked
+`init` / KSU-services / DNS-wrapper path. Do not assume those optional runit
+services are enabled or boot-authorized; their lifecycle requires separate
+verification. The normal manual init path starts and verifies the tracked
+DoH launchers directly and must not create a competing dnsmasq instance.
+
+Firefox/DNS execution reports from 2026-12-28 are preserved in
+`notes/dns-resolver-doh-hardening-20261228.md` and Issue #2
+(REPORT-023 through REPORT-025). They record successful DoH, hosts filtering,
+PRoot fallback, HTTPS, and browser reload/dwell tests on the cellular route.
+Those are historical device observations. Current PR-branch source changes
+have not yet been deployed or re-tested on the device; Wi-Fi and post-reboot
+persistence remain `NOT_PROVEN`. Firefox profiles, sandbox flags, CA
+certificates, the approved hosts file, and rootfs contents are not changed by
+this source integration.
