@@ -307,3 +307,47 @@ This section supersedes the earlier pre-root acceptance gates where newer live e
 | Idempotent npx/RDC behavior in GitHub tests | VERIFIED_BY_EXECUTION — Actions run 61 |
 | Helper installed and sourced by live Termux `.bashrc` | NOT_PROVEN — RDC dispatch currently pending |
 | User-requested additional soak | NOT_REQUIRED — user explicitly declined another soak |
+
+
+## 11. On-device RDC guard installation and exact-command verification — 2026-12-30 16:31 local
+
+### Root cause of the remaining live gap
+
+The integration branch already contained the idempotent helper, interactive npx guard, regression test and workflow. The live Termux environment had not been wired to use them:
+
+- `~/rdc` existed with the expected helper contents but mode `0600`, so it was not executable.
+- `~/.bashrc` did not source `npx-commander-guard.sh`; a fresh login shell resolved `npx` as an external file rather than the interception function.
+- The device checkout was on `fix/nh-disu-home-launcher` with 25 existing modified/untracked paths. It was deliberately left untouched; no branch switch, reset, stash, or overwrite was performed.
+- Before the repair, read-only process inspection found two already-running Commander client trees: one under the runit `commander` service and one interactive. The service was active. These pre-existing processes were left alone.
+
+### Minimal live repair
+
+- Installed the exact tracked `scripts/termux/npx-commander-guard.sh` contents as `~/npx-commander-guard.sh`.
+- Set `~/rdc` and the guard to executable mode `0755`.
+- Backed up the prior shell configuration to `~/.bashrc.pre-rdc-guard-20261230`.
+- Added an idempotent guarded source stanza to `~/.bashrc`; unrelated shell configuration was preserved.
+- Bash syntax checks passed for `~/.bashrc`, `~/npx-commander-guard.sh`, and `~/rdc`.
+
+### Verification
+
+- Before installation, a fresh login-shell probe reported `type -t npx = file` (the expected failing condition).
+- After installation, a fresh login shell reported `type -t npx = function`.
+- Executed the user's exact command in that fresh login shell. It returned `RDC_SESSION=REUSED_ACTIVE`; the shell then printed `SHELL_CONTINUED=YES` and successfully ran `npx --version` (`11.20.0`). This directly verifies that the Termux shell was not replaced or closed by the rerun.
+- A separate post-run `bash ~/rdc status` reported the Commander runit service active and the same six pre-existing process matches (PIDs 2488, 2982, 3592, 3609, 31959, 32741). No new client tree was started by the exact rerun.
+- Re-ran `tests/test-rdc-command-reuse.sh` in an isolated temporary fixture on-device: `SHELL_CONTINUED=YES` and the final `PASS: repeated npx remote reuses active Commander, preserves shell, delegates recovery to runit, and leaves unrelated npx commands unchanged` line were observed.
+- GitHub Actions KRDNH startup-safety run 63 (`52841448065`) is completed with conclusion `success`; its `startup-safety` job and validation step both succeeded.
+
+No Commander process was killed, no Commander service restart was issued, no Firefox/RustDesk/Kali/DNS/DISU component was changed, and no additional soak was run per user instruction. SELinux mode was not changed during this RDC repair; the previously user-approved Permissive state remains governed by the earlier integrated-init record.
+
+### Updated evidence ledger
+
+| Claim | Classification |
+|---|---|
+| Guard/helper were committed on the integration branch before device wiring | SOURCE_DOCUMENTED |
+| Live helper executable and shell guard installed | VERIFIED_BY_EXECUTION |
+| Fresh Termux login shell intercepts the exact npx command | VERIFIED_BY_EXECUTION |
+| Exact rerun reuses active Commander and preserves the shell | VERIFIED_BY_EXECUTION |
+| On-device RDC command-reuse BIST | VERIFIED_BY_EXECUTION |
+| GitHub Actions run 63 | VERIFIED_BY_EXECUTION — success |
+| Existing duplicate Commander trees fully reconciled to one process | NOT_PERFORMED — existing clients intentionally left untouched |
+| Post-reboot persistence | NOT_PROVEN |
