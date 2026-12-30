@@ -189,3 +189,13 @@ arguments, or the wrong CA bundle is left untouched and causes a visible
 exit-78 mismatch. The fake-proc test
 `scripts/test-dnsproxy-doh-listener.sh` covers valid reuse, stale DoT, and
 wrong-CA cases without launching, killing, or restarting a real process.
+
+The manual dnsmasq launcher now applies the same non-destructive ownership
+rule to port 5353. It checks for an existing listener before starting and
+reuses it only when its command line references the approved
+`$HOME/broccoli-dns/dnsmasq.conf`. A port-5353 listener with an unknown
+owner or a different config causes exit 78; the existing process remains
+untouched. This handles the case where the optional runit service is already
+running but did not create the manual PID file. The fake-proc regression
+`scripts/test-dnsmasq-listener-owner.sh` covers exact-config reuse,
+wrong-config rejection, and unknown-owner rejection.
