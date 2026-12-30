@@ -36,7 +36,7 @@ verify_doh_listener() {
     "--output=$ROOT/logs/dnsproxy-doh.log"
   )
   if [ "${#ARGV[@]}" -ne "${#EXPECTED[@]}" ]; then
-    echo "dnsproxy listener pid=$pid argv length does not match the approved DoH invocation" >&2
+    echo "dnsproxy listener pid=$pid argv length does not match the approved DoH invocation (actual=${#ARGV[@]} expected=${#EXPECTED[@]})" >&2
     return 1
   fi
   local i
