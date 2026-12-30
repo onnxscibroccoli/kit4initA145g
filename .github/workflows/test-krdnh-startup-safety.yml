@@ -10,7 +10,9 @@ on:
       - 'scripts/nethunter-rustdesk-start.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
-      - 'scripts/termux-services/commander/run'
+      - 'scripts/termux-services/rustdesk-desktop/run'
+      - 'scripts/termux-services/rustdesk-hbbs/run'
+      - 'scripts/termux-services/rustdesk-hbbr/run'
       - 'tests/test-krdnh-startup-safety.sh'
       - '.github/workflows/test-krdnh-startup-safety.yml'
   pull_request:
@@ -19,7 +21,9 @@ on:
       - 'scripts/nethunter-rustdesk-start.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
-      - 'scripts/termux-services/commander/run'
+      - 'scripts/termux-services/rustdesk-desktop/run'
+      - 'scripts/termux-services/rustdesk-hbbs/run'
+      - 'scripts/termux-services/rustdesk-hbbr/run'
       - 'tests/test-krdnh-startup-safety.sh'
       - '.github/workflows/test-krdnh-startup-safety.yml'
   workflow_dispatch:
