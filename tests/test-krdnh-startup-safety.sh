@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 files=(
   scripts/krdnh
   scripts/rdc
+  scripts/termux/npx-commander-guard.sh
   scripts/termux-boot/20-overlay-image-backup
   scripts/nethunter-rustdesk-start.sh
   scripts/rust-init
@@ -124,18 +125,29 @@ grep -Fq 'xdotool type --clearmodifiers --delay 25' scripts/firefox-kali || {
   exit 1
 }
 
-# A single RDC recovery entrypoint must hand ownership to runit rather than
-# starting another npm/npx client from an interactive shell.
-grep -q 'SERVICE=.*var/service/commander' scripts/rdc &&
-  grep -Fq 'sv" restart "$SERVICE"' scripts/rdc || {
-  echo "FAIL: rdc recovery does not restart the supervised Commander service" >&2
+# The user-facing npx invocation must reuse an existing client and preserve
+# the interactive shell; only the exact Commander command is intercepted.
+grep -q 'ACTION="${1:-ensure}"' scripts/rdc || {
+  echo "FAIL: RDC default action is not idempotent ensure" >&2
   exit 1
 }
-grep -q 'RDC_MANAGED=READY' scripts/rdc || {
-  echo "FAIL: rdc recovery lacks an explicit managed-ready verification" >&2
+grep -q 'RDC_SESSION=REUSED_ACTIVE' scripts/rdc || {
+  echo "FAIL: RDC does not reuse an existing client" >&2
   exit 1
 }
-if grep -Eq 'npx .*desktop-commander|npm exec .*desktop-commander' scripts/rdc; then
-  echo "FAIL: rdc recovery starts a second unmanaged Commander client" >&2
+grep -q 'RDC_SESSION=RESTORED' scripts/rdc || {
+  echo "FAIL: RDC recovery does not verify a newly started client" >&2
+  exit 1
+}
+grep -Fq '"$rdc" ensure' scripts/termux/npx-commander-guard.sh || {
+  echo "FAIL: exact npx Commander invocation does not route to RDC ensure" >&2
+  exit 1
+}
+grep -Fq '"$real_npx" "$@"' scripts/termux/npx-commander-guard.sh || {
+  echo "FAIL: unrelated npx commands are not delegated unchanged" >&2
+  exit 1
+}
+if grep -Eq 'exec .*rdc|exec .*npx' scripts/termux/npx-commander-guard.sh; then
+  echo "FAIL: npx wrapper may replace/exit the interactive shell" >&2
   exit 1
 fi
