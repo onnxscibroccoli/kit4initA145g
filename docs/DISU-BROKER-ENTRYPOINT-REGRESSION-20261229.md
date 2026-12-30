@@ -229,3 +229,49 @@ requiring privileged PID visibility from Toybox netstat, and distinguishes
 no listener (exit 1) from active but unidentifiable/ambiguous ownership
 (exit 78). The latter prevents any duplicate start. CI runs
 `scripts/test-find-udp-listener-pid.sh` against fake procfs state.
+
+## 2026-12-30 live device inspection — runtime preserved
+
+This run used RDC against the SM-A146U. It intentionally separated the existing KSU root path from the DISU broker path and did not alter Firefox, RustDesk, policy grants, the Kali rootfs, the SELinux mode, or the production broker runtime.
+
+### Observed device state
+
+- `su -M -c 'id; id -Z'` returned Android host `uid=0(root) gid=0(root)` in `u:r:ksu:s0`. KernelSU root remained available.
+- SELinux reported `Enforcing`.
+- `/data/local/tmp/disu/su.sock` and `dirtyinit-sud.pid` were absent; no `DisuBroker` process or kernel Unix-socket listener was present.
+- The existing policy remained `allow_all_cli=false` with its pre-existing grant entries. No grant or manager UID was changed.
+- Before staging, installed hashes were: broker JAR `c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1`; `disu-ctl` `f0675fc8fde6c1cd97edb426b1242dfa14b60ce9ed234d4619bfc5cd2406b461`; JNI `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`; `su` `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`. Only the JAR and controller were stale relative to the new pinned build; the JNI and shim already matched.
+
+### Historical-path verification and current DEXEC behavior
+
+The device's preserved `/data/local/tmp/disu/pty-smoke/dexec-toolbox-shell.txt` still records the original successful toolbox child as UID/GID 0 with `u:r:toolbox:s0`. Historical broker audit files record live broker processes in that same toolbox context. This remains the golden behavior to preserve.
+
+Current harmless probes established:
+
+- `dexec -d toolbox /system/bin/app_process ... --help` is rejected by the current entrypoint-label check because `app_process` is `system_file`, not `toolbox_exec`.
+- The corresponding `dexec -d zygote /system/bin/app_process ... --help` class-load probe succeeds with exit 0. It printed only the broker help and created no socket, PID file, or broker process.
+- The test used the exact deterministic broker JAR downloaded from Actions. This verifies the zygote entrypoint can load the class; it does **not** prove a live broker or toolbox-context child yet.
+
+### Artifact and test provenance
+
+- GitHub Actions run `52660942398` produced artifact `18204091863` for the earlier PR head. Its extracted `SHA256SUMS` manifest verified successfully, including deterministic broker JAR `aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24` and unchanged JNI `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`.
+- The complete verified artifact was staged under the normal `$HOME/.local/share/disu/staged` location for the integrated init contract. The initial manifest check caught an omitted Manager APK in the staging copy; after adding it, the full manifest passed. The production `/data/local/tmp/disu` JAR and controller hashes were re-read and remained unchanged. No production artifact replacement or backup rotation occurred.
+- On-device shell regression `scripts/test-disu-broker-start.sh` passed all 11 checks. `tests/test-termux-kali-launchers.sh` passed all checks, and relevant shell syntax checks passed.
+- A later native workflow run on the intermediate PR head failed in `scripts/test-dnsmasq-listener-owner.sh` because the test fixture set `REUSED_PID` to a literal dollar sign. The current PR branch has since corrected the fixture to `REUSED_PID=$$`; the fresh native run for that newer head is the authoritative CI result.
+
+### Firefox and RustDesk coexistence baseline
+
+The recorded successful `~/krdnh` run remains the baseline: `KRDNH_STATUS=READY`, `FIREFOX_NETWORK=READY`, `FIREFOX_WINDOW=RESTORED`, and `RUSTDESK_DESKTOP_STACK=READY`. That run also explicitly logged `DISU_BROKER=UNAVAILABLE`; the Android Root Terminal stayed consent-gated and did not block Firefox or RustDesk.
+
+No Firefox profile, browser launcher, Xauthority, RustDesk service, X11 session, Kali rootfs, DNS listener, or overlay was modified during this DISU inspection. A post-recovery `~/krdnh` retest is still required after the broker is live.
+
+### Current acceptance status
+
+- Historical host UID/GID 0 in toolbox domain: `VERIFIED_BY_EXECUTION`.
+- Current KernelSU `su -M` host UID/GID 0: `VERIFIED_BY_EXECUTION`.
+- Deterministic CI artifact manifest: `VERIFIED_BY_EXECUTION`.
+- Current zygote app_process class-load probe: `VERIFIED_BY_EXECUTION`.
+- Live DISU listener, broker health, Kali-originated `su -c 'id; id -Z'`, idempotent `~/init`, Android Root Terminal, and XFCE Kali Terminal: `NOT_PROVEN`.
+- Firefox/RustDesk coexistence after a live broker restart and physical reboot: `NOT_PROVEN`.
+
+The next production step remains guarded: create a timestamped root-owned backup of the installed JAR/controller, install only the verified pinned JAR/controller, verify their hashes, run the PR helper, and accept only a live Kali request that returns actual host UID/GID 0. Keep the current SELinux state unless the operator explicitly opts into the repository's existing permissive-mode contract.
