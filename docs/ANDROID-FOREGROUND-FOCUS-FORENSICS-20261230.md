@@ -292,7 +292,7 @@ This section supersedes the earlier pre-root acceptance gates where newer live e
   - If no Commander client process exists, it asks runit to restart/up the existing Commander service and waits for a process to appear. It does not start a second foreground npx client.
   - All unrelated `npx` commands are delegated unchanged to the real Termux `npx`.
 - Added `tests/test-rdc-command-reuse.sh` covering active-session reuse without service restart, recovery through runit when no client exists, unrelated npx delegation, and the shell continuing after a nonzero helper result.
-- GitHub Actions KRDNH startup-safety run 61 (`52841135744`) passed both the existing KRDNH safety test and the new RDC command-reuse test. The job log includes `SHELL_CONTINUED=YES` and the final `PASS: repeated npx remote reuses active Commander...` line.
+- GitHub Actions KRDNH startup-safety run 63 (`52841448065`) passed both the existing KRDNH safety test and the new RDC command-reuse test. The job log includes `SHELL_CONTINUED=YES` and the final `PASS: repeated npx remote reuses active Commander...` line.
 - This code is committed but not yet installed into the live Termux `~/.bashrc` / `~/rdc`; RDC remote command dispatch stopped returning results while the device registry still showed Online with an aging last-seen timestamp. Installation and on-device command behavior therefore remain **NOT_PROVEN**.
 
 ### Current acceptance ledger
