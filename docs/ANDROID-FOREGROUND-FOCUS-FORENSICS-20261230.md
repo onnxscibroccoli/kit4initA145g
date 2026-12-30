@@ -205,3 +205,40 @@ This section supersedes the earlier pre-root acceptance gates where newer live e
 | Commander duplicate removed and runit-owned process remained immediately after cleanup | VERIFIED_BY_EXECUTION |
 | RDC reconnect / sustained post-handoff soak | NOT_PROVEN (device Offline after cleanup) |
 | Kali-internal HTTPS and Firefox internet connectivity | NOT_PROVEN |
+
+
+## 8. Firefox navigation and RDC soak — 2026-12-30 15:33–15:36 local
+
+### Firefox network root cause and repair
+
+- A normal `~/krdnh` start initially failed even though the unprivileged Kali HTTPS curl preflight passed. The browser-window title remained `Engineering Stabilization Audit — Mozilla Firefox` and the start script reported `FIREFOX_NETWORK=FAIL`.
+- Inspection traced the failure to `scripts/firefox-kali`: the existing-window path sent the address-bar URL using `xdotool type --delay 1`. In the PRoot/X11 environment that 1 ms interval dropped the URL text; the browser never navigated to the test page.
+- Controlled live experiment: the same focused Firefox window navigated successfully when the typing interval was raised to 25 ms. The experiment was repeated without an extra focus delay and still returned the title `Example Domain — Mozilla Firefox`.
+- Added a regression assertion requiring the 25 ms interval. It failed against the old source in GitHub Actions run 41, then the source was changed to `xdotool type --clearmodifiers --delay 25`. The change was applied to the local repository source and the installed Kali launcher, with pre-change backups preserved.
+- `~/krdnh` was run again. It completed with exit code 0 and emitted `FIREFOX_NETWORK=READY title=Example_Domain`, `KALI_FIREFOX_NETWORK=READY page=Example_Domain`, `RUSTDESK_DESKTOP_START=PASS`, and `KRDNH_STATUS=READY`. This is browser-rendered HTTPS verification, not merely a successful host curl or open socket.
+- GitHub Actions KRDNH startup safety run 43 (`52835308454`) passed with the Firefox typing regression assertion.
+
+### RDC ownership and 120-second soak
+
+- After the user reconnected, process inventory showed exactly one `desktop-commander/dist/index.js` process, parented by the runit-owned Commander service. The live service file and repository source were both updated with the wrapper-aware adoption matcher; the active supervised process was deliberately not restarted.
+- A 120-second foreground RDC command-channel soak completed 12/12 checks. Every tick found the Commander service running and exactly one remote Node entrypoint. OOM scores remained stable: Commander `-250`, Termux `-900`, VNC `-200`, Firefox ESR `-200`.
+- After the soak, `~/krdnh --status` again returned `KRDNH_STATUS=READY` and RDC was Online in the device registry.
+- This verifies a two-minute foreground command-channel soak and the current supervised process ownership. It is not a reboot test or a multi-hour background-survival test.
+
+### Remaining gated work
+
+- `~/init` still safely stops at the SELinux Enforcing gate before hosts/OverlayFS/DISU/DNS reconciliation. The normal `~/krdnh` path is now successful and does not require changing SELinux mode. The DISU broker reports unavailable, leaving the Android Root Terminal consent path unavailable; Firefox and Kali Terminal are unaffected.
+- No `setenforce 0` was run. Full integrated init remains blocked pending explicit approval to set SELinux Permissive for this boot, or a separate enforcing-compatible implementation.
+
+### Updated evidence ledger
+
+| Claim | Classification |
+|---|---|
+| Firefox URL navigation root cause was the 1 ms xdotool typing interval | VERIFIED_BY_EXECUTION |
+| 25 ms Firefox typing interval navigated to Example Domain | VERIFIED_BY_EXECUTION |
+| Normal `~/krdnh` start completed with Firefox browser-rendered HTTPS check and exit code 0 | VERIFIED_BY_EXECUTION |
+| One runit-owned RDC process during 120-second soak, 12/12 checks passed | VERIFIED_BY_EXECUTION |
+| OOM scores remained at configured targets throughout the soak | VERIFIED_BY_EXECUTION |
+| RDC device remained Online after the soak | VERIFIED_BY_EXECUTION |
+| Full integrated hosts/OverlayFS/DISU/DNS init under SELinux Enforcing | BLOCKED_PENDING_EXPLICIT_SECURITY_APPROVAL |
+| Multi-hour / reboot persistence | NOT_PROVEN |
