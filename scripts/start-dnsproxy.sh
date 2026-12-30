@@ -21,7 +21,7 @@ verify_doh_listener() {
     echo "dnsproxy listener pid=$pid is not inspectable; refusing to accept an unverified resolver" >&2
     return 1
   fi
-  cmdline="$(tr '\\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
+  cmdline="$(tr '\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
   for required in \
     "https://dns.google/dns-query" \
     "https://cloudflare-dns.com/dns-query" \
@@ -34,8 +34,8 @@ verify_doh_listener() {
         ;;
     esac
   done
-  environ="$(tr '\\0' '\\n' < "$environ_file" 2>/dev/null || true)"
-  if ! printf '%s\\n' "$environ" | grep -Fxq "SSL_CERT_FILE=$CERT"; then
+  environ="$(tr '\0' '\n' < "$environ_file" 2>/dev/null || true)"
+  if ! printf '%s\n' "$environ" | grep -Fxq "SSL_CERT_FILE=$CERT"; then
     echo "dnsproxy listener pid=$pid is not using the configured Termux CA bundle: $CERT" >&2
     return 1
   fi
