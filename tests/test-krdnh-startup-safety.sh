@@ -115,3 +115,10 @@ grep -Fq "pgrep\" -f '[d]esktop-commander@latest remote|[d]esktop-commander/dist
   echo "FAIL: Commander adoption does not cover the npx/npm startup wrapper" >&2
   exit 1
 }
+
+# Firefox URL navigation must not use a 1 ms key injection interval: the
+# existing PRoot/X11 browser dropped the address-bar text at that rate.
+grep -Fq 'xdotool type --clearmodifiers --delay 25' scripts/firefox-kali || {
+  echo "FAIL: Firefox URL entry uses an unsafe key typing interval" >&2
+  exit 1
+}
