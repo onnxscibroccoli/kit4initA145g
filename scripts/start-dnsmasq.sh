@@ -4,6 +4,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HOME/broccoli-dns"
 PIDFILE="$ROOT/run/dnsmasq.pid"
 LOG="$ROOT/logs/dnsmasq.log"
+SERVICE_UID="${BROCCOLI_DNS_SERVICE_UID:-$(id -u)}"
 DNSMASQ_BIN="${BROCCOLI_DNSMASQ_BIN:-/system/bin/dnsmasq}"
 TERMUX_DNSMASQ_BIN="${BROCCOLI_TERMUX_DNSMASQ_BIN:-${PREFIX:-/data/data/com.termux/files/usr}/bin/dnsmasq}"
 HOSTS_FILE="${BROCCOLI_SYSTEM_HOSTS:-/system/etc/hosts}"
@@ -15,7 +16,7 @@ grep -Fq '0100007F:14EA' "$PROC_ROOT/net/udp" || { echo "DoH proxy listener 127.
 "$DNSMASQ_BIN" --test --conf-file="$ROOT/dnsmasq.conf"
 
 listener_pid() {
-  netstat -anp 2>/dev/null | awk '$4=="127.0.0.1:5353" && $NF ~ /dnsmasq/ {split($NF,a,"/"); pid=a[1]} END {if (pid != "") print pid}'
+  bash "$SCRIPT_DIR/find-udp-listener-pid.sh" 0100007F:14E9 "$SERVICE_UID"
 }
 verify_dnsmasq_listener() {
   local pid="$1"
@@ -74,12 +75,7 @@ verify_dnsmasq_listener() {
 # The optional runit service does not write this launcher's PID file. Detect
 # its live listener first so a later manual ~/init never starts a second
 # dnsmasq on port 5353.
-if grep -Fq '0100007F:14E9' "$PROC_ROOT/net/udp"; then
-  LISTENER_PID="$(listener_pid)"
-  if [ -z "$LISTENER_PID" ]; then
-    echo "BROCCOLI_DNSMASQ_LISTENER_OWNER_UNKNOWN: port 5353 is occupied; refusing a second daemon" >&2
-    exit 78
-  fi
+if LISTENER_PID="$(listener_pid)"; then
   if ! verify_dnsmasq_listener "$LISTENER_PID"; then
     echo "BROCCOLI_DNSMASQ_LISTENER_MISMATCH: leaving existing port-5353 process untouched" >&2
     exit 78
@@ -87,6 +83,12 @@ if grep -Fq '0100007F:14E9' "$PROC_ROOT/net/udp"; then
   echo "$LISTENER_PID" > "$PIDFILE"
   echo "dnsmasq already listening with verified Broccoli config pid=$LISTENER_PID"
   exit 0
+else
+  OWNER_RC=$?
+  if [ "$OWNER_RC" -ne 1 ]; then
+    echo "BROCCOLI_DNSMASQ_LISTENER_OWNER_UNKNOWN: active port-5353 socket owner is not safely identifiable; refusing a second daemon" >&2
+    exit 78
+  fi
 fi
 
 if [ -f "$PIDFILE" ]; then
