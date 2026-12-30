@@ -17,16 +17,22 @@ mkdir -p "$HOME_TEST/broccoli-dns/bin/linux-arm64" \
   "$PREFIX_TEST/etc/tls" "$PROC_TEST/$PID_TEST/fd" "$PROC_TEST/net" "$BIN_TEST"
 : > "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy"
 chmod 755 "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy"
+: > "$BIN_TEST/unapproved-dnsproxy"
+chmod 755 "$BIN_TEST/unapproved-dnsproxy"
 printf 'test CA bundle\n' > "$CERT"
 printf '  0: 0100007F:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12345\n' > "$PROC_TEST/net/udp"
 
 write_doh_process() {
+  ln -sfn "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" "$PROC_TEST/$PID_TEST/exe"
   printf '%s\0' \
-    '/data/data/com.termux/files/usr/bin/dnsproxy' \
+    "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" \
     '-l' '127.0.0.1' '-p' '5354' \
     '-u' 'https://dns.google/dns-query' \
     '-u' 'https://cloudflare-dns.com/dns-query' \
     '--upstream-mode=parallel' \
+    '-b' '8.8.8.8:53' '-b' '1.1.1.1:53' \
+    '--cache' '--timeout=8s' '--verbose' \
+    "--output=$HOME_TEST/broccoli-dns/logs/dnsproxy-doh.log" \
     > "$PROC_TEST/$PID_TEST/cmdline"
   printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$PID_TEST/environ"
   printf 'Name:\tdnsproxy\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$PID_TEST/status"
@@ -46,7 +52,7 @@ grep -Fq "pid=$PID_TEST" <<< "$GOOD_OUTPUT"
 # An old DoT daemon on the same port must not be accepted as healthy and must
 # not be killed/restarted by this guard.
 printf '%s\0' \
-  '/data/data/com.termux/files/usr/bin/dnsproxy' \
+  "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" \
   '-l' '127.0.0.1' '-p' '5354' \
   '-u' 'tls://dns.google' \
   > "$PROC_TEST/$PID_TEST/cmdline"
@@ -55,7 +61,7 @@ if run_launcher > "$T/old-dot.out" 2>&1; then
   exit 1
 fi
 grep -Fq 'BROCCOLI_DOH_LISTENER_MISMATCH' "$T/old-dot.out"
-grep -Fq 'missing required DoH argument' "$T/old-dot.out"
+grep -Fq 'argv length does not match the approved DoH invocation' "$T/old-dot.out"
 
 # A DoH command line without the expected CA bundle is also rejected.
 write_doh_process
@@ -66,6 +72,30 @@ if run_launcher > "$T/wrong-ca.out" 2>&1; then
 fi
 grep -Fq 'BROCCOLI_DOH_LISTENER_MISMATCH' "$T/wrong-ca.out"
 grep -Fq 'not using the configured Termux CA bundle' "$T/wrong-ca.out"
+
+# Extra argv is rejected even when both DoH URLs and CA remain correct.
+write_doh_process
+printf '%s\0' "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" \
+  '-l' '127.0.0.1' '-p' '5354' \
+  '-u' 'https://dns.google/dns-query' \
+  '-u' 'https://cloudflare-dns.com/dns-query' \
+  '--upstream-mode=parallel' \
+  '-b' '8.8.8.8:53' '-b' '1.1.1.1:53' \
+  '--cache' '--timeout=8s' '--verbose' \
+  "--output=$HOME_TEST/broccoli-dns/logs/dnsproxy-doh.log" '--insecure' \
+  > "$PROC_TEST/$PID_TEST/cmdline"
+if run_launcher > "$T/extra-arg.out" 2>&1; then
+  echo 'FAIL: extra insecure DNSProxy argument was accepted' >&2; exit 1
+fi
+grep -Fq 'argv length does not match the approved DoH invocation' "$T/extra-arg.out"
+
+# Correct arguments with a different process image are rejected.
+write_doh_process
+ln -sfn "$BIN_TEST/unapproved-dnsproxy" "$PROC_TEST/$PID_TEST/exe"
+if run_launcher > "$T/wrong-exe.out" 2>&1; then
+  echo 'FAIL: unapproved DNSProxy executable image was accepted' >&2; exit 1
+fi
+grep -Fq 'executable image does not match' "$T/wrong-exe.out"
 
 # An active socket whose process is outside the service UID must fail closed.
 printf 'Name:\tdnsproxy\nUid:\t10000\t10000\t10000\t10000\n' > "$PROC_TEST/$PID_TEST/status"
