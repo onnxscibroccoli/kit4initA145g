@@ -89,6 +89,7 @@ write_dnsmasq_process
 GOOD_OUTPUT="$(run_launcher)"
 grep -Fq 'dnsmasq already listening with verified Broccoli config' <<< "$GOOD_OUTPUT"
 grep -Fxq "$MASQPID" "$DNSROOT/run/dnsmasq.pid"
+grep -Fxq 'test-boot-id' "$DNSROOT/run/dnsmasq.boot_id"
 
 # The manual Android system dnsmasq binary is an allowed owner too.
 write_manual_dnsmasq_process
@@ -107,6 +108,20 @@ fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_MISMATCH' "$T/wrong-config.out"
 [ ! -e "$T/daemon-launched" ] || { echo 'FAIL: wrong-config listener caused a second daemon launch' >&2; exit 1; }
 
+# Prefix-like config filenames and extra command arguments are not accepted.
+write_dnsmasq_process
+printf '%s\0' "$PREFIX_TEST/bin/dnsmasq" '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf.bak" > "$PROC_TEST/$MASQPID/cmdline"
+if run_launcher > "$T/config-prefix.out" 2>&1; then
+  echo 'FAIL: config suffix was accepted' >&2; exit 1
+fi
+grep -Fq 'exact approved command/config' "$T/config-prefix.out"
+write_dnsmasq_process
+printf '%s\0' "$PREFIX_TEST/bin/dnsmasq" '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" '--server=8.8.8.8' > "$PROC_TEST/$MASQPID/cmdline"
+if run_launcher > "$T/extra-arg.out" 2>&1; then
+  echo 'FAIL: extra dnsmasq argument was accepted' >&2; exit 1
+fi
+grep -Fq 'exact approved command/config' "$T/extra-arg.out"
+
 # Termux dnsmasq 2.51 is explicitly rejected by the runit installer.
 cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_251'
 #!/bin/sh
@@ -123,6 +138,34 @@ if run_launcher > "$T/termux-251.out" 2>&1; then
   exit 1
 fi
 grep -Fq 'known-busy-loop Termux dnsmasq 2.51' "$T/termux-251.out"
+cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_EMPTY_VERSION'
+#!/bin/sh
+case "${1:-}" in
+  --test) exit 0 ;;
+  --version) exit 0 ;;
+esac
+exit 99
+DNSMASQ_EMPTY_VERSION
+chmod 755 "$PREFIX_TEST/bin/dnsmasq"
+write_dnsmasq_process
+if run_launcher > "$T/empty-version.out" 2>&1; then
+  echo 'FAIL: empty Termux version was accepted' >&2; exit 1
+fi
+grep -Fq 'version cannot be verified' "$T/empty-version.out"
+cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_FAILED_VERSION'
+#!/bin/sh
+case "${1:-}" in
+  --test) exit 0 ;;
+  --version) exit 7 ;;
+esac
+exit 99
+DNSMASQ_FAILED_VERSION
+chmod 755 "$PREFIX_TEST/bin/dnsmasq"
+write_dnsmasq_process
+if run_launcher > "$T/failed-version.out" 2>&1; then
+  echo 'FAIL: failed Termux version query was accepted' >&2; exit 1
+fi
+grep -Fq 'version cannot be verified' "$T/failed-version.out"
 cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 
 # An arbitrary executable with the same config is not an approved owner.
@@ -145,5 +188,26 @@ if run_launcher > "$T/unknown-owner.out" 2>&1; then
   exit 1
 fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_OWNER_UNKNOWN' "$T/unknown-owner.out"
+[ ! -e "$T/daemon-launched" ] || { echo 'FAIL: unknown owner caused a second daemon launch' >&2; exit 1; }
+
+# Simulate a reboot: port 5353 is free, but the old PID was recycled by this
+# test process. The old boot ID must invalidate the PID file without signaling
+# this still-running process; a fresh daemon attempt should follow.
+awk '$2 != "0100007F:14E9" {print}' "$PROC_TEST/net/udp" > "$T/udp.no-dnsmasq"
+mv "$T/udp.no-dnsmasq" "$PROC_TEST/net/udp"
+REUSED_PID="$"
+mkdir -p "$PROC_TEST/$REUSED_PID"
+printf 'Name:\ttermux-test\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$REUSED_PID/status"
+printf '%s\0' '/system/bin/sh' '-c' 'sleep 60' > "$PROC_TEST/$REUSED_PID/cmdline"
+printf '%s\n' "$REUSED_PID" > "$DNSROOT/run/dnsmasq.pid"
+printf 'old-boot-id\n' > "$DNSROOT/run/dnsmasq.boot_id"
+if run_launcher > "$T/recycled-pid.out" 2>&1; then
+  echo 'FAIL: fake daemon unexpectedly reported live listener' >&2; exit 1
+fi
+grep -Fq 'Discarding stale dnsmasq PID state from a previous boot' "$T/recycled-pid.out"
+[ -e "$T/daemon-launched" ] || { echo 'FAIL: stale PID blocked fresh launch' >&2; exit 1; }
+[ ! -e "$DNSROOT/run/dnsmasq.pid" ] || { echo 'FAIL: failed fresh launch retained PID state' >&2; exit 1; }
+[ ! -e "$DNSROOT/run/dnsmasq.boot_id" ] || { echo 'FAIL: failed fresh launch retained boot state' >&2; exit 1; }
+kill -0 "$REUSED_PID" 2>/dev/null || { echo 'FAIL: stale PID recovery signaled the unrelated process' >&2; exit 1; }
 
 echo 'DNSMASQ_LISTENER_OWNER_GUARD_PASS'
