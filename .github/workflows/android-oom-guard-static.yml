@@ -1,0 +1,53 @@
+name: Android OOM guard static and synthetic tests
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/broccoli-app-oom-guard.sh'
+      - 'scripts/install-broccoli-app-oom-guard-service.sh'
+      - 'scripts/install-broccoli-desktop-oom-guard-service.sh'
+      - 'scripts/install-broccoli-runtime-wakelock-service.sh'
+      - 'scripts/termux-services/broccoli-runtime-wakelock/run'
+      - 'scripts/termux-services/broccoli-runtime-wakelock/finish'
+      - 'scripts/ksu-services-init.sh'
+      - 'tests/test-broccoli-app-oom-guard.sh'
+      - 'tests/ksu-services-init-oom-guard-static.sh'
+      - 'tests/runtime-wakelock-service.sh'
+      - '.github/workflows/android-oom-guard-static.yml'
+  push:
+    branches:
+      - fix/nh-disu-home-launcher
+      - integration/firefox-rustdesk-disu-bootstrap-20261230
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          sh -n scripts/broccoli-app-oom-guard.sh
+          sh -n scripts/install-broccoli-app-oom-guard-service.sh
+          sh -n scripts/install-broccoli-desktop-oom-guard-service.sh
+          sh -n scripts/install-broccoli-runtime-wakelock-service.sh
+          sh -n scripts/termux-services/broccoli-runtime-wakelock/run
+          sh -n scripts/termux-services/broccoli-runtime-wakelock/finish
+          sh -n tests/test-broccoli-app-oom-guard.sh
+          sh -n tests/ksu-services-init-oom-guard-static.sh
+          sh -n tests/runtime-wakelock-service.sh
+
+      - name: KSU init integration assertions
+        run: bash tests/ksu-services-init-oom-guard-static.sh
+
+      - name: Synthetic process and OOM-score tests
+        run: sudo sh tests/test-broccoli-app-oom-guard.sh scripts/broccoli-app-oom-guard.sh
+
+      - name: Termux runtime wakelock acquire/release test
+        run: bash tests/runtime-wakelock-service.sh

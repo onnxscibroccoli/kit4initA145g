@@ -57,7 +57,7 @@ exec >> "$LOG" 2>&1
 echo "BROCCOLI_DNSPROXY_START boot_id=$BOOT_ID pid=$$"
 export SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"
 export LD_LIBRARY_PATH="$PREFIX/lib"
-exec "$ROOT/bin/linux-arm64/dnsproxy" -l 127.0.0.1 -p 5354 -u tls://dns.google -b 8.8.8.8:53 --cache --timeout=8s --verbose --output="$ROOT/logs/dnsproxy-dot.log"
+exec "$ROOT/bin/linux-arm64/dnsproxy" -l 127.0.0.1 -p 5354 -u https://dns.google/dns-query -u https://cloudflare-dns.com/dns-query --upstream-mode=parallel -b 8.8.8.8:53 -b 1.1.1.1:53 --cache --timeout=8s --verbose --output="$ROOT/logs/dnsproxy-doh.log"
 RUN_DNSPROXY
 
 cat > "$DNSMASQ_SERVICE/run" <<'RUN_DNSMASQ'
@@ -75,7 +75,7 @@ while :; do
   [ -n "$BOOT_ID" ] && [ "$AUTH_ID" = "$BOOT_ID" ] && break
   sleep 2
 done
-# Do not start the filtering forwarder until its DoT upstream is listening.
+# Do not start the filtering forwarder until the certificate-verified DoH proxy is listening.
 while ! grep -Fq '0100007F:14EA' /proc/net/udp 2>/dev/null; do sleep 1; done
 exec >> "$LOG" 2>&1
 echo "BROCCOLI_DNSMASQ_START boot_id=$BOOT_ID pid=$$"

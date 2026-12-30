@@ -1,0 +1,71 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Idempotent Desktop Commander session reuse/recovery.
+# Default action is ensure: reuse any existing client; start runit only if absent.
+set -Eeuo pipefail
+P=/data/data/com.termux/files/usr
+SERVICE="$P/var/service/commander"
+SV="${RDC_SV_BIN:-$P/bin/sv}"
+PGREP="${RDC_PGREP_BIN:-$P/bin/pgrep}"
+CLIENT_RE='[d]esktop-commander@latest remote|[d]esktop-commander/dist/index.js|[d]esktop-commander remote'
+WAIT_ATTEMPTS="${RDC_WAIT_ATTEMPTS:-60}"
+WAIT_INTERVAL="${RDC_WAIT_INTERVAL:-1}"
+ACTION="${1:-ensure}"
+
+client_pids() {
+  "$PGREP" -f "$CLIENT_RE" 2>/dev/null || true
+}
+count_words() {
+  local value="${1:-}"
+  if [ -n "$value" ]; then wc -w <<<"$value" | tr -d ' '; else echo 0; fi
+}
+service_status() {
+  "$SV" status "$SERVICE" 2>&1 || true
+}
+wait_for_client() {
+  local attempt pids count
+  for ((attempt=1; attempt<=WAIT_ATTEMPTS; attempt++)); do
+    pids="$(client_pids)"
+    if [ -n "$pids" ]; then
+      count="$(count_words "$pids")"
+      echo "RDC_SESSION=RESTORED process_matches=$count pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
+      return 0
+    fi
+    sleep "$WAIT_INTERVAL"
+  done
+  echo "RDC_SESSION=FAILED service=$(service_status)" >&2
+  return 1
+}
+
+case "$ACTION" in
+  status)
+    pids="$(client_pids)"
+    echo "COMMANDER_SERVICE=$(service_status)"
+    echo "COMMANDER_CLIENT_COUNT=$(count_words "$pids")"
+    echo "COMMANDER_CLIENT_PIDS=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
+    exit 0
+    ;;
+  ensure|start)
+    pids="$(client_pids)"
+    if [ -n "$pids" ]; then
+      echo "RDC_SESSION=REUSED_ACTIVE process_matches=$(count_words "$pids") pids=$(tr '\n' ' ' <<<"$pids" | sed 's/[[:space:]]*$//')"
+      exit 0
+    fi
+    echo "RDC_SESSION=RECOVERY_REQUESTED"
+    if ! "$SV" restart "$SERVICE" >/dev/null 2>&1; then
+      "$SV" up "$SERVICE" >/dev/null 2>&1 || {
+        echo "RDC_SESSION=FAILED unable to restart or start runit Commander service" >&2
+        exit 1
+      }
+    fi
+    wait_for_client
+    ;;
+  restart)
+    # Explicit force-restart is separate from the idempotent default.
+    "$SV" restart "$SERVICE" >/dev/null 2>&1 || "$SV" up "$SERVICE" >/dev/null 2>&1
+    wait_for_client
+    ;;
+  *)
+    echo "usage: ~/rdc [ensure|start|restart|status]" >&2
+    exit 64
+    ;;
+esac

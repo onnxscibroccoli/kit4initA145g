@@ -20,19 +20,12 @@ PROC_SRC="${KRDNH_PROC_SRC:-/proc}"
 SYS_SRC="${KRDNH_SYS_SRC:-/sys}"
 DATA_PATH="${KRDNH_DATA_PATH:-/data}"
 BOOT_ID_FILE="${KRDNH_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
-HBBS_BIN="${KRDNH_HBBS_BIN:-$TERMUX_HOME/.local/libexec/rustdesk-server/hbbs}"
-HBBR_BIN="${KRDNH_HBBR_BIN:-$TERMUX_HOME/.local/libexec/rustdesk-server/hbbr}"
-RD_BASE="$TERMUX_HOME/.local/share/broccoli-local-remote"
-SERVER_DIR="${KRDNH_SERVER_DIR:-$RD_BASE/server}"
-LOG_DIR="${KRDNH_LOG_DIR:-$RD_BASE/logs}"
 STATE_DIR="${KRDNH_STATE_DIR:-$TERMUX_HOME/.local/state/rustdesk-desktop}"
 AUTH_FILE="$STATE_DIR/authorized_boot_id"
 SVDIR="${KRDNH_SVDIR:-$PREFIX/var/service}"
-KIT="$REPO/scripts/kit-nethunter"
-XSTARTUP="$REPO/scripts/nethunter-rustdesk-xstartup.sh"
-PROOT_LIB_DIR="$TERMUX_HOME/.local/lib/kali-proot"
-PROOT_TMP="$TERMUX_HOME/.cache/kali-proot"
-WAIT_TRIES="${KRDNH_WAIT_TRIES:-40}"
+START_SCRIPT="${KRDNH_START_SCRIPT:-$REPO/scripts/nethunter-rustdesk-start.sh}"
+RUST_INIT="${KRDNH_RUST_INIT:-$TERMUX_HOME/rust-init}"
+WAIT_TRIES="${KRDNH_WAIT_TRIES:-120}"
 SLEEP_STEP="${KRDNH_SLEEP:-0.25}"
 
 MODE=start
@@ -49,12 +42,16 @@ usage() {
   cat <<'EOF'
 Usage: ~/krdnh [--status | --dry-run | --restart | -h]
 
-  (no option)  Bring up the Kali + RustDesk stack after a boot. Anything already
-               running is left alone.
+  (no option)  Run once after ~/init has established KSU. Completes the entire
+               remaining RustDesk/Kali post-init sequence automatically:
+               authorize this boot via ~/rust-init start, reconcile supervised
+               HBBS/HBBR, repair Kali proc/sys/devpts/ptmx mounts, and reconcile
+               the canonical Kali VNC/RustDesk desktop. No separate rust-init
+               command is required. Healthy components are left alone.
   --status     Read-only check of every component and /data usage.
   --dry-run    Show what would be started or fixed. Changes nothing.
-  --restart    Stop and start hbbs, hbbr, Xvnc :1 and rustdesk --server.
-               Mounts and the PTY fix are kept.
+  --restart    Restart supervised hbbs/hbbr; reconcile the desktop non-destructively.
+               The runit desktop supervisor remains the sole VNC/RustDesk owner.
   -h, --help   Show this help.
 
 After it finishes: Open RustDesk app (Use WebSocket = OFF).
@@ -134,17 +131,6 @@ ptmx_nonlink() {
   fi
 }
 
-x11_up() {
-  have_su || return 1
-  root_sh "chroot $(q "$ROOTFS") /usr/bin/timeout 3s /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/bin/xdpyinfo >/dev/null 2>&1" >/dev/null 2>&1
-}
-
-server_pids() {
-  have_su || return 0
-  root_sh "ps -A -o pid=,stat=,comm=,args=" 2>/dev/null | awk '$3 == "rustdesk" && $2 !~ /^Z/ && $0 ~ /--server/ {print $1}'
-}
-server_up() { [ -n "$(server_pids || true)" ]; }
-
 daemon_pids() { # daemon_pids hbbs|hbbr  (Termux-side processes, matched by executable name)
   ps -A -o pid=,comm=,args= 2>/dev/null | awk -v n="$1" '$2 == n || $3 ~ ("/" n "$") || $3 ~ ("/" n " ") {print $1}'
 }
@@ -157,6 +143,8 @@ sv_available() { command -v sv >/dev/null 2>&1; }
 svc_dir() { printf '%s/rustdesk-%s' "$SVDIR" "$1"; }
 svc_supervised() { [ -d "$(svc_dir "$1")/supervise" ] && sv_available; }
 svc_gated() { grep -Fq 'authorized_boot_id' "$(svc_dir "$1")/run" 2>/dev/null; }
+svc_running() { sv status "$(svc_dir "$1")" 2>&1 | grep -q '^run:'; }
+relay_ready() { svc_running "$1" && port_up "$2"; }
 boot_authorized() {
   local cur auth
   cur="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
@@ -165,6 +153,43 @@ boot_authorized() {
 }
 
 # ---------------------------------------------------------------- actions
+
+ensure_rustdesk_boot_init() {
+  local probe
+  if [ "$MODE" = dry-run ]; then
+    say "DRY_RUN: verify KSU UID=0/context=u:r:ksu:s0; run $(q "$RUST_INIT") start"
+    return 0
+  fi
+  if ! have_su; then
+    say "KSU_SU=UNAVAILABLE (run ~/init first)"
+    return 1
+  fi
+  probe="$(root_sh 'id -u; id -Z' 2>/dev/null || true)"
+  if ! printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' || ! printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+    say "KSU_ROOT=NOT_VERIFIED; refusing RustDesk service authorization"
+    return 1
+  fi
+  say "KSU_ROOT=VERIFIED"
+  if [ ! -x "$RUST_INIT" ]; then
+    say "RUST_INIT=MISSING_OR_NOT_EXECUTABLE path=$RUST_INIT"
+    return 1
+  fi
+  say "POST_INIT_STAGE=RUSTDESK_AUTH_AND_RELAY via=~/rust-init"
+  say "RUSTDESK_BOOT_INIT=RECONCILING via=rust-init"
+  if ! "$RUST_INIT" start; then
+    say "RUSTDESK_BOOT_INIT=FAIL inspect ~/rust-init logs; do not run rust-init separately unless diagnosing"
+    return 1
+  fi
+  if ! boot_authorized; then
+    say "RUSTDESK_BOOT_INIT=FAIL current-boot authorization marker not verified"
+    return 1
+  fi
+  if ! svc_running hbbs || ! svc_running hbbr; then
+    say "RUSTDESK_BOOT_INIT=FAIL supervised relay services not running"
+    return 1
+  fi
+  say "RUSTDESK_BOOT_INIT=READY current_boot_authorized=yes"
+}
 
 do_wake_lock() {
   if command -v termux-wake-lock >/dev/null 2>&1; then
@@ -185,58 +210,27 @@ check_storage() {
   fi
 }
 
-start_hbbs_direct() {
-  mkdir -p "$SERVER_DIR" "$LOG_DIR"
-  chmod 700 "$SERVER_DIR" "$LOG_DIR" 2>/dev/null || true
-  (
-    cd "$SERVER_DIR" || exit 1
-    export RUST_LOG=info ALWAYS_USE_RELAY=N
-    nohup "$HBBS_BIN" -p 21116 -r 127.0.0.1:21117 >>"$LOG_DIR/hbbs.log" 2>&1 </dev/null &
-  )
-}
-
-start_hbbr_direct() {
-  local pub
-  pub="$(cat "$SERVER_DIR/id_ed25519.pub" 2>/dev/null || true)"
-  if [ -z "$pub" ]; then say "HBBR=BLOCKED_PUBLIC_KEY_MISSING"; return 1; fi
-  (
-    cd "$SERVER_DIR" || exit 1
-    export RUST_LOG=info
-    nohup "$HBBR_BIN" -p 21117 -k "$pub" >>"$LOG_DIR/hbbr.log" 2>&1 </dev/null &
-  )
-}
-
 ensure_relay() { # ensure_relay hbbs|hbbr port
   local name="$1" port="$2"
-  if port_up "$port"; then say "${name^^}=ALREADY_RUNNING port=$port"; return 0; fi
-  # Use runit only when its wrapper is not waiting on the boot-authorization marker.
-  # Writing that marker would also release the rustdesk-desktop supervisor, which can
-  # reconcile (restart) a live Xvnc session. Direct start leaves the marker alone.
-  if svc_supervised "$name" && { ! svc_gated "$name" || boot_authorized; }; then
-    if [ "$MODE" = dry-run ]; then
-      say "DRY_RUN: rm -f $(svc_dir "$name")/down; sv up $(svc_dir "$name")"
-      return 0
-    fi
-    rm -f "$(svc_dir "$name")/down"
-    sv up "$(svc_dir "$name")" >/dev/null 2>&1 || true
-    if wait_for port_up "$port"; then say "${name^^}=STARTED via=runit port=$port"; return 0; fi
-    say "${name^^}=RUNIT_NOT_READY trying direct start"
-  elif svc_supervised "$name"; then
-    say "${name^^}=RUNIT_WAITING_FOR_BOOT_AUTH using=direct_start"
+  # Check supervision and current-boot authorization before trusting any listener.
+  if ! svc_supervised "$name"; then
+    say "${name^^}=RUNIT_NOT_SUPERVISED refusing unmanaged fallback"
+    return 1
   fi
-  if [ ! -x "$HBBS_BIN" ] && [ "$name" = hbbs ]; then say "HBBS=BINARY_MISSING path=$HBBS_BIN"; return 1; fi
-  if [ "$name" = hbbr ] && [ ! -x "$HBBR_BIN" ]; then say "HBBR=BINARY_MISSING path=$HBBR_BIN"; return 1; fi
+  if svc_gated "$name" && ! boot_authorized; then
+    say "${name^^}=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED"
+    say "NEXT_STEP=run ~/rust-init start after manual KSU root verification"
+    return 1
+  fi
+  if relay_ready "$name" "$port"; then say "${name^^}=ALREADY_RUNNING via=runit port=$port"; return 0; fi
   if [ "$MODE" = dry-run ]; then
-    if [ "$name" = hbbs ]; then
-      say "DRY_RUN: cd $SERVER_DIR && ALWAYS_USE_RELAY=N nohup $HBBS_BIN -p 21116 -r 127.0.0.1:21117 >>$LOG_DIR/hbbs.log 2>&1 &"
-    else
-      say "DRY_RUN: cd $SERVER_DIR && nohup $HBBR_BIN -p 21117 -k <existing public key> >>$LOG_DIR/hbbr.log 2>&1 &"
-    fi
+    say "DRY_RUN: rm -f $(svc_dir "$name")/down; sv up $(svc_dir "$name"); wait for port $port"
     return 0
   fi
-  "start_${name}_direct" || return 1
-  if wait_for port_up "$port"; then say "${name^^}=STARTED via=direct port=$port"; return 0; fi
-  say "${name^^}=FAIL port=$port (see $LOG_DIR/$name.log)"
+  rm -f "$(svc_dir "$name")/down"
+  sv up "$(svc_dir "$name")" >/dev/null 2>&1 || true
+  if wait_for relay_ready "$name" "$port"; then say "${name^^}=READY via=runit port=$port"; return 0; fi
+  say "${name^^}=RUNIT_NOT_READY port=$port (direct fallback disabled)"
   return 1
 }
 
@@ -246,13 +240,7 @@ ensure_mounts() {
   if [ "$MODE" = dry-run ]; then
     mounted_at "$ROOTFS/proc" && say "DRY_RUN: /proc already mounted" || say "DRY_RUN: su -M -c mount --bind $PROC_SRC $ROOTFS/proc"
     mounted_at "$ROOTFS/sys" && say "DRY_RUN: /sys already mounted" || say "DRY_RUN: su -M -c mount --bind $SYS_SRC $ROOTFS/sys (optional)"
-    if pts_mounted; then
-      say "DRY_RUN: devpts options verified"
-    elif mounted_at "$ROOTFS/dev/pts"; then
-      say "DRY_RUN: su -M -c mount -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts"
-    else
-      say "DRY_RUN: su -M -c mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $ROOTFS/dev/pts"
-    fi
+    pts_mounted && say "DRY_RUN: devpts options verified" || say "DRY_RUN: su -M -c mount -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts"
     ptmx_ok && say "DRY_RUN: /dev/ptmx already -> pts/ptmx" || say "DRY_RUN: su -M -c ln -s pts/ptmx $ROOTFS/dev/ptmx (only if missing)"
     return 0
   fi
@@ -295,47 +283,43 @@ ensure_mounts() {
   return "$rc"
 }
 
-guest_env() {
-  printf "export HOME=%s PREFIX=%s PATH=%s KIT_NH_ROOTFS=%s KIT_NH_PROOT_LIB_DIR=%s KIT_NH_PROOT_TMP=%s; " \
-    "$(q "$TERMUX_HOME")" "$(q "$PREFIX")" "$(q "$PREFIX/bin:/system/bin:/system/xbin")" "$(q "$ROOTFS")" "$(q "$PROOT_LIB_DIR")" "$(q "$PROOT_TMP")"
+desktop_status_ok() {
+  [ -x "$START_SCRIPT" ] || return 1
+  "$START_SCRIPT" status >/dev/null 2>&1
 }
 
-start_xvnc() {
-  local guest host
-  # Install the desktop xstartup used by the verified start script.
-  root_sh "mkdir -p $(q "$ROOTFS/root/.config/tigervnc") $(q "$ROOTFS/root/.local/state") && cp $(q "$XSTARTUP") $(q "$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server") && chmod 700 $(q "$ROOTFS/root/.config/tigervnc/xstartup-rustdesk-server")" >/dev/null 2>&1 || true
-  guest="sleep 1; vncserver :1 -localhost yes -SecurityTypes None -geometry 1280x720 -depth 24 -xstartup /root/.config/tigervnc/xstartup-rustdesk-server"
-  mkdir -p "$STATE_DIR"
-  host="$(guest_env)$(q "$PREFIX/bin/nohup") $(q "$PREFIX/bin/bash") $(q "$KIT") start --mode proot -- /bin/bash -lc $(q "$guest") >$(q "$STATE_DIR/vnc-proot.log") 2>&1 </dev/null & echo KRDNH_VNC_PROOT_PID=\$!"
-  root_sh "$host" >/dev/null 2>&1 || true
-}
-
-ensure_xvnc() {
-  if x11_up; then say "XVNC_1=ALREADY_RUNNING"; return 0; fi
-  if [ ! -f "$KIT" ]; then say "XVNC_1=KIT_NETHUNTER_MISSING path=$KIT"; return 1; fi
+ensure_desktop_stack() {
+  local start_rc=0
+  if [ ! -x "$START_SCRIPT" ]; then
+    say "RUSTDESK_DESKTOP_STACK=START_SCRIPT_MISSING path=$START_SCRIPT"
+    return 1
+  fi
   if [ "$MODE" = dry-run ]; then
-    say "DRY_RUN: su -M -c kit-nethunter start --mode proot -- /bin/bash -lc 'sleep 1; vncserver :1 -localhost yes -SecurityTypes None -geometry 1280x720 -depth 24 -xstartup /root/.config/tigervnc/xstartup-rustdesk-server' (detached)"
+    if desktop_status_ok; then
+      say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor"
+    else
+      say "DRY_RUN: $START_SCRIPT start (serialized by canonical START_LOCK_DIR; validates RustDesk IPC + VNC + X11)"
+    fi
     return 0
   fi
-  start_xvnc
-  if wait_for x11_up; then say "XVNC_1=STARTED"; return 0; fi
-  say "XVNC_1=FAIL (see $STATE_DIR/vnc-proot.log)"
-  return 1
-}
-
-ensure_server() {
-  local cmd
-  if server_up; then say "RUSTDESK_SERVER=ALREADY_RUNNING"; return 0; fi
-  if [ "$MODE" = dry-run ]; then
-    say "DRY_RUN: su -M -c nohup chroot $ROOTFS /usr/bin/env -i HOME=/root ... DISPLAY=:1 XAUTHORITY=/root/.Xauthority /usr/share/rustdesk/rustdesk --server &"
+  if desktop_status_ok; then
+    say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor"
+  else
+    say "RUSTDESK_DESKTOP_STACK=RECONCILING via=canonical_supervisor"
+  fi
+  # Always run the idempotent canonical start, even when VNC/X11 are already
+  # healthy. It refreshes Firefox's Xauthority/profile state and guarantees the
+  # browser is open and online after the normal ~/init -> ~/krdnh sequence.
+  "$START_SCRIPT" start || start_rc=$?
+  if [ "$start_rc" -ne 0 ]; then
+    say "RUSTDESK_DESKTOP_STACK=START_FAILED start_rc=$start_rc"
+    return 1
+  fi
+  if wait_for desktop_status_ok; then
+    say "RUSTDESK_DESKTOP_STACK=READY via=canonical_supervisor"
     return 0
   fi
-  if ! x11_up; then say "RUSTDESK_SERVER=BLOCKED_DISPLAY_NOT_READY"; return 1; fi
-  root_sh "mkdir -p $(q "$ROOTFS/tmp/RustDesk-0") $(q "$ROOTFS/root") $(q "$ROOTFS/tmp/runtime-root-rustdesk") && chmod 700 $(q "$ROOTFS/tmp/runtime-root-rustdesk")" >/dev/null 2>&1 || true
-  cmd="nohup chroot $(q "$ROOTFS") /usr/bin/env -i HOME=/root USER=root LOGNAME=root PATH=/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/root/.Xauthority XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk LD_LIBRARY_PATH=/usr/share/rustdesk/lib:/usr/lib:/lib RUST_LOG=info /usr/share/rustdesk/rustdesk --server >$(q "$ROOTFS/root/rd-chroot-server.log") 2>&1 </dev/null &"
-  root_sh "$cmd" >/dev/null 2>&1 || true
-  if wait_for server_up; then say "RUSTDESK_SERVER=STARTED"; return 0; fi
-  say "RUSTDESK_SERVER=FAIL (see $ROOTFS/root/rd-chroot-server.log)"
+  say "RUSTDESK_DESKTOP_STACK=FAIL start_rc=$start_rc (see $STATE_DIR/supervisor.log and $ROOTFS/root/rd-chroot-server.log)"
   return 1
 }
 
@@ -369,44 +353,36 @@ stop_relay() { # stop_relay hbbs|hbbr port
   if wait_for wait_for_down "$port"; then say "${name^^}=STOPPED"; else say "${name^^}=STOP_INCOMPLETE port=$port"; fi
 }
 
-stop_server() {
-  local pids
-  mapfile -t pids < <(server_pids)
-  if [ "${#pids[@]}" -gt 0 ]; then root_sh "kill -TERM ${pids[*]} 2>/dev/null || true" >/dev/null 2>&1 || true; fi
-  if wait_for_not_server; then say "RUSTDESK_SERVER=STOPPED"; else say "RUSTDESK_SERVER=STOP_INCOMPLETE"; fi
-}
-wait_for_not_server() { local n=0; while [ "$n" -lt 20 ]; do server_up || return 0; n=$((n + 1)); sleep "$SLEEP_STEP"; done; ! server_up; }
-
-stop_xvnc() {
-  local guest
-  guest="vncserver -kill :1 >/dev/null 2>&1 || true"
-  root_sh "$(guest_env)exec $(q "$PREFIX/bin/bash") $(q "$KIT") start --mode proot -- /bin/bash -lc $(q "$guest")" >/dev/null 2>&1 || true
-  if [ -f "$REPO/scripts/stop-nethunter-xfce-session.sh" ]; then
-    KSU_SU="$SU" bash "$REPO/scripts/stop-nethunter-xfce-session.sh" >/dev/null 2>&1 || true
-  fi
-  local n=0
-  while x11_up && [ "$n" -lt 20 ]; do n=$((n + 1)); sleep "$SLEEP_STEP"; done
-  if x11_up; then say "XVNC_1=STOP_INCOMPLETE"; else say "XVNC_1=STOPPED"; fi
-}
-
 # ---------------------------------------------------------------- status
 
 st_relay() {
-  if port_up "$2"; then say "$1=RUNNING port=$2"; return 0; fi
-  say "$1=STOPPED port=$2"; return 1
+  local name="${1,,}"
+  if svc_running "$name" && port_up "$2"; then say "$1=RUNNING via=runit port=$2"; return 0; fi
+  say "$1=NOT_READY port=$2"; return 1
 }
 
 print_status() {
   local rc=0 pct avail
   read -r pct avail <<<"$(data_usage)" || true
   say "DATA_USAGE=${pct:-?}% free_kb=${avail:-?}"
+  if svc_supervised hbbs && svc_supervised hbbr && svc_gated hbbs && svc_gated hbbr; then
+    if boot_authorized; then say "RUSTDESK_BOOT_AUTH=VALID"; else say "RUSTDESK_BOOT_AUTH=STALE"; rc=1; fi
+  else
+    say "RUSTDESK_RUNIT=NOT_SUPERVISED_OR_UNGATED"
+    rc=1
+  fi
   st_relay HBBS 21116 || rc=1
   st_relay HBBR 21117 || rc=1
   if mounted_at "$ROOTFS/proc"; then say "MOUNT_PROC=OK"; else say "MOUNT_PROC=MISSING"; rc=1; fi
   if pts_mounted; then say "DEVPTS=OK"; else say "DEVPTS=MISSING"; rc=1; fi
   if ptmx_ok; then say "PTMX=OK"; else say "PTMX=MISSING"; rc=1; fi
-  if x11_up; then say "XVNC_1=RUNNING"; else say "XVNC_1=STOPPED"; rc=1; fi
-  if server_up; then say "RUSTDESK_SERVER=RUNNING"; else say "RUSTDESK_SERVER=STOPPED"; rc=1; fi
+  if [ -x "$START_SCRIPT" ] && "$START_SCRIPT" status; then
+    say "RUSTDESK_DESKTOP_STACK=READY"
+  else
+    say "RUSTDESK_DESKTOP_STACK=NOT_READY"
+    rc=1
+  fi
+  if [ "${KRDNH_STARTUP_FAILED:-0}" = 1 ]; then rc=1; fi
   if [ "$rc" = 0 ]; then say "KRDNH_STATUS=READY"; else say "KRDNH_STATUS=NOT_READY"; fi
   return "$rc"
 }
@@ -426,27 +402,30 @@ case "$MODE" in
     ensure_relay hbbs 21116
     ensure_relay hbbr 21117
     ensure_mounts || true
-    ensure_xvnc || true
-    ensure_server || true
+    ensure_desktop_stack || true
     say "DRY_RUN=DONE changes=0"
     ;;
   start|restart)
     say "== krdnh $MODE =="
-    if ! have_su; then say "KSU_SU=UNAVAILABLE (run ~/init first)"; fi
     do_wake_lock
     check_storage
+    if ! ensure_rustdesk_boot_init; then
+      say "KRDNH_STATUS=BLOCKED_BEFORE_RELAY_OR_KALI; fix KSU/RustDesk authorization and rerun"
+      exit 1
+    fi
     if [ "$MODE" = restart ]; then
-      stop_server
-      stop_xvnc
       stop_relay hbbr 21117
       stop_relay hbbs 21116
     fi
     ensure_relay hbbs 21116 || rc=1
     ensure_relay hbbr 21117 || rc=1
+    say "POST_INIT_STAGE=KALI_MOUNTS"
     ensure_mounts || rc=1
-    ensure_xvnc || rc=1
-    ensure_server || rc=1
+    say "POST_INIT_STAGE=KALI_RUSTDESK_DESKTOP"
+    ensure_desktop_stack || rc=1
     say "-- summary --"
+    KRDNH_STARTUP_FAILED=0
+    [ "$rc" -eq 0 ] || KRDNH_STARTUP_FAILED=1
     print_status || rc=1
     ;;
 esac

@@ -164,6 +164,11 @@ case "$ACTION" in
     # Always leave a usable browser window open after the normal init -> krdnh
     # sequence. The wrapper restores an existing minimized window or launches
     # Firefox with the known-good online-state preferences.
+    if run_guest '/android/data/local/tmp/disu/bin/disu-ctl status >/dev/null 2>&1'; then
+      echo "DISU_BROKER=REACHABLE"
+    else
+      echo "DISU_BROKER=UNAVAILABLE (Android Root Terminal remains consent-gated; Firefox and Kali Terminal are unaffected)"
+    fi
     run_guest '/usr/local/bin/firefox-kali https://example.com'
     # firefox-kali returns success only after the active window title confirms
     # Example Domain, so this is a browser-rendered HTTPS check, not just curl.

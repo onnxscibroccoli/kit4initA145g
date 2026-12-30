@@ -1,0 +1,19 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+P=/data/data/com.termux/files/usr
+LOG="$P/var/log/commander/commander.log"
+mkdir -p "$(dirname "$LOG")"
+
+# Acquire the Android wake lock once; do not exec the one-shot command.
+"$P/bin/termux-wake-lock" >/dev/null 2>&1 || true
+
+# RDC may already be launched by an interactive Termux session. Adopt that
+# instance instead of spawning a duplicate. If it exits, runit owns the
+# replacement, allowing the current-boot OOM guard to recognize its ancestry.
+while :; do
+  if "$P/bin/pgrep" -f '[d]esktop-commander@latest remote|[d]esktop-commander/dist/index.js' >/dev/null 2>&1; then
+    sleep 30
+  else
+    exec "$P/bin/npx" -y @wonderwhy-er/desktop-commander@latest remote >> "$LOG" 2>&1
+  fi
+done

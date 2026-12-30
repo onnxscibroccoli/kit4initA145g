@@ -75,7 +75,7 @@ if pgrep -x firefox-esr >/dev/null 2>&1; then
   /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool windowfocus "$WID" 2>/dev/null || true
   if [ "$#" -gt 0 ]; then
     /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool key --clearmodifiers ctrl+l
-    /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool type --clearmodifiers --delay 1 "$1"
+    /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool type --clearmodifiers --delay 25 "$1"
     /usr/sbin/runuser -u kali -- /usr/bin/env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" /usr/bin/xdotool key --clearmodifiers Return
     verify_example_domain "$1"
   fi

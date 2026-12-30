@@ -250,6 +250,13 @@ fi
 LIVE_HOSTS_HASH="$("$DIRTYINIT" sha256sum /system/etc/hosts 2>&1 | awk '{print $1}')"
 [ "$LIVE_HOSTS_HASH" = "$HOSTS_SHA" ] || fail "live /system/etc/hosts SHA-256 mismatch (got $LIVE_HOSTS_HASH)"
 
+# Kali's glibc/NSS resolver checks /etc/hosts before DNS. Bind the exact
+# approved Android hosts file into Kali after the Android mount is verified.
+KALI_HOSTS_HELPER="$SCRIPT_DIR/scripts/ensure-kali-chroot-hosts.sh"
+[ -x "$KALI_HOSTS_HELPER" ] || fail "Kali hosts bind helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" BROCCOLI_DIRTYINIT_BIN="$DIRTYINIT" \
+  bash "$KALI_HOSTS_HELPER" || fail "Kali approved hosts bind failed"
+
 reconcile_disu_broker() {
   local base="/data/local/tmp/disu"
   local jar_src="$DISU_STAGE_DIR/disu-broker-pty.jar"
@@ -355,7 +362,7 @@ fi
 # DISU shell broker. Start the broker and register the Manager UID before
 # starting the resolver stack.
 # Start the complete existing resolver stack; its own startup script verifies
-# dnsproxy DoT, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
+# dnsproxy parallel certificate-verified DoH upstreams, dual-stack dnsmasq, and the existing idempotent IPv4 REDIRECT.
 DNS_OUTPUT="$(bash "$DNS_START" 2>&1)" || {
   printf '%s\n' "$DNS_OUTPUT" >&2
   fail "Broccoli DNS startup failed"
@@ -373,7 +380,9 @@ grep -Fq '0100007F:14EA' /proc/net/tcp || fail "dnsproxy TCP 127.0.0.1:5354 miss
 status_class initialized "whole DNS stack and IPv4 interception verified"
 
 # DNS functional test: hosts block must return 0.0.0.0; ordinary name must
-# resolve through the configured DNS-over-TLS upstream. No plaintext fallback.
+# resolve through certificate-verified parallel DoH upstreams. dnsproxy has no
+# plaintext upstream fallback; Kali PRoot has explicit IPv4 failover after the
+# filtered local listener, with the approved hosts file first in NSS order.
 python - <<'PY'
 import socket, struct, random
 
@@ -418,13 +427,19 @@ if "0.0.0.0" not in blocked:
     raise SystemExit(f"hosts block test failed: {blocked}")
 normal = query("example.com")
 if not normal:
-    raise SystemExit(f"DoT upstream resolution test failed: {normal}")
+    raise SystemExit(f"DoH upstream resolution test failed: {normal}")
 blocked6 = query("adservice.google.com", socket.AF_INET6)
 if "0.0.0.0" not in blocked6:
     raise SystemExit(f"IPv6 loopback hosts test failed: {blocked6}")
 print("DNS_QUERY_TESTS_PASS blocked_ipv4=0.0.0.0 upstream=example.com ipv6_loopback=0.0.0.0")
 PY
 status_class already-healthy "DNS functional queries passed"
+
+# Switch Kali to the filtered local port-53 resolver only after it passes
+# blocked A/AAAA and ordinary-domain tests. Public DNS remains as failover.
+KALI_DNS_HELPER="$SCRIPT_DIR/scripts/configure-kali-resolver.sh"
+[ -x "$KALI_DNS_HELPER" ] || fail "Kali DNS configuration helper missing/not executable"
+BROCCOLI_HOSTS_SHA="$HOSTS_SHA" bash "$KALI_DNS_HELPER" || fail "Kali DNS resolver verification/configuration failed"
 
 # Idempotent DISU broker reconciliation. A healthy broker is a strict no-op.
 # For a missing broker, verify the downloaded CI artifact manifest, stage the DEX,

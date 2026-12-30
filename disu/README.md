@@ -87,7 +87,7 @@ javac --release 8 -Xlint:all,-options -Werror -d "$B/classes" \
   disu/runtime/DisuPtySmoke.java disu/runtime/DisuPtyStress.java
 CLASSES="$(find "$B/classes" -type f -name '*.class' | sort)"
 d8 --min-api 35 --output "$B/dex" $CLASSES
-(cd "$B/dex" && jar cf "$B/disu-broker-pty.jar" classes.dex)
+jar --create --file "$B/disu-broker-pty.jar" --date=1980-01-01T00:00:02Z --no-manifest -C "$B/dex" classes.dex
 JHOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
 clang -shared -fPIC -O2 -Wall -Wextra -Werror \
   -I"$JHOME/include" -I"$JHOME/include/linux" \
@@ -360,6 +360,29 @@ The Manager's `Pending superuser requests` view lists waiting requests with pack
 
 The request queue has a JVM regression test for bounded capacity, sanitized command summaries, queue listing, waiter notification, and removal after decision. An Android `app_process` control-plane harness was executed on-device at the earlier UID 10410 checkpoint. That historical isolated control-plane result is supplemented by production acceptance on 2026-12-20: a real `su` EXEC_REQ from UID 10347 entered the queue, allow-once resumed `/system/bin/id` as UID 0, and a second request was denied with EACCES/exit 126. The queue drained and no UID-10347 persistent grant was created. The Manager package was reinstalled as UID 10411 and registered; its direct UI RPC refresh still requires reopening the app.
 
+
+## Current reproducible broker pin — 2026-12-29
+
+The build now packages `classes.dex` with a fixed ZIP timestamp and no manifest, then verifies the generated JAR/JNI hashes against the fail-closed pins in `scripts/disu-broker-start`.
+
+- Current broker DEX SHA-256: `aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24`.
+- Current PTY JNI SHA-256: `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`.
+- The Java 17 native workflow produced the exact DEX hash above in run `52630747032`; the first verification attempt failed because the workflow parsed the environment-fallback assignment instead of the literal pin, not because the hashes differed. The parser was corrected in commit `b16959a`.
+- A fresh `workflow_dispatch` build is still required to publish the deterministic artifact ZIP. The phone has not yet received this artifact.
+
+## Previous property-aware broker artifact — 2026-12-29 (non-deterministic ZIP timestamp)
+
+The DISU recovery work in [PR #21](https://github.com/onnxscibroccoli/kit4initA145g/pull/21) adds Java system-property fallbacks for broker base and PTY JNI paths so the broker can be launched through the valid DEXEC `zygote_exec` entrypoint without a shell-exported environment.
+
+- Native/AArch64 workflow run: `52628799695` — completed successfully, including DEX/JNI build, DISU/PRoot regressions, Manager APK build, checksums, and artifact upload.
+- Artifact ID: `18190925408`; artifact name: `disu-aarch64-manager-b00cde0f57e13f3f5109f5daaacb2cbf4934f0af`.
+- Artifact build commit: `b00cde0f57e13f3f5109f5daaacb2cbf4934f0af`.
+- `disu-broker-pty.jar` SHA-256: `3fce54b3251db6b263c5e70ce28e819407b295fa1d9c2bdd080db0d0d7a98fe0`.
+- `libdisu_pty.so` SHA-256: `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`.
+- `disu-ctl` SHA-256: `cb022f29084f98104a470975e0e36c61e773bead248ec726ff891df8674ab35a`.
+- `su` / `disu_shim` SHA-256: `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`.
+
+The new DEX and JNI hashes are the current CI artifact pins for the recovery helper. The artifact has not yet been installed on the phone; the earlier 2026-12-20 production acceptance and hashes below remain an immutable historical record until live deployment is verified.
 
 ## Production Manager/broker connection acceptance — 2026-12-20
 
