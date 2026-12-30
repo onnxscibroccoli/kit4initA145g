@@ -122,3 +122,61 @@ After RDC reconnects:
 9. Test Android Root Terminal separately through the existing DISU shim.
 
 No broad reset, rootfs replacement, grant change, policy relaxation, or broker kill is part of this recovery.
+
+## 2026-12-30 integration addendum — Firefox / DNS preservation
+
+The PR branch now carries the minimal compatible portions of the open DNS
+hardening work without retargeting this PR to the older DNS branch:
+
+- `scripts/kit-nethunter` and `scripts/kit-nethunter-root-helper` now
+  generate the accepted PRoot resolver order
+  `127.0.0.1`, `1.1.1.1`, `1.0.0.1`. The invalid IPv6 loopback
+  secondary `::1` is absent. Rootfs mount behavior is unchanged.
+- `scripts/start-dnsproxy.sh` uses the existing listener
+  `127.0.0.1:5354`, certificate-verified Google and Cloudflare DoH
+  upstreams in parallel, bootstrap resolvers `8.8.8.8:53` and
+  `1.1.1.1:53`, and the Termux CA bundle. No insecure TLS flag or
+  plaintext upstream is added.
+- `scripts/start-broccoli-dns-ksu-aware.sh` now invokes the tracked
+  branch-local proxy and dnsmasq launchers. This makes the normal init path
+  execute the same source files that Actions validates, while retaining the
+  existing `$HOME/broccoli-dns` binary, config, state, and log locations.
+- `init` comments and query-test diagnostics now describe DoH; no startup
+  order, host source, mount, firewall, Firefox profile, CA bundle, or SELinux
+  policy logic was changed.
+- `scripts/test-kit-nethunter.sh` and
+  `scripts/test-broccoli-dns-kali.sh` cover the IPv4 resolver fallback,
+  reject `::1`, preserve explicit resolver overrides, and assert that the
+  manual KSU/DISU DNS wrapper calls the tracked DoH launchers.
+- The historical 2026-12-28 Firefox / DoH execution record is preserved in
+  `notes/dns-resolver-doh-hardening-20261228.md`. It remains historical
+  device evidence, not proof that this PR branch is installed or that the
+  device has rebooted since that acceptance run.
+
+### Runit lifecycle boundary
+
+`scripts/install-broccoli-dns-runit.sh` is included for reproducibility but
+is deliberately not called from every `~/init`. It backs up and writes the
+two optional runit service scripts. Those scripts wait for
+`$HOME/broccoli-dns/run/authorized_boot_id` to match the current kernel boot
+ID. The tracked `init`, `scripts/ksu-services-init.sh`, and
+`scripts/start-broccoli-dns-ksu-aware.sh` do not write that authorization
+marker or activate those services. The default manual init path already
+starts and verifies the tracked DoH launchers directly. Automatically
+authorizing the runit daemons without inspecting the live service tree risks
+starting a second dnsmasq, so the optional runit lifecycle remains
+`NOT_PROVEN` and is not enabled by this patch.
+
+### Updated validation scope
+
+- Resolver and DNS wrapper source changes: committed on this PR branch.
+- Launcher Actions workflow: successful on the current integration branch
+  before the latest DNS-only source updates; a fresh run is pending for the
+  newest head.
+- Native broker build and deterministic JAR/JNI pin checks: the parser and
+  hash comparison passed in a prior run; the latest head's build is pending.
+- Actual device broker deployment, Kali-originated host UID/GID 0 acceptance,
+  browser UI/network retest, repeated `~/init`, XFCE launch, and post-reboot
+  acceptance: `NOT_PROVEN` because RDC command execution is still timing out.
+- No device-side file, socket, service, grant, resolver, Firefox, rootfs, or
+  SELinux change has been made by this GitHub-only source integration.
