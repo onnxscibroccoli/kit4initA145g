@@ -14,7 +14,7 @@ on:
       - "agent.md"
       - ".github/workflows/disu-native.yml"
   pull_request:
-    branches: [feat/dirtyinit-sud-shim, fix/nh-disu-home-launcher]
+    branches: [feat/dirtyinit-sud-shim, fix/nh-disu-home-launcher, fix/kali-desktop-launcher-reboot-20261229]
     paths:
       - "disu/**"
       - "companion/**"
