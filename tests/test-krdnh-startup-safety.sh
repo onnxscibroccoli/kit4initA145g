@@ -7,6 +7,7 @@ files=(
   scripts/nethunter-rustdesk-start.sh
   scripts/rust-init
   scripts/firefox-kali
+  scripts/termux-services/commander/run
   scripts/termux-services/rustdesk-desktop/run
   scripts/termux-services/rustdesk-hbbs/run
   scripts/termux-services/rustdesk-hbbr/run
@@ -18,7 +19,7 @@ done
 
 # Native Android Home/Recents control is not part of the Kali/X11 startup path.
 if grep -nE 'input[[:space:]]+keyevent|am[[:space:]]+start|KEYCODE_HOME|KEYCODE_APP_SWITCH|GLOBAL_ACTION_HOME|GLOBAL_ACTION_RECENTS|performGlobalAction|monkey[[:space:]]+-p' \
-  scripts/krdnh scripts/nethunter-rustdesk-start.sh scripts/firefox-kali; then
+  scripts/krdnh scripts/nethunter-rustdesk-start.sh scripts/firefox-kali scripts/termux-services/commander/run; then
   echo "FAIL: Android foreground/navigation injection found in normal startup path" >&2
   exit 1
 fi
@@ -27,6 +28,9 @@ grep -q 'RUST_INIT=' scripts/krdnh
 grep -q 'ensure_rustdesk_boot_init' scripts/krdnh
 grep -q 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' scripts/krdnh
 grep -q 'START_SCRIPT' scripts/krdnh
+grep -q 'termux-wake-lock' scripts/termux-services/commander/run
+grep -q 'desktop-commander/dist/index.js' scripts/termux-services/commander/run
+grep -q 'exec.*npx.*desktop-commander' scripts/termux-services/commander/run
 
 # Exercise the pre-init gate with a fake runit tree so this works off-device.
 tmp="$(mktemp -d)"
