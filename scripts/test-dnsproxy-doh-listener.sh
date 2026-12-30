@@ -14,16 +14,11 @@ PID_TEST=4242
 CERT="$PREFIX_TEST/etc/tls/cert.pem"
 
 mkdir -p "$HOME_TEST/broccoli-dns/bin/linux-arm64" \
-  "$PREFIX_TEST/etc/tls" "$PROC_TEST/$PID_TEST" "$BIN_TEST"
+  "$PREFIX_TEST/etc/tls" "$PROC_TEST/$PID_TEST/fd" "$PROC_TEST/net" "$BIN_TEST"
 : > "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy"
 chmod 755 "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy"
 printf 'test CA bundle\n' > "$CERT"
-
-cat > "$BIN_TEST/netstat" <<'NETSTAT'
-#!/bin/sh
-printf '%s\n' 'tcp 0 0 127.0.0.1:5354 0.0.0.0:* LISTEN 4242/dnsproxy'
-NETSTAT
-chmod 755 "$BIN_TEST/netstat"
+printf '  0: 0100007F:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12345\n' > "$PROC_TEST/net/udp"
 
 write_doh_process() {
   printf '%s\0' \
@@ -34,10 +29,12 @@ write_doh_process() {
     '--upstream-mode=parallel' \
     > "$PROC_TEST/$PID_TEST/cmdline"
   printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$PID_TEST/environ"
+  printf 'Name:\tdnsproxy\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$PID_TEST/status"
+  ln -sfn 'socket:[12345]' "$PROC_TEST/$PID_TEST/fd/3"
 }
 run_launcher() {
   HOME="$HOME_TEST" PREFIX="$PREFIX_TEST" \
-    BROCCOLI_PROC_ROOT="$PROC_TEST" PATH="$BIN_TEST:$PATH" \
+    BROCCOLI_PROC_ROOT="$PROC_TEST" BROCCOLI_DNS_SERVICE_UID=10347 PATH="$BIN_TEST:$PATH" \
     bash "$SCRIPT"
 }
 
@@ -69,5 +66,13 @@ if run_launcher > "$T/wrong-ca.out" 2>&1; then
 fi
 grep -Fq 'BROCCOLI_DOH_LISTENER_MISMATCH' "$T/wrong-ca.out"
 grep -Fq 'not using the configured Termux CA bundle' "$T/wrong-ca.out"
+
+# An active socket whose process is outside the service UID must fail closed.
+printf 'Name:\tdnsproxy\nUid:\t10000\t10000\t10000\t10000\n' > "$PROC_TEST/$PID_TEST/status"
+if run_launcher > "$T/unknown-owner.out" 2>&1; then
+  echo 'FAIL: inaccessible socket owner was treated as no listener' >&2
+  exit 1
+fi
+grep -Fq 'BROCCOLI_DOH_LISTENER_OWNER_UNKNOWN' "$T/unknown-owner.out"
 
 echo 'DNSPROXY_DOH_LISTENER_GUARD_PASS'
