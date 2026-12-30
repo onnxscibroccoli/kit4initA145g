@@ -803,3 +803,15 @@ socket inode in `/proc/net/udp`, then finds the process holding that inode
 under `/proc/<pid>/fd`, restricted to the Termux service UID. This avoids
 depending on privileged `netstat -p` output. Missing or ambiguous owners fail
 closed; the launchers do not start a competing daemon.
+
+The dnsmasq PID file is now paired with
+`$HOME/broccoli-dns/run/dnsmasq.boot_id`. Both are written atomically after
+the listener is verified. PID state from a previous kernel boot or a dead
+process is discarded without signaling anything; a same-boot live PID that
+does not match the approved listener is not treated as healthy. Listener
+reuse requires exactly three NUL-separated argv entries
+(`dnsmasq --no-daemon --conf-file=<approved config>`) and a live
+`/proc/<pid>/exe` inode matching the approved system or Termux binary.
+The stop helpers apply the same process-identity checks, refuse runit-owned
+processes, and send only SIGTERM after ownership validation; they never
+escalate to SIGKILL.
