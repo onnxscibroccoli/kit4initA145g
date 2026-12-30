@@ -70,13 +70,25 @@ grep -Fq "PATH=/android$T/disu/bin:" <<<"$proot_dry"
 grep -Fq "LD_LIBRARY_PATH=$T/lib" <<<"$proot_dry"
 grep -Fq "$T/proot-tmp/resolv.conf:/etc/resolv.conf" <<<"$proot_dry"
 
+# Exercise the real resolver-file writer with the fake PRoot executable.
+"$NH" start --mode proot -- /bin/true >/dev/null
+grep -Fxq 'nameserver 127.0.0.1' "$T/proot-tmp/resolv.conf"
+grep -Fxq 'nameserver 1.1.1.1' "$T/proot-tmp/resolv.conf"
+grep -Fxq 'nameserver 1.0.0.1' "$T/proot-tmp/resolv.conf"
+if grep -Fxq 'nameserver ::1' "$T/proot-tmp/resolv.conf"; then echo 'FAIL dead IPv6 loopback resolver emitted' >&2; exit 1; fi
+KIT_NH_DNS_SERVER=1.1.1.1 "$NH" start --mode proot -- /bin/true >/dev/null
+grep -Fxq 'nameserver 1.1.1.1' "$T/proot-tmp/resolv.conf"
+if grep -Fxq 'nameserver 127.0.0.1' "$T/proot-tmp/resolv.conf"; then echo 'FAIL explicit DNS override ignored' >&2; exit 1; fi
+
 stop_dry="$("$NH" stop --dry-run)"
 grep -Fq 'DRY_RUN action=stop' <<<"$stop_dry"
 grep -Fq 'reverse_unmount_order=' <<<"$stop_dry"
 grep -Fq 'check_root_chroot' "$ROOT/scripts/kit-nethunter"
 grep -Fq 'DEFEX SafePlace SIGKILLs the Kali chroot child' "$ROOT/scripts/kit-nethunter"
-grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter"
-grep -Fq 'nameserver ::1' "$ROOT/scripts/kit-nethunter-root-helper"
+grep -Fq 'nameserver 1.1.1.1' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'nameserver 1.0.0.1' "$ROOT/scripts/kit-nethunter"
+grep -Fq 'nameserver 1.1.1.1' "$ROOT/scripts/kit-nethunter-root-helper"
+grep -Fq 'nameserver 1.0.0.1' "$ROOT/scripts/kit-nethunter-root-helper"
 grep -Fq 'No mounts were created' "$ROOT/scripts/kit-nethunter"
 grep -Fq 'probe_rc="$(printf' "$ROOT/scripts/kit-nethunter"
 grep -Fq 'for name in data vendor product system_ext apex storage sdcard metadata odm mnt' "$ROOT/scripts/kit-nethunter-root-helper"
