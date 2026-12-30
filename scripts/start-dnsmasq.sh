@@ -132,10 +132,28 @@ fi
 nohup "$DNSMASQ_BIN" --no-daemon --conf-file="$ROOT/dnsmasq.conf" >> "$LOG" 2>&1 </dev/null &
 PID=$!
 sleep 1
-if ! kill -0 "$PID" 2>/dev/null || ! grep -Fq '0100007F:14E9' "$PROC_ROOT/net/udp"; then
-  echo "dnsmasq failed to remain listening; see $LOG" >&2
+if ! kill -0 "$PID" 2>/dev/null; then
+  echo "dnsmasq launch process exited before health verification; see $LOG" >&2
   clear_pid_state
   exit 1
 fi
+if ACTUAL_PID="$(listener_pid)"; then
+  if [ "$ACTUAL_PID" != "$PID" ]; then
+    echo "BROCCOLI_DNSMASQ_LAUNCH_OWNER_MISMATCH: launched pid=$PID but port-5353 owner is pid=$ACTUAL_PID; leaving both untouched" >&2
+    clear_pid_state
+    exit 78
+  fi
+  if ! verify_dnsmasq_listener "$ACTUAL_PID"; then
+    echo "BROCCOLI_DNSMASQ_LAUNCH_IDENTITY_MISMATCH: new listener failed exact process verification; leaving it untouched" >&2
+    clear_pid_state
+    exit 78
+  fi
+else
+  OWNER_RC=$?
+  echo "dnsmasq launched but its port-5353 owner could not be verified (rc=$OWNER_RC); see $LOG" >&2
+  clear_pid_state
+  [ "$OWNER_RC" -eq 1 ] && exit 1
+  exit 78
+fi
 write_pid_state "$PID"
-echo "dnsmasq started pid=$PID (hosts=$HOSTS_FILE upstream=DoH:127.0.0.1#5354)"
+echo "dnsmasq started and verified pid=$PID (hosts=$HOSTS_FILE upstream=DoH:127.0.0.1#5354)"
