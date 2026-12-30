@@ -55,12 +55,14 @@ printf '%s\0' \
 printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$DNSPID/environ"
 
 write_dnsmasq_process() {
+  ln -sfn "$PREFIX_TEST/bin/dnsmasq" "$PROC_TEST/$MASQPID/exe"
   printf '%s\0' \
     "$PREFIX_TEST/bin/dnsmasq" \
     '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
     > "$PROC_TEST/$MASQPID/cmdline"
 }
 write_manual_dnsmasq_process() {
+  ln -sfn "$BIN_TEST/dnsmasq" "$PROC_TEST/$MASQPID/exe"
   printf '%s\0' \
     "$BIN_TEST/dnsmasq" \
     '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
@@ -116,6 +118,8 @@ grep -Fq 'known-busy-loop Termux dnsmasq 2.51' "$T/termux-251.out"
 cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 
 # An arbitrary executable with the same config is not an approved owner.
+: > "$BIN_TEST/unapproved-dnsmasq"
+ln -sfn "$BIN_TEST/unapproved-dnsmasq" "$PROC_TEST/$MASQPID/exe"
 printf '%s\0' '/tmp/unapproved/dnsmasq' '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" > "$PROC_TEST/$MASQPID/cmdline"
 if run_launcher > "$T/wrong-binary.out" 2>&1; then
   echo 'FAIL: unapproved dnsmasq executable was reused' >&2
