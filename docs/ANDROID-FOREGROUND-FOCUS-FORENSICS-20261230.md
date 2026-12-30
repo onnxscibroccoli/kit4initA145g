@@ -149,3 +149,59 @@ After the live evidence identifies the installed caller and the current branch/r
 - Keep the current Shizuku-only baseline; do not run rootkit/DirtyInit/init as part of this investigation. When the user is ready, manually establish KSU and run the documented `~/init` sequence. Then verify that current-boot authorization markers match `/proc/sys/kernel/random/boot_id` and that the OOM guards apply the intended scores.
 - After authorization, hand Desktop Commander from the current manual Node instance to the runit-owned replacement and verify it is a runsv descendant before claiming OOM protection.
 - Only then run `~/krdnh` once, capture VNC/XFCE/Firefox/RustDesk process and memory state, and complete a foreground/background soak. Preserve Firefox profile, RustDesk identity/peer DB, Kali rootfs, DNS/hosts state, KSU/DISU state, and existing uncommitted repository changes.
+
+
+## 7. Root-enabled follow-up — 2026-12-30 15:28–15:33 local
+
+This section supersedes the earlier pre-root acceptance gates where newer live evidence exists.
+
+### Root / integrated initialization
+
+- `su -M -c 'id -u; id -Z'` returned UID `0` and `u:r:ksu:s0`; the KernelSU LKM was reported Live for `android15-6.6`.
+- Both `/data/adb/modules/zygisk-sui/disable` and `/data/adb/modules/zygisksu/disable` were present.
+- `bash ~/init` entered the integrated profile, passed KernelSU verification, then stopped safely in `ksu-services-init.sh` because SELinux was `Enforcing`. No permissive transition was performed. The script requires explicit opt-in through `BROCCOLI_SETENFORCE_PERMISSIVE=1` because the existing Android hosts bind path is documented as requiring Permissive on this firmware. Full integrated hosts/OverlayFS/DISU/DNS reconciliation therefore remains blocked pending an explicit security-mode decision.
+- The initial app OOM authorization marker contained a prior boot ID. After rechecking KSU and the disabled Sui/NeoZygisk module gates, the current-boot app and desktop OOM guard installers were run. Both authorization markers now equal current boot ID `ab352665-3a15-48d1-bf41-3600cfb499d1`.
+
+### Live OOM and desktop state
+
+- `broccoli-app-oom-guard` and `broccoli-desktop-oom-guard` are runit-supervised and report `APP_OOM_GUARD_ACTIVE=YES`.
+- Observed scores: Termux `oom_score_adj=-900`; Xvnc, XFCE, RustDesk, and Firefox ESR `oom_score_adj=-200`. The app guard also applied `-250` to the supervised Commander, relay, and runit processes.
+- `~/krdnh --status` reported current-boot RustDesk authorization valid; HBBS/HBBR listening; Kali proc/devpts/ptmx ready; RustDesk server/GUI, Xvnc, and desktop ready. This is a read-only status result; it is not a fresh `~/krdnh` start.
+- Termux-host HTTPS connectivity was verified with an `https://example.com` HEAD request returning HTTP 200. The separate Kali PRoot network probe did not complete successfully and is not counted as proof of Kali browser connectivity.
+- `/data` usage was 93% with approximately 7.85 GB free at the snapshot.
+
+### No-touch navigation capture
+
+- A 35-second privileged `getevent -lt /dev/input/event6` capture ran while the user left the touchscreen untouched. The capture file was zero bytes (no touchscreen events).
+- This does not reproduce phantom/ghost touch in that sample. It does not prove the digitizer can never produce an intermittent event. The earlier Home/Recents virtual-key events remain attributed to SystemUI navigation-bar handling; their initiating contact remains undetermined.
+
+### KRDNH status regression fixed
+
+- Live `~/krdnh --status` exposed a `set -u` defect: `KRDNH_STARTUP_FAILED` was read without a default when status was requested before a start attempt.
+- Added a regression test. The test first failed on-device and in GitHub Actions with the unbound-variable path. The minimal fix now reads `${KRDNH_STARTUP_FAILED:-0}`.
+- On-device syntax and isolated status-fixture test passed; the live `~/krdnh --status` then completed with `KRDNH_STATUS=READY` and no shell error.
+- GitHub Actions KRDNH startup safety run 31 (`52834171949`) passed with the status regression test.
+
+### RDC duplicate-session race
+
+- Live process/socket inspection found two independent Desktop Commander Remote client trees simultaneously connected to the same device registration: one under runit and one launched from an interactive Termux session. Both had established outbound TLS connections to the Desktop Commander service.
+- The unmanaged interactive tree was terminated by exact PID after verifying the runit-owned tree and its child chain. The runit-owned process tree remained and its outbound sockets were present immediately after the handoff. The device then appeared Offline in the account registry; therefore RDC reconnection and sustained handoff are **NOT_PROVEN**.
+- The Commander runit adoption check previously matched only `desktop-commander/dist/index.js`, leaving a race while `npx` / `npm exec` was still starting. The tracked service now matches both the `desktop-commander@latest remote` wrapper and the eventual `dist/index.js` child. A regression test was made to fail against the old pattern, then the fix was committed.
+- GitHub Actions KRDNH startup safety run 37 (`52834473507`) passed with the stricter Commander adoption assertion. The updated service file is not yet applied to the live device because RDC went Offline after the duplicate cleanup.
+
+### Updated evidence ledger
+
+| Claim | Classification |
+|---|---|
+| KSU UID 0, `u:r:ksu:s0`, and live LKM | VERIFIED_BY_EXECUTION |
+| Integrated `~/init` safely stopped at the SELinux Enforcing gate | VERIFIED_BY_EXECUTION |
+| Current-boot app and desktop OOM guards active with target scores applied | VERIFIED_BY_EXECUTION |
+| RustDesk/Kali desktop components report ready through `~/krdnh --status` | VERIFIED_BY_EXECUTION |
+| KRDNH status regression fixed and live fixture passed | VERIFIED_BY_EXECUTION |
+| KRDNH startup safety CI run 31 and run 37 | VERIFIED_BY_EXECUTION |
+| 35-second no-touch capture produced no touchscreen events | VERIFIED_BY_EXECUTION |
+| Ghost touch excluded for all future events | NOT_PROVEN |
+| Full integrated hosts/OverlayFS/DISU/DNS initialization under current SELinux mode | BLOCKED_PENDING_EXPLICIT_SECURITY_APPROVAL |
+| Commander duplicate removed and runit-owned process remained immediately after cleanup | VERIFIED_BY_EXECUTION |
+| RDC reconnect / sustained post-handoff soak | NOT_PROVEN (device Offline after cleanup) |
+| Kali-internal HTTPS and Firefox internet connectivity | NOT_PROVEN |
