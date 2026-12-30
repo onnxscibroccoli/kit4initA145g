@@ -10,6 +10,7 @@ on:
       - 'scripts/nethunter-rustdesk-start.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
+      - 'scripts/termux-services/commander/run'
       - 'scripts/termux-services/rustdesk-desktop/run'
       - 'scripts/termux-services/rustdesk-hbbs/run'
       - 'scripts/termux-services/rustdesk-hbbr/run'
