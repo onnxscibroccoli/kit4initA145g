@@ -8,6 +8,8 @@ public final class DisuPty {
     static {
         String library = System.getenv("DISU_PTY_LIBRARY");
         if (library == null || library.length() == 0)
+            library = System.getProperty("disu.pty.library");
+        if (library == null || library.length() == 0)
             library = "/data/local/tmp/disu/lib/libdisu_pty.so";
         System.load(library);
     }

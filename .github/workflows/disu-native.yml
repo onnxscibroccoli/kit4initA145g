@@ -1,7 +1,7 @@
 name: DISU native AArch64 and Manager build
 on:
   push:
-    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1]
+    branches: [feat/dirtyinit-sud-shim, feat/agentic-blocker-resolution, feat/disu-kali-production-rc1, fix/disu-broker-entrypoint-recovery-current]
     paths:
       - "disu/**"
       - "companion/**"
@@ -14,7 +14,7 @@ on:
       - "agent.md"
       - ".github/workflows/disu-native.yml"
   pull_request:
-    branches: [feat/dirtyinit-sud-shim]
+    branches: [feat/dirtyinit-sud-shim, fix/nh-disu-home-launcher]
     paths:
       - "disu/**"
       - "companion/**"
@@ -192,7 +192,7 @@ jobs:
           D8="$ANDROID_HOME/build-tools/35.0.0/d8"
           test -x "$D8"
           "$D8" --min-api 35 --output dist/dex "${CLASSES[@]}"
-          (cd dist/dex && jar cf ../disu-broker-pty.jar classes.dex)
+          (cd dist/dex && jar --create --file ../disu-broker-pty.jar --date=1980-01-01T00:00:02Z --no-manifest classes.dex)
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CC="$TOOLCHAIN/aarch64-linux-android35-clang"
@@ -201,6 +201,22 @@ jobs:
             -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
             -o dist/bin/libdisu_pty.so disu/runtime/disu_pty_jni.c
           "$READELF" -h -l -d dist/bin/libdisu_pty.so > dist/elf/libdisu_pty.readelf.txt
+      - name: Verify pinned broker and JNI artifact hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t JAR_PINS < <(grep -Eo 'EXPECTED_JAR=[0-9a-f]{64}' scripts/disu-broker-start)
+          mapfile -t LIB_PINS < <(grep -Eo 'EXPECTED_LIB=[0-9a-f]{64}' scripts/disu-broker-start)
+          test "${#JAR_PINS[@]}" -eq 1
+          test "${#LIB_PINS[@]}" -eq 1
+          EXPECTED_JAR="${JAR_PINS[0]#EXPECTED_JAR=}"
+          EXPECTED_LIB="${LIB_PINS[0]#EXPECTED_LIB=}"
+          ACTUAL_JAR="$(sha256sum dist/disu-broker-pty.jar | awk '{print $1}')"
+          ACTUAL_LIB="$(sha256sum dist/bin/libdisu_pty.so | awk '{print $1}')"
+          printf 'broker_jar_expected=%s\nbroker_jar_actual=%s\n' "$EXPECTED_JAR" "$ACTUAL_JAR"
+          printf 'pty_lib_expected=%s\npty_lib_actual=%s\n' "$EXPECTED_LIB" "$ACTUAL_LIB"
+          test "$EXPECTED_JAR" = "$ACTUAL_JAR"
+          test "$EXPECTED_LIB" = "$ACTUAL_LIB"
       - name: Build and lint Manager APK
         working-directory: companion
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug

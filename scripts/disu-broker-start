@@ -1,41 +1,52 @@
 #!/usr/bin/env bash
+# Artifact SHA pins are CI-verified against reproducible DEX/JNI outputs.
 set -Ee -o pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 fail() { echo "DISU_BROKER_START_FAIL: $*" >&2; exit 1; }
 
-DIRTYINIT="$DISU_DIRTYINIT"
+DIRTYINIT="$(printenv DISU_DIRTYINIT 2>/dev/null || true)"
 [ -n "$DIRTYINIT" ] || DIRTYINIT="$HOME/dirtyinit"
-DEXEC="$DISU_DEXEC_BIN"
+DEXEC="$(printenv DISU_DEXEC_BIN 2>/dev/null || true)"
 [ -n "$DEXEC" ] || DEXEC="$DIRTYINIT"
-ADMIN_UID="$DISU_ADMIN_UID"
+ROOT_SU="$(printenv DISU_ROOT_SU 2>/dev/null || true)"
+[ -n "$ROOT_SU" ] || ROOT_SU="$(printenv KSU_SU_BIN 2>/dev/null || true)"
+ADMIN_UID="$(printenv DISU_ADMIN_UID 2>/dev/null || true)"
 [ -n "$ADMIN_UID" ] || ADMIN_UID="$(id -u)"
-BASE="$DISU_BASE"
+BASE="$(printenv DISU_BASE 2>/dev/null || true)"
 [ -n "$BASE" ] || BASE=/data/local/tmp/disu
-CTL="$DISU_CTL"
+CTL="$(printenv DISU_CTL 2>/dev/null || true)"
 [ -n "$CTL" ] || CTL=disu-ctl
-JAR="$DISU_BROKER_JAR"
+JAR="$(printenv DISU_BROKER_JAR 2>/dev/null || true)"
 [ -n "$JAR" ] || JAR="$BASE/disu-broker-pty.jar"
-LIB="$DISU_PTY_LIBRARY"
+LIB="$(printenv DISU_PTY_LIBRARY 2>/dev/null || true)"
 [ -n "$LIB" ] || LIB="$BASE/lib/libdisu_pty.so"
-SOCKET="$DISU_SOCKET"
+SOCKET="$(printenv DISU_SOCKET 2>/dev/null || true)"
 [ -n "$SOCKET" ] || SOCKET="$BASE/su.sock"
-PIDFILE="$DISU_PIDFILE"
+PIDFILE="$(printenv DISU_PIDFILE 2>/dev/null || true)"
 [ -n "$PIDFILE" ] || PIDFILE="$BASE/dirtyinit-sud.pid"
-LAUNCHER_SOURCE="$DISU_LAUNCHER_SOURCE"
+LAUNCHER_SOURCE="$(printenv DISU_LAUNCHER_SOURCE 2>/dev/null || true)"
 [ -n "$LAUNCHER_SOURCE" ] || LAUNCHER_SOURCE="$SCRIPT_DIR/launch-disu-broker-daemon.sh"
-LAUNCHER_DEST="$DISU_LAUNCHER_DEST"
+LAUNCHER_DEST="$(printenv DISU_LAUNCHER_DEST 2>/dev/null || true)"
 [ -n "$LAUNCHER_DEST" ] || LAUNCHER_DEST="$BASE/launch-broker-agentic.sh"
-EXPECTED_JAR="$DISU_BROKER_JAR_SHA256"
-[ -n "$EXPECTED_JAR" ] || EXPECTED_JAR=c4413001f5860ad4b1e269fd926ecc6770bb142d32478e534cb582179ecfd4f1
-EXPECTED_LIB="$DISU_PTY_LIB_SHA256"
+EXPECTED_JAR="$(printenv DISU_BROKER_JAR_SHA256 2>/dev/null || true)"
+[ -n "$EXPECTED_JAR" ] || EXPECTED_JAR=aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24
+EXPECTED_LIB="$(printenv DISU_PTY_LIB_SHA256 2>/dev/null || true)"
 [ -n "$EXPECTED_LIB" ] || EXPECTED_LIB=f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869
 HEALTH="$SCRIPT_DIR/disu-broker-health"
 
 [ -x "$DIRTYINIT" ] || fail "DirtyInit relay client missing: $DIRTYINIT"
 [ -x "$DEXEC" ] || fail "stable DEXEC binary missing: $DEXEC"
-[ -f "$LAUNCHER_SOURCE" ] || fail "broker daemon launcher source missing"
 command -v "$CTL" >/dev/null 2>&1 || fail "disu-ctl missing; cannot verify broker after start"
 [ -f "$HEALTH" ] || fail "broker health helper missing"
+case "$SOCKET$PIDFILE" in *"'"*) fail "unsafe quote in DISU socket/PID path" ;; esac
+case "$SOCKET" in /*) ;; *) fail "DISU socket path must be absolute" ;; esac
+case "$PIDFILE" in /*) ;; *) fail "DISU PID path must be absolute" ;; esac
+
+root_cmd() {
+  [ -n "$ROOT_SU" ] || fail "KernelSU su wrapper unavailable for protected stale-PID inspection"
+  [ -x "$ROOT_SU" ] || fail "KernelSU su wrapper is not executable: $ROOT_SU"
+  "$ROOT_SU" -M -c "$1"
+}
 
 # Healthy broker: no process, PID file, socket or grant is touched.
 set +e
@@ -48,7 +59,7 @@ if [ "$health_rc" -eq 0 ]; then
 fi
 [ "$health_rc" -eq 69 ] || fail "broker policy/admin identity rejected by health check (exit $health_rc)"
 
-# Only a genuinely absent endpoint and no live broker process permit startup.
+# Verify the established DirtyInit relay and prove that no broker is already alive.
 identity="$("$DIRTYINIT" id 2>&1)" || fail "DirtyInit relay identity check failed"
 printf '%s\n' "$identity" | grep -Fq 'uid=0(root)' || fail "DirtyInit relay is not UID 0"
 printf '%s\n' "$identity" | grep -Fq 'context=u:r:init:s0' || fail "DirtyInit relay is not in init context"
@@ -57,55 +68,104 @@ if printf '%s\n' "$process_list" | grep -Fq 'org.onnxscibroccoli.disu.DisuBroker
   fail "a DISU broker process exists without a healthy socket; refusing duplicate start"
 fi
 
-# Reclaim a reboot-stale filesystem socket only when kernel and process evidence
-# proves it is stale. Missing/ambiguous evidence remains fail-closed.
-if "$DIRTYINIT" ls -l "$SOCKET" >/dev/null 2>&1; then
-  unix_sockets="$("$DIRTYINIT" cat /proc/net/unix 2>/dev/null)" || fail "could not inspect kernel Unix socket table"
+# DirtyInit's init-domain relay can stat the root-owned endpoint but cannot read
+# its 0600 PID file on this build. Read PID evidence through the already-approved
+# KernelSU su path; never infer a stale PID from an unreadable/empty file.
+socket_state="$(root_cmd "if [ -S '$SOCKET' ]; then echo socket; elif [ -e '$SOCKET' ]; then echo other; else echo absent; fi")" || fail "could not inspect DISU socket inode through KernelSU"
+pidfile_state="$(root_cmd "if [ -f '$PIDFILE' ]; then echo file; elif [ -e '$PIDFILE' ]; then echo other; else echo absent; fi")" || fail "could not inspect DISU PID file through KernelSU"
+
+if [ "$socket_state" = other ]; then
+  fail "DISU endpoint exists but is not a Unix socket; refusing cleanup"
+fi
+if [ "$pidfile_state" = other ]; then
+  fail "DISU PID endpoint exists but is not a regular file; refusing cleanup"
+fi
+
+if [ "$socket_state" = socket ]; then
+  unix_sockets="$(root_cmd "cat /proc/net/unix")" || fail "could not inspect kernel Unix socket table"
   if printf '%s\n' "$unix_sockets" | grep -Fq "$SOCKET"; then
     fail "kernel still has a listener for $SOCKET; refusing stale-endpoint cleanup"
   fi
-  "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1 || fail "socket inode exists without PID evidence; refusing cleanup"
-  pid="$("$DIRTYINIT" cat "$PIDFILE" 2>/dev/null | tr -d '[:space:]')"
-  case "$pid" in ''|*[!0-9]*) fail "invalid stale PID file; refusing automatic cleanup" ;; esac
-  if "$DIRTYINIT" status "$pid" >/dev/null 2>&1; then
-    fail "PID file process $pid is still alive but broker health is unavailable"
-  fi
-  "$DIRTYINIT" rm -f "$SOCKET" "$PIDFILE" || fail "could not remove proven-stale socket/PID endpoint"
-  echo "DISU_STALE_ENDPOINT_RECLAIMED pid=$pid kernel_listener=absent broker_process=absent"
-elif "$DIRTYINIT" ls -l "$PIDFILE" >/dev/null 2>&1; then
-  pid="$("$DIRTYINIT" cat "$PIDFILE" 2>/dev/null | tr -d '[:space:]')"
-  case "$pid" in ''|*[!0-9]*) fail "invalid stale PID file; refusing automatic cleanup" ;; esac
-  if "$DIRTYINIT" status "$pid" >/dev/null 2>&1; then
-    fail "PID file process $pid is still alive but broker health is unavailable"
-  fi
-  "$DIRTYINIT" rm -f "$PIDFILE" || fail "could not remove proven-stale PID file"
+  [ "$pidfile_state" = file ] || fail "socket inode exists without readable PID evidence; refusing cleanup"
 fi
 
+if [ "$pidfile_state" = file ]; then
+  pid="$(root_cmd "cat '$PIDFILE'" 2>/dev/null | tr -d '[:space:]')" || fail "could not read protected DISU PID file through KernelSU"
+  case "$pid" in ''|*[!0-9]*) fail "invalid or unreadable stale PID file; refusing automatic cleanup" ;; esac
+  if root_cmd "kill -0 $pid >/dev/null 2>&1"; then
+    fail "PID file process $pid is still alive but broker health is unavailable"
+  fi
+  if [ "$socket_state" = socket ]; then
+    root_cmd "rm -f '$SOCKET' '$PIDFILE'" || fail "could not remove proven-stale socket/PID endpoint"
+    echo "DISU_STALE_ENDPOINT_RECLAIMED pid=$pid kernel_listener=absent broker_process=absent"
+  else
+    root_cmd "rm -f '$PIDFILE'" || fail "could not remove proven-stale PID endpoint"
+    echo "DISU_STALE_PID_RECLAIMED pid=$pid broker_process=absent"
+  fi
+elif [ "$socket_state" = socket ]; then
+  fail "socket inode exists without PID evidence; refusing cleanup"
+fi
+
+# Verify the pinned production DEX/JNI pair before any new process is launched.
 jar_hash="$("$DIRTYINIT" sha256sum "$JAR" 2>/dev/null | awk '{print $1}')"
 [ "$jar_hash" = "$EXPECTED_JAR" ] || fail "broker JAR hash mismatch or unreadable"
 lib_hash="$("$DIRTYINIT" sha256sum "$LIB" 2>/dev/null | awk '{print $1}')"
 [ "$lib_hash" = "$EXPECTED_LIB" ] || fail "PTY JNI library hash mismatch or unreadable"
 
-source_hash="$(sha256sum "$LAUNCHER_SOURCE" | awk '{print $1}')"
-staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}' || true)"
-if [ "$staged_hash" != "$source_hash" ]; then
-  "$DIRTYINIT" cp "$LAUNCHER_SOURCE" "$LAUNCHER_DEST" || fail "could not stage broker daemon launcher"
-  "$DIRTYINIT" chmod 0755 "$LAUNCHER_DEST" || fail "could not set launcher mode"
-  staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}')"
-  [ "$staged_hash" = "$source_hash" ] || fail "staged launcher hash mismatch"
-fi
-
-# The launcher omits --foreground; DisuBroker.main starts a detached setsid child.
+# DEXEC versions before the SELinux entrypoint gate accepted the historical
+# toolbox + /system/bin/sh launcher. Probe that exact entrypoint without starting
+# a daemon. If the current DEXEC rejects shell_exec for toolbox, use app_process's
+# valid zygote_exec entrypoint. DisuBroker still execs stock toolbox_exec commands
+# (for example /system/bin/id) as UID 0 in u:r:toolbox:s0.
+probe_log="$(mktemp)"
 set +e
-"$DEXEC" dexec -d toolbox /system/bin/sh "$LAUNCHER_DEST" "$ADMIN_UID"
-dexec_rc=$?
+"$DEXEC" dexec -d toolbox /system/bin/sh -c 'exit 0' >"$probe_log" 2>&1
+preflight_rc=$?
 set -e
+
+if [ "$preflight_rc" -eq 0 ]; then
+  [ -f "$LAUNCHER_SOURCE" ] || fail "broker daemon launcher source missing"
+  source_hash="$(sha256sum "$LAUNCHER_SOURCE" | awk '{print $1}')"
+  staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}' || true)"
+  if [ "$staged_hash" != "$source_hash" ]; then
+    "$DIRTYINIT" cp "$LAUNCHER_SOURCE" "$LAUNCHER_DEST" || fail "could not stage broker daemon launcher"
+    "$DIRTYINIT" chmod 0755 "$LAUNCHER_DEST" || fail "could not set launcher mode"
+    staged_hash="$("$DIRTYINIT" sha256sum "$LAUNCHER_DEST" 2>/dev/null | awk '{print $1}')"
+    [ "$staged_hash" = "$source_hash" ] || fail "staged launcher hash mismatch"
+  fi
+  if "$DEXEC" dexec -d toolbox /system/bin/sh "$LAUNCHER_DEST" "$ADMIN_UID" >>"$probe_log" 2>&1; then
+    launch_rc=0
+  else
+    launch_rc=$?
+  fi
+  launch_mode=toolbox-shell
+elif grep -Fq "SELinux entrypoint check failed" "$probe_log"; then
+  # app_process is the valid zygote_exec entrypoint on current Android 15.
+  # The broker's base and JNI library paths are passed as Java properties.
+  if "$DEXEC" dexec -d zygote /system/bin/app_process \
+      "-Ddisu.base=$BASE" "-Ddisu.pty.library=$LIB" \
+      -cp "$JAR" /system/bin org.onnxscibroccoli.disu.DisuBroker \
+      --admin-uid "$ADMIN_UID" >>"$probe_log" 2>&1; then
+    launch_rc=0
+  else
+    launch_rc=$?
+  fi
+  launch_mode=zygote-app-process
+else
+  cat "$probe_log" >&2
+  rm -f "$probe_log"
+  fail "toolbox DEXEC entrypoint preflight failed for an unexpected reason (rc=$preflight_rc)"
+fi
 
 for _ in $(seq 1 40); do
   if DISU_EXPECTED_ADMIN_UID="$ADMIN_UID" DISU_CTL="$CTL" DISU_BASE="$BASE" bash "$HEALTH" >/dev/null 2>&1; then
-    echo "DISU_BROKER_STARTED admin_uid=$ADMIN_UID dexec_rc=$dexec_rc"
+    rm -f "$probe_log"
+    echo "DISU_BROKER_STARTED admin_uid=$ADMIN_UID launch_mode=$launch_mode dexec_rc=$launch_rc"
     exit 0
   fi
   sleep 0.25
 done
-fail "broker did not become healthy after DEXEC start (rc=$dexec_rc)"
+
+cat "$probe_log" >&2
+rm -f "$probe_log"
+fail "broker did not become healthy after DEXEC launch (mode=$launch_mode rc=$launch_rc)"

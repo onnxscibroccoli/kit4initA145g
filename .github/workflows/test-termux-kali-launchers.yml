@@ -1,0 +1,45 @@
+name: Termux Kali launcher regression
+
+on:
+  push:
+    branches:
+      - fix/disu-broker-entrypoint-recovery-current
+      - fix/disu-broker-entrypoint-recovery-current
+    paths:
+      - 'desktop/**'
+      - 'scripts/termux-kali-shell'
+      - 'scripts/nh-disu'
+      - 'scripts/kit-nethunter'
+      - 'scripts/setup-xfce-kali-dock.sh'
+      - 'tests/test-termux-kali-launchers.sh'
+      - '.github/workflows/test-termux-kali-launchers.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'scripts/termux-kali-shell'
+      - 'scripts/nh-disu'
+      - 'scripts/kit-nethunter'
+      - 'scripts/setup-xfce-kali-dock.sh'
+      - 'tests/test-termux-kali-launchers.sh'
+      - '.github/workflows/test-termux-kali-launchers.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  static-launcher-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install desktop entry validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+      - name: Run shell and boundary regression tests
+        run: bash tests/test-termux-kali-launchers.sh
+      - name: Validate XFCE desktop entries
+        run: |
+          desktop-file-validate desktop/kali-terminal.desktop
+          desktop-file-validate desktop/android-root-terminal.desktop
+      - name: Check patch whitespace
+        run: git diff --check

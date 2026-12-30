@@ -164,6 +164,38 @@ The original 256 MiB scratch image survived reboot and matched its recorded SHA-
 
 The Termux runsv service attempts to snapshot the image every 30 minutes to `/storage/3639-6563/overlay-backups`. It must freeze `/dev/.overlay` through the init relay before copying, verify snapshot SHA-256 and ext4 consistency, then thaw. If freeze fails (for example, EBUSY while overlay mounts are active), it must defer and retain the previous LKG; never copy a live mounted image. The current backup script maintains one verified `overlay_scratch.img.LKG` plus its SHA-256 manifest; older timestamped recovery snapshots are retained as historical fallback. The installed `20-overlay-image-backup` Termux:Boot hook requests only an initial image backup; it does not start DirtyInit, KernelSU, or the integrated services initializer. The `20-dirtyinit-watchdog` KSU reattachment launcher has been uninstalled. A full reboot-start backup test remains pending. See [the detailed recovery and restore procedure](notes/overlay-image-recovery-backup-20261218.md), [the DirtyInit source patch](patches/dirtyinit-overlay-image-safety-20261218.patch), [the backup script](scripts/overlay-image-backup), and [the fail-closed restore helper](scripts/overlay-image-restore).
 
+## DISU broker recovery — historical UID-0 proof and current DEXEC compatibility
+
+The DISU host-root bridge is an existing, previously executed implementation; do not replace it with a new root path. The 2026-12-18 recovery note records a DEXEC child running as UID 0 in `u:r:toolbox:s0`. The DISU runtime README records the live broker at UID/GID 0 in toolbox context and a Kali `su -c id` request returning UID 0 in toolbox context. The 2026-12-21 post-reboot acceptance in commit `28a9426` records the second `~/init` run as idempotent and the Kali PRoot host-root bridge as verified.
+
+The 2026-12-29 regression was in broker recovery, not the Kali rootfs:
+
+- The stale-endpoint path tried to read the root-owned mode-0600 PID file through the DirtyInit `u:r:init:s0` relay. On the current device, that relay can inspect the endpoint but cannot read the PID file; the previous helper therefore failed closed and left the stale socket inode.
+- The previous launcher always asked DEXEC to enter `u:r:toolbox:s0` through `/system/bin/sh`. The current DEXEC service rejects that pairing because `/system/bin/sh` is labelled `shell_exec`, not `toolbox_exec`. This is a DEXEC entrypoint compatibility change; it is not evidence that the historical UID-0 bridge was invalid.
+- The current boot reports SELinux Enforcing. This follows the documented change in commit `58becca`: the integrated init profile intentionally fails closed in Enforcing mode unless the operator explicitly opts in with `BROCCOLI_SETENFORCE_PERMISSIVE=1 ~/init`. The KernelSU loader change in commit `2693e98` added `preserve_permissive=1`, which preserves an already-Permissive state but does not itself change an Enforcing boot. The profile does not silently weaken SELinux.
+
+The recovery helper now reads protected PID evidence through the already-verified KernelSU `su -M` provider, checks `/proc/net/unix` and the broker process list, and removes a socket/PID pair only when the listener and process are proven absent and the PID is numeric and dead. It first probes the historical toolbox-shell DEXEC entrypoint. If the current DEXEC specifically rejects that entrypoint, it uses the valid `zygote_exec` `app_process` entrypoint and passes broker/JNI paths as Java properties. The broker still executes stock `toolbox_exec` commands such as `/system/bin/id`; live Kali acceptance must verify that `su -c id` continues to return UID 0 in toolbox context. The broker health gate and `allow_all_cli=false` default-deny policy remain mandatory.
+
+Detailed evidence and the exact recovery procedure are in [DISU broker entrypoint regression and recovery](docs/DISU-BROKER-ENTRYPOINT-REGRESSION-20261229.md). The live Kali-side acceptance command is `bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-kali-disu-uid0-live.sh`; it verifies the existing Android DISU shim returns host UID/GID 0 in `u:r:toolbox:s0`. Live broker restart, Kali acceptance, and XFCE launcher acceptance remain pending until the RDC device session is available; no success is inferred from static tests.
+
+## Kali XFCE desktop launchers — Termux/PRoot boundary
+
+The launcher files are installed inside the Kali XFCE guest, but the repository is stored in Termux on Android. kit-nethunter binds the Android filesystem at /android inside PRoot; the installer therefore locates the checked-in desktop entries at /android/data/data/com.termux/files/home/kit4initA145g/desktop (or accepts KIT_NH_GUEST_DESKTOP as an explicit override).
+
+The two desktop actions have different execution boundaries:
+
+- Kali Terminal runs /bin/bash --login in the already-running Kali guest. It must not call termux-kali-shell, nh-disu, or kit-nethunter from inside XFCE; doing so would attempt to start a second PRoot session from within the first guest.
+- Android Root Terminal invokes /android/data/local/tmp/disu/bin/su and sets DISU_SOCKET=/android/data/local/tmp/disu/su.sock. This is the Android-host DISU broker exposed through the PRoot /android bind, not a guest-local /data/local/tmp path.
+
+After ~/init has restored KSU/DISU and the supported disu-proot guest is running with XFCE, install the launchers from the Kali guest:
+
+    bash /android/data/data/com.termux/files/home/kit4initA145g/scripts/setup-xfce-kali-dock.sh
+    bash /android/data/data/com.termux/files/home/kit4initA145g/tests/test-termux-kali-launchers.sh
+
+The installer validates the two .desktop files when desktop-file-validate is available. Pin Kali Terminal through XFCE Panel > Add New Items > Launcher, then move it to the leftmost position. Panel plugin IDs and existing panel XML are installation-specific, so the script deliberately does not rewrite panel configuration.
+
+Static launcher regression tests are in tests/test-termux-kali-launchers.sh. A live GUI launch and an Android-root DISU shell acceptance test require an active Kali XFCE session and remain NOT_PROVEN until exercised on-device.
+
 ## Termux command-line operation
 
 The supported operator workflow is Termux CLI first. DISU is not limited to the Manager APK: the repository builds and documents a command-line `su` shim and `disu-ctl` client. The Manager is an optional approval/management UI; it does not replace the CLI or bypass broker authorization.
@@ -494,7 +526,7 @@ Historical helper behavior: the broker-start helper was previously invoked direc
 The Android shell syntax check for the staged broker daemon launcher also passed under toolbox DEXEC; the temporary protected copy was hash-checked and removed. No second broker was launched.
 
 
-Kali launch shortcut: run `nh-disu` for an interactive shell, or `nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
+Kali launch shortcut: run `~/nh-disu` for an interactive login shell (or `nh-disu` when `~/bin` is on PATH), or `~/nh-disu /bin/sh -c 'id; command -v su; su -c id'` to verify the emulated guest UID and actual DISU host-root bridge. `scripts/ksu-services-init.sh` installs or repairs `~/nh-disu` as a symlink to `~/bin/nh-disu`; an unrelated pre-existing path is preserved with a timestamped backup. PRoot runs as the Termux app UID and does not bypass Android DAC: Kali's default `/root` mode 0700 prevents login Bash from reading `.bash_profile`. Before launching PRoot, `scripts/kit-nethunter` now uses the already-validated DISU bridge to set the guest `/root` directory to 0755 and existing `.bash_profile`, `.bashrc`, and `.profile` files to 0644 only when they are inaccessible. It also repairs a Kali `.profile` that overwrites `PATH`, preserving `/android/data/local/tmp/disu/bin` first so `su` continues to resolve to the DISU shim after login; the original profile is backed up before this edit. These changes are scoped to the Kali rootfs and do not grant Android root to the PRoot process. The Termux `LD_PRELOAD` workaround is documented in https://github.com/termux/termux-app/issues/4555.
 
 ## KernelSU device-readiness checkpoint — 2026-12-21
 
@@ -805,3 +837,165 @@ The Android Root Terminal is a separate DISU-dependent feature. Its broker socke
 
 
 GitHub validation for PR #22 is green: NetHunter RustDesk static validation run 52653974756 (run number 216), commit c7ea4768bf6020f560f368892d031256ff6540fa, completed SUCCESS across all workflow steps, including ShellCheck and the unified BIST. A live Firefox navigation test also rendered Wikipedia and then Example Domain in the same running Kali browser window; the Wikipedia HTTPS request returned HTTP/2 200. PR #22 remains open; no physical Android reboot was performed, so reboot persistence is still NOT_PROVEN.
+
+## Kali chroot device nodes and Firefox NSS
+
+Firefox ESR's network failure in the Kali chroot was traced to an incomplete
+/dev view: /dev/null was a regular file and /dev/zero, /dev/random, and
+/dev/urandom were not usable character devices. NSS/Firefox then failed to
+create socket transports (rv=804b0033, NS_ERROR_UNKNOWN_SOCKET_TYPE). This
+was not a general Android cellular-route, DNS-resolution, or CA trust failure:
+Kali curl already completed verified HTTPS requests.
+
+The manual KSU services initializer now calls
+scripts/ensure-kali-chroot-devices.sh after KSU root verification and before
+DNS startup. Its root helper bind-mounts only Android /dev/null, /dev/zero,
+/dev/random, and /dev/urandom into the existing Kali rootfs. It does not
+restart RustDesk, unmount the chroot, alter firewall rules, or install a boot
+hook. The hook runs only through the existing manual ~/init / ~/initrdknh path.
+
+Firefox's existing profile is kept intact. Its user.js now pins
+network.proxy.type=0 (direct connection) and network.trr.mode=5 (use the
+rootfs resolver instead of Firefox DoH). The Kali resolver remains
+1.1.1.1 and 1.0.0.1 while Broccoli DNS remains separately isolated and NOT_VERIFIED.
+Do not redirect Kali to 127.0.0.1 until the Broccoli DNS listener on port 53
+and its upstream have passed the DNS integration test.
+
+Validation on 2026-12-26:
+- KALI_CHROOT_DEVICE_BIND=PASS from the live root helper.
+- KALI_CHROOT_DEVICE_NODES_STATIC=PASS.
+- Firefox ESR rendered the Google home page in the RustDesk-visible X11 desktop
+  using the preserved user profile.
+- Firefox log count for rv=804b0033: zero after the device-node bind.
+- The browser completed network requests (OnStopRequest status=0).
+- Broccoli DNS startup is NOT VERIFIED: the existing IPv6-hosts integrity
+  check rejected generated output hash
+  425c3e713d5bae19b031bc8639c20c6a23e311a54647ba1824cbf45969a11ff4.
+  The approved hosts source was not modified. The DoT proxy alone was observed
+  on 127.0.0.1:5354; ports 53 and 5353 were not active at the time of the
+  check. Firefox therefore stays on the direct rootfs resolver to avoid a
+  dependency on an incomplete DNS stack.
+- Reboot persistence has not yet been tested. The helper is wired into the
+  next manual KSU init; no automatic boot launch was added.
+
+
+### Kali Firefox network and shared ad-block hosts
+
+The manual `~/init` flow first restores the Kali chroot device nodes required
+for NSS/Firefox, then verifies and activates the approved Android hosts bind.
+Immediately after the Android `/system/etc/hosts` SHA-256 is verified,
+`scripts/ensure-kali-chroot-hosts.sh` bind-mounts that same file over
+`/data/local/tmp/kali/rootfs/etc/hosts`. Kali's NSS configuration must retain
+`files` in its `hosts:` lookup order, so blocked names are rejected locally
+before DNS. After the full Broccoli DNS stack starts, `scripts/configure-kali-resolver.sh`
+verifies that the Kali port-53 listener blocks both A and AAAA records for a
+known advertising domain and resolves an ordinary domain. Only then does it
+set `127.0.0.1` as Kali's primary resolver, retaining `1.1.1.1` and
+`1.0.0.1` as failover so Firefox can still resolve ordinary sites if the
+local listener is unavailable. If the DNS stack fails its checks, the helper
+does not alter the existing resolver. The hosts bind and resolver setup are
+re-established by the next manual `~/init` after reboot; no boot-time service
+or automatic server launch is added.
+
+The helper refuses to bind unless the Android source matches the approved
+SHA-256 `127315912143d2e3027be0b7295f5bd231fb71e843ddc57ae5d301f9dac0e954`.
+It does not replace the approved source, rewrite Kali's resolver, or bypass
+Broccoli DNS integrity checks.
+
+
+## Android app/process reliability
+
+The bounded, runit-supervised Android OOM guard for Termux, ChatGPT, Chrome, RustDesk, Desktop Commander, and Firefox is documented in [the 2026-12-28 OOM guard report](docs/ANDROID-APP-OOM-GUARD-20261228.md). The guard is manually KSU-authorized, resource-gated, and does not disable LMKD.
+
+The same manual `~/init` path now installs a user-space `broccoli-runtime-wakelock` runit service when Termux:API's `termux-wake-lock` / `termux-wake-unlock` commands are available. It holds a partial CPU wakelock while Termux runit is active and releases it on service stop; it does not require root, install a Termux:Boot hook, or disable LMKD. The OOM guard also protects `com.termux.api` at the process tier. Android battery-optimization exemption for Termux remains a separate device setting that must be verified.
+
+## 2026-12-30 integration: retain the proven DISU and Firefox stack
+
+This integration branch reuses the existing DISU DEX/JNI broker and Kali
+`su` shim. The acceptance target remains an actual Kali-originated
+`su -c 'id; id -Z'` result of Android host UID/GID 0 in
+`u:r:toolbox:s0`; PRoot's emulated guest UID 0 is not sufficient.
+
+The manual `~/init` path enters the existing KSU services initializer,
+reconciles DISU, then starts the resolver through
+`scripts/start-broccoli-dns-ksu-aware.sh`. That wrapper now invokes the
+tracked branch-local `scripts/start-dnsproxy.sh` and
+`scripts/start-dnsmasq.sh`. The proxy source uses certificate-verified
+Google and Cloudflare DoH in parallel over HTTPS/443 with
+`SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem`; it does not enable insecure TLS
+or plaintext upstream fallback. The existing dnsmasq, Kali port-53 listener,
+approved hosts source, and netd redirect topology are retained.
+
+Kali PRoot and root/chroot resolver files are generated in this order:
+`127.0.0.1`, `1.1.1.1`, `1.0.0.1`. The obsolete `::1` fallback was
+removed because the Kali listener is IPv4 loopback only. The DNS regression
+tests now check the exact IPv4 fallback policy and the tracked DoH launch path.
+
+The Termux runit DNS installer is invoked only from the manual KSU `~/init` path by
+`scripts/start-dnsmasq.sh` when Termux runit and dnsmasq prerequisites exist.
+It installs service run scripts, writes `authorized_boot_id` only for the
+current kernel boot, then removes each service's `down` marker. The run
+scripts wait for that marker and use the certificate-verified DoH proxy.
+Before returning READY, the launcher validates the existing proxy's exact
+argv/CA configuration and the dnsmasq process argv, executable and config.
+No Termux:Boot or Android boot receiver is added; a new boot requires the
+normal operator-initiated init. If runit prerequisites are absent, the
+guarded manual launch path is used without starting a competing daemon.
+
+Firefox/DNS execution reports from 2026-12-28 are preserved in
+`notes/dns-resolver-doh-hardening-20261228.md` and Issue #2
+(REPORT-023 through REPORT-025). They record successful DoH, hosts filtering,
+PRoot fallback, HTTPS, and browser reload/dwell tests on the cellular route.
+Those are historical device observations. Current PR-branch source changes
+have not yet been deployed or re-tested on the device; Wi-Fi and post-reboot
+persistence remain `NOT_PROVEN`. Firefox profiles, sandbox flags, CA
+certificates, the approved hosts file, and rootfs contents are not changed by
+this source integration.
+
+The DoH launcher also inspects an already-listening process on port 5354 before
+reusing it. It requires both DoH endpoint arguments, parallel mode, and the
+configured CA-bundle environment. An old DoT or wrong-CA listener is left
+running and reported as a mismatch (exit 78); the script does not kill it or
+silently treat it as healthy. A dedicated fake-proc regression test covers
+valid DoH reuse, stale DoT rejection, and wrong-CA rejection.
+
+The manual dnsmasq launcher also detects an existing port-5353 listener
+before starting. It reuses only a listener whose process command line points
+at the approved `$HOME/broccoli-dns/dnsmasq.conf`. Unknown owners and
+listeners using another config fail closed with exit 78; no existing daemon
+is killed or replaced. This covers an already-running runit service that
+does not maintain the manual launcher's PID file. A fake-proc regression
+test covers valid reuse, wrong-config rejection, and unknown-owner rejection.
+
+The port-5353 owner check also validates the executable path. It accepts only
+the Android system dnsmasq used by the manual launcher or the Termux dnsmasq
+used by the optional runit service, and verifies the expected Broccoli config.
+Termux dnsmasq 2.51 is never reused because the existing runit installer
+rejects that known-busy-loop release. Unknown executables/configurations fail
+closed without being killed or replaced; the regression test covers both
+approved binaries and the rejection cases.
+
+For port-5353 reuse, the launcher now also reads the live process executable
+link at `/proc/<pid>/exe` and compares it with the canonical approved system
+or Termux binary path. The Termux version check is run only after the live
+executable matches that path; an unreadable link, replaced/deleted binary,
+or unverified version is rejected without touching the process.
+
+Both the DoH proxy and dnsmasq listener PID lookup use the shared
+`scripts/find-udp-listener-pid.sh` helper. It maps the local UDP port to its
+socket inode in `/proc/net/udp`, then finds the process holding that inode
+under `/proc/<pid>/fd`, restricted to the Termux service UID. This avoids
+depending on privileged `netstat -p` output. Missing or ambiguous owners fail
+closed; the launchers do not start a competing daemon.
+
+The dnsmasq PID file is now paired with
+`$HOME/broccoli-dns/run/dnsmasq.boot_id`. Both are written atomically after
+the listener is verified. PID state from a previous kernel boot or a dead
+process is discarded without signaling anything; a same-boot live PID that
+does not match the approved listener is not treated as healthy. Listener
+reuse requires exactly three NUL-separated argv entries
+(`dnsmasq --no-daemon --conf-file=<approved config>`) and a live
+`/proc/<pid>/exe` inode matching the approved system or Termux binary.
+The stop helpers apply the same process-identity checks, refuse runit-owned
+processes, and send only SIGTERM after ownership validation; they never
+escalate to SIGKILL.
