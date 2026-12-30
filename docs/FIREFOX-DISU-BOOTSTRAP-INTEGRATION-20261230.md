@@ -75,10 +75,13 @@ No production runtime files were replaced during branch integration. Deployment 
 
 ## Exact-head CI verification — 2026-12-30
 
-The current PR #23 head is `4e490d318791003be5e58754b3dc5e7a31735087` on
+The baseline source head for the four runs below was
+`4e490d318791003be5e58754b3dc5e7a31735087` on
 `integration/firefox-rustdesk-disu-bootstrap-20261230`. The following
 GitHub Actions runs were fetched by that exact commit SHA and all completed
-successfully:
+successfully. Later follow-up commits corrected workflow branch triggers and
+the shell-executable path in the OOM test; those changes are listed below and
+have not yet received fresh CI evidence:
 
 | Workflow | Run | Result |
 |---|---:|---|
@@ -95,6 +98,23 @@ Manager checksum, OOM/wakelock, and launcher validation steps respectively.
 
 These are repository CI results only. They do not establish that the latest
 artifact is installed or that the phone's live state is healthy.
+
+## Post-audit CI/test cleanup — pending fresh CI
+
+- `cc6bcb86ea99357b9b1a4213595e837f1cd170be`: removed a duplicate
+  push-branch entry from the Termux/Kali launcher workflow and added the
+  integration branch to its push trigger.
+- `d086016a4b4c01f6f495cc05b5af2cd1a5e26548`: added the integration branch
+  to the Android OOM-guard workflow's push trigger.
+- `54074c13d345923bb0aa3b6f34e34937b1fe2089`: corrected the synthetic OOM
+  test's executable-path lookup from `/proc/$/exe` to `/proc/$$/exe`.
+
+The GitHub connector returned no push or pull-request workflow runs for
+`54074c13d345923bb0aa3b6f34e34937b1fe2089` at the time of this check.
+Therefore these follow-up changes are `SOURCE_DOCUMENTED`, not
+`VERIFIED_BY_EXECUTION`. Do not treat the earlier green runs as proof for
+these later commits. Re-run the OOM and launcher workflows before merging.
+
 
 ## Remaining device acceptance gates
 
