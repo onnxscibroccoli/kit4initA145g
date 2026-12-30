@@ -331,7 +331,7 @@ The integration branch already contained the idempotent helper, interactive npx 
 ### Verification
 
 - Before installation, a fresh login-shell probe reported `type -t npx = file` (the expected failing condition).
-- After installation, a fresh login shell reported `type -t npx = function`.
+- After installation, a fresh login shell reported `type -t npx = function`. A shell that was already open before the change must run `source ~/.bashrc` once; subsequent login shells load the guard automatically.
 - Executed the user's exact command in that fresh login shell. It returned `RDC_SESSION=REUSED_ACTIVE`; the shell then printed `SHELL_CONTINUED=YES` and successfully ran `npx --version` (`11.20.0`). This directly verifies that the Termux shell was not replaced or closed by the rerun.
 - A separate post-run `bash ~/rdc status` reported the Commander runit service active and the same six pre-existing process matches (PIDs 2488, 2982, 3592, 3609, 31959, 32741). No new client tree was started by the exact rerun.
 - Re-ran `tests/test-rdc-command-reuse.sh` in an isolated temporary fixture on-device: `SHELL_CONTINUED=YES` and the final `PASS: repeated npx remote reuses active Commander, preserves shell, delegates recovery to runit, and leaves unrelated npx commands unchanged` line were observed.
