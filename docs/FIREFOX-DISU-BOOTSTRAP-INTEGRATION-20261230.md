@@ -44,28 +44,49 @@ The Firefox PR's canonical sequence remains `~/init` then `~/krdnh` (or the expl
 No production runtime files were replaced during branch integration. Deployment remains gated on green CI for this exact commit, a manifest-verified Actions artifact, responsive RDC, live host UID/GID/context acceptance, and Firefox/RustDesk coexistence retest.
 
 
-## Integrated GitHub Actions and artifact verification
+## Exact-head CI verification — 2026-12-30
 
-Validated on 2026-12-30 for PR #23 head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
+The current PR #23 head is `4e490d318791003be5e58754b3dc5e7a31735087` on
+`integration/firefox-rustdesk-disu-bootstrap-20261230`. The following
+GitHub Actions runs were fetched by that exact commit SHA and all completed
+successfully:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| DISU native AArch64 + Manager build | `52665315621` (run 301) | SUCCESS — all 18 steps |
-| Standalone Manager build/checksum | `52665315634` (run 156) | SUCCESS |
-| Kali launcher regression | `52665315562` (run 120) | SUCCESS |
-| NetHunter/RustDesk static validation | `52665315580` (run 10) | SUCCESS |
-| Android OOM guard tests | `52665315614` (run 77) | SUCCESS |
+| Build DISU Manager and checksum exact commit | `52666546420` (run 165) | SUCCESS |
+| DISU native AArch64 and Manager build | `52666546414` (run 319) | SUCCESS |
+| Android OOM guard static and synthetic tests | `52666546456` (run 86) | SUCCESS |
+| Termux Kali launcher regression | `52666546440` (run 129) | SUCCESS |
 
-All five runs were GitHub `pull_request` events on the same integrated branch head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
+The native workflow's exact-head run completed all steps, including mandatory
+hosts/DNS default checks, native AArch64 build, shim UID and NetHunter
+regressions, deterministic broker/JNI pin verification, Manager build/lint,
+checksum generation and artifact upload. The other three runs completed their
+Manager checksum, OOM/wakelock, and launcher validation steps respectively.
 
-The native workflow artifact is `disu-aarch64-manager-9eec4c8b471d2ed4b0352826b1489d54f02dd64c` (artifact ID `18204997958`, artifact archive digest `sha256:8fbda768cc6b389e78abcb0bbf29669359ec1fc70161d714ef2a64188e60d9d1`). It was downloaded and fully checked with `sha256sum -c SHA256SUMS`.
+These are repository CI results only. They do not establish that the latest
+artifact is installed or that the phone's live state is healthy.
 
-- `BUILD_COMMIT`: `9eec4c8b471d2ed4b0352826b1489d54f02dd64c`.
-- The build commit is GitHub's synthetic merge commit for the exact PR #23 head; its parents are PR #22 `d96ee87c4adfca8e3c46b816c6146c0c3007466a` and PR #23 head `301b927029d0945eab4c56c5f6fd3a1414c54c24`.
-- Deterministic broker JAR: `aeae9ad1f2424103744605f377e7a6ea2918c0272db614f763c3b71c1bbdbb24`.
-- JNI PTY library: `f2bb0e539d65af52e38672151d8a9545745be77df5f6a64fcb1b5259490d5869`.
-- `su` shim and `disu_shim`: `c90507b5b53db27415a1fa6e39378defdbe0c4401866fab83e5b50e162e4839b`.
-- `disu-ctl`: `cb022f29084f98104a470975e0e36c61e773bead248ec726ff891df8674ab35a`.
-- Manager APK: `50cd9d674b3c002fe7ff511d214abbefa32a57a80f2a237d12ac860ce55ba162`.
+## Remaining device acceptance gates
 
-These are CI/build and artifact-integrity results. They do not constitute a live device broker test. At the last responsive RDC inspection the KSU root command worked, but the DISU broker socket/listener was absent under SELinux Enforcing. Production runtime files, policy grants, SELinux mode, Firefox profile, RustDesk state, and Kali rootfs were not modified by this integration session. The following remain `NOT_PROVEN`: current live broker health, Kali-originated host UID/GID 0 + `u:r:toolbox:s0`, second-run `~/init` idempotency after broker activation, Firefox/RustDesk operation after broker activation, and physical reboot persistence.
+| Gate | Status |
+|---|---|
+| Current DISU broker/socket and live authorization | NOT_PROVEN |
+| Kali-originated `su -c 'id; id -Z'` returns Android UID/GID 0 in `u:r:toolbox:s0` | NOT_PROVEN |
+| Second `~/init` remains idempotent after broker activation | NOT_PROVEN |
+| Firefox renders HTTPS pages after broker recovery | NOT_PROVEN |
+| RustDesk saved-peer first frame, input and reconnect after broker recovery | NOT_PROVEN |
+| Termux/RDC/RustDesk/Firefox sustained coexistence under Android memory pressure | NOT_PROVEN |
+| Physical Android reboot persistence | NOT_PROVEN |
+| Samsung One UI home-screen layout lock is disabled | NOT_PROVEN — separate Android launcher setting; not changed by the Kali XFCE launcher work |
+
+The Samsung home-screen setting must be changed through the One UI launcher
+settings UI after the Android device control channel is responsive. Do not
+write an undocumented Settings database key or alter XFCE panel configuration
+as a substitute: those are separate interfaces.
+
+No production runtime files, policy grants, SELinux mode, Firefox profile,
+RustDesk state, approved hosts source, KernelSU modules, or Kali rootfs were
+modified by this integration session. Device deployment and acceptance remain
+gated on responsive RDC, manifest-verified artifact deployment, live DISU
+host UID/GID/context acceptance, and Firefox/RustDesk coexistence retest.
