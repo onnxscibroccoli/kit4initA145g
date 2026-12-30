@@ -26,7 +26,7 @@ integration branch as of the reviewed source head `4e490d318791003be5e58754b3dc5
 This was verified by fetching and comparing the tracked files:
 
 - PR #22 branch `fix/kali-desktop-launcher-reboot-20261229` has
-  `scripts/krdnh` blob `3333d522dedc7294c14bcc637bbc0545bbd7c09c`.
+  `scripts/krdnh` blob `80c0f875c8876f5e361ccc1c175e3050953bd902` (current-boot auth gate + `rust-init` + canonical supervisor).
 - PR #17 branch `fix/rustdesk-reconnect-single-pass-20261229` has
   `scripts/krdnh` blob `120cc61d01fdc2e7ef973631878c445e1b6d9535`.
 - The scripts differ; PR #22's version does not contain the internal
@@ -206,3 +206,18 @@ transitions alone; capture foreground-activity/focus events and reproduce
 the event before changing accessibility services, touch settings or
 navigation behavior. See Samsung's [accidental-touch guidance](https://www.samsung.com/us/support/answer/ANS10003301/)
 and the [Galaxy A14 5G user guide](https://content.syndigo.com/asset/1683b9ba-861e-4653-a11c-aa6ad8d87214/original.pdf).
+
+
+## Superseding Shizuku-only reconnaissance — 2026-12-30
+
+The earlier RDC-offline snapshot above is historical and is superseded by the live Shizuku-only capture in
+[ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md](ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md).
+
+- RDC reconnected; read-only shell access worked through `rish` as Android shell UID 2000. Ten foreground command probes over 81 seconds completed successfully. This is not a background soak.
+- Current-boot Home/Recents transitions were SystemUI virtual-key injections (Home 3 / Recents 187) after touches were delivered to `NavigationBar0`. No active Broccoli UI automation or accessibility service was present. Finger press vs phantom digitizer remains NOT_PROVEN.
+- The local, newer KRDNH implementation was synchronized into this branch. `scripts/krdnh` now gates relays on current-boot authorization and routes through `~/rust-init` plus the canonical RustDesk start lock; pre-init dry-run reported zero changes and blocked both relays.
+- Added the Commander runit service source and updated Termux:Boot to use the PID-file-backed `service-daemon start` path with exported `SVDIR`/`LOGDIR`. The live duplicate runsvdir was reconciled to one manager.
+- Disabled automatic DirtyInit retry by default in new Termux shells; explicit opt-in is `DIRTYINIT_AUTO_RETRY=1`. No DirtyInit or root initialization was run.
+- KRDNH startup-safety CI run 22 (`52831600752`) and Android OOM guard static/synthetic CI run 138 (`52831600363`) passed.
+
+Post-init DISU, OOM-priority, Firefox/RustDesk/Kali coexistence, and physical reboot acceptance remain NOT_PROVEN until the user manually establishes KSU and runs the authorized initialization sequence.
