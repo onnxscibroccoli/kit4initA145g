@@ -5,6 +5,7 @@ ROOT="$HOME/broccoli-dns"
 PIDFILE="$ROOT/run/dnsmasq.pid"
 LOG="$ROOT/logs/dnsmasq.log"
 DNSMASQ_BIN="${BROCCOLI_DNSMASQ_BIN:-/system/bin/dnsmasq}"
+TERMUX_DNSMASQ_BIN="${BROCCOLI_TERMUX_DNSMASQ_BIN:-${PREFIX:-/data/data/com.termux/files/usr}/bin/dnsmasq}"
 HOSTS_FILE="${BROCCOLI_SYSTEM_HOSTS:-/system/etc/hosts}"
 PROC_ROOT="${BROCCOLI_PROC_ROOT:-/proc}"
 mkdir -p "$ROOT/logs" "$ROOT/run" "$ROOT/state"
@@ -25,6 +26,24 @@ verify_dnsmasq_listener() {
     return 1
   fi
   cmdline="$(tr '\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
+  case "$cmdline" in
+    "$DNSMASQ_BIN "*)
+      ;;
+    "$TERMUX_DNSMASQ_BIN "*)
+      local termux_version
+      termux_version="$("$TERMUX_DNSMASQ_BIN" --version 2>/dev/null | sed -n '1p')"
+      case "$termux_version" in
+        *"2.51"*)
+          echo "dnsmasq listener pid=$pid uses known-busy-loop Termux dnsmasq 2.51; refusing reuse" >&2
+          return 1
+          ;;
+      esac
+      ;;
+    *)
+      echo "dnsmasq listener pid=$pid executable is not an approved system or Termux binary" >&2
+      return 1
+      ;;
+  esac
   case "$cmdline" in
     *"--conf-file=$ROOT/dnsmasq.conf"*) return 0 ;;
     *)
