@@ -1,6 +1,12 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Start resolver daemons as Termux UID; use KSU->DirtyInit only for privileged work.
 set -euo pipefail
+SERVICE_UID="$(id -u)"
+[ "$SERVICE_UID" = "10347" ] || {
+  echo "BROCCOLI_DNS_WRONG_SERVICE_UID: resolver startup requires Termux app UID 10347; actual=$SERVICE_UID" >&2
+  exit 77
+}
+export BROCCOLI_DNS_SERVICE_UID="$SERVICE_UID"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$HOME/broccoli-dns"
 RELAY="${BROCCOLI_DIRTYINIT_BIN:-$SCRIPT_DIR/dirtyinit-ksu-wrapper}"
