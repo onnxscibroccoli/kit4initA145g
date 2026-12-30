@@ -8,6 +8,8 @@ on:
     paths:
       - 'scripts/krdnh'
       - 'scripts/rdc'
+      - 'scripts/termux/npx-commander-guard.sh'
+      - 'tests/test-rdc-command-reuse.sh'
       - 'scripts/termux-boot/20-overlay-image-backup'
       - 'scripts/nethunter-rustdesk-start.sh'
       - 'scripts/rust-init'
@@ -22,6 +24,8 @@ on:
     paths:
       - 'scripts/krdnh'
       - 'scripts/rdc'
+      - 'scripts/termux/npx-commander-guard.sh'
+      - 'tests/test-rdc-command-reuse.sh'
       - 'scripts/nethunter-rustdesk-start.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
@@ -42,4 +46,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Validate KRDNH and Android navigation safety
-        run: bash tests/test-krdnh-startup-safety.sh
+        run: |
+          bash tests/test-krdnh-startup-safety.sh
+          bash tests/test-rdc-command-reuse.sh
