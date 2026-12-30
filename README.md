@@ -796,3 +796,10 @@ link at `/proc/<pid>/exe` and compares it with the canonical approved system
 or Termux binary path. The Termux version check is run only after the live
 executable matches that path; an unreadable link, replaced/deleted binary,
 or unverified version is rejected without touching the process.
+
+Both the DoH proxy and dnsmasq listener PID lookup use the shared
+`scripts/find-udp-listener-pid.sh` helper. It maps the local UDP port to its
+socket inode in `/proc/net/udp`, then finds the process holding that inode
+under `/proc/<pid>/fd`, restricted to the Termux service UID. This avoids
+depending on privileged `netstat -p` output. Missing or ambiguous owners fail
+closed; the launchers do not start a competing daemon.
