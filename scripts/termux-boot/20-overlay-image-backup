@@ -1,15 +1,24 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
+export PREFIX=/data/data/com.termux/files/usr
+export SVDIR="$PREFIX/var/service"
+export LOGDIR="$PREFIX/var/log"
 mkdir -p "$HOME/logs"
 
-# Termux:Boot may run without an interactive shell having started
-# termux-services. Start runsvdir only if it is not already supervising
-# the Termux service tree.
-if ! pgrep -f "[r]unsvdir $PREFIX/var/service" >/dev/null 2>&1; then
-  nohup runsvdir "$PREFIX/var/service" >/dev/null 2>&1 &
-  sleep 2
+# Use the same PID-file-backed service-daemon entry point as Termux's
+# profile.d/start-services.sh. Do not launch a second raw runsvdir process.
+if [ -x "$PREFIX/bin/service-daemon" ]; then
+  "$PREFIX/bin/service-daemon" start >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true
+else
+  echo "$(date -Is) service-daemon missing; refusing an unmanaged runsvdir" >> "$HOME/logs/overlay-image-backup.log"
 fi
 
-sv up overlay-image-backup >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true
+# sv needs SVDIR exported; use an absolute service path and avoid stale errors.
+if [ -d "$SVDIR/overlay-image-backup" ]; then
+  "$PREFIX/bin/sv" up "$SVDIR/overlay-image-backup" >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true
+else
+  echo "$(date -Is) overlay-image-backup service directory missing; one-shot fallback only" >> "$HOME/logs/overlay-image-backup.log"
+fi
+
 # Take one boot-time checkpoint; the runsv service handles recurring copies.
 "$HOME/bin/overlay-image-backup" >> "$HOME/logs/overlay-image-backup.log" 2>&1 || true
