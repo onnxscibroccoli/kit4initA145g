@@ -12,7 +12,7 @@ This branch integrates the existing Firefox/RustDesk desktop stack (PR #22) with
 - The integration commit retains both source histories as parents.
 - 50 paths changed on the DISU branch and 74 on the Firefox/RustDesk branch from the common base; four overlapping paths were reconciled explicitly: README, runit installer, NetHunter wrapper and dnsmasq launcher.
 - README sections from both lines of work are retained. The NetHunter wrapper uses a clean three-way merge. The runit installer uses the certificate-verified Google/Cloudflare DoH implementation.
-- The dnsmasq launcher preserves PR #21's process-owner, executable, argv, boot-ID and stale-PID checks while retaining PR #22's runit authorization on manual init. Runit services remain gated by the current kernel boot ID; no Android boot receiver or Termux:Boot hook is added.
+- The dnsmasq launcher preserves PR #21's process-owner, executable, argv, boot-ID and stale-PID checks while retaining PR #22's runit authorization on manual init. The KSU-aware wrapper now calls only `start-dnsmasq.sh`; that script owns the runit/manual choice and starts DNSProxy itself only on the manual path, preventing a duplicate proxy race. Runit services remain gated by the current kernel boot ID; no Android boot receiver or Termux:Boot hook is added.
 
 ## Preserved Firefox/RustDesk invariants
 
