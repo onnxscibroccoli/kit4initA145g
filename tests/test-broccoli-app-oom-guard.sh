@@ -13,7 +13,7 @@ mkdir -p "$TMP_BASE"
 TMP="$(mktemp -d "$TMP_BASE/oomguard-test.XXXXXX")"
 TEST_SHELL="$(command -v sh)"
 if command -v readlink >/dev/null 2>&1; then
-  TEST_SHELL="$(readlink "/proc/$/exe" 2>/dev/null || printf '%s' "$TEST_SHELL")"
+  TEST_SHELL="$(readlink "/proc/$$/exe" 2>/dev/null || printf '%s' "$TEST_SHELL")"
 fi
 [ -x "$TEST_SHELL" ] || TEST_SHELL="$(command -v sh)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
