@@ -209,3 +209,12 @@ busy-looping 2.51 release. A foreign executable with the same config is not
 accepted. The fake-proc regression covers both approved executable paths,
 Termux 2.51 rejection, foreign executable rejection, wrong-config rejection,
 and unknown listener ownership.
+
+The dnsmasq identity check is grounded in the running process image as well
+as its NUL-delimited command line. It reads `/proc/<pid>/exe`, compares the
+resolved executable to the canonical `/system/bin/dnsmasq` or
+`$PREFIX/bin/dnsmasq` path, and rejects an unreadable/replaced executable.
+Only after the process image matches the Termux binary does it query that
+binary's version and reject 2.51. The fake-proc test now supplies an
+`exe` symlink and exercises both permitted image paths and an unapproved
+image.
