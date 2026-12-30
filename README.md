@@ -782,3 +782,11 @@ listeners using another config fail closed with exit 78; no existing daemon
 is killed or replaced. This covers an already-running runit service that
 does not maintain the manual launcher's PID file. A fake-proc regression
 test covers valid reuse, wrong-config rejection, and unknown-owner rejection.
+
+The port-5353 owner check also validates the executable path. It accepts only
+the Android system dnsmasq used by the manual launcher or the Termux dnsmasq
+used by the optional runit service, and verifies the expected Broccoli config.
+Termux dnsmasq 2.51 is never reused because the existing runit installer
+rejects that known-busy-loop release. Unknown executables/configurations fail
+closed without being killed or replaced; the regression test covers both
+approved binaries and the rejection cases.
