@@ -17,13 +17,13 @@ BOOT_ID="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
 
 write_pid_state() {
   local pid="$1"
-  printf '%s\n' "$pid" > "$PIDFILE.tmp.$"
-  mv -f "$PIDFILE.tmp.$" "$PIDFILE"
-  printf '%s\n' "$BOOT_ID" > "$BOOTFILE.tmp.$"
-  mv -f "$BOOTFILE.tmp.$" "$BOOTFILE"
+  printf '%s\n' "$pid" > "$PIDFILE.tmp.$$"
+  mv -f "$PIDFILE.tmp.$$" "$PIDFILE"
+  printf '%s\n' "$BOOT_ID" > "$BOOTFILE.tmp.$$"
+  mv -f "$BOOTFILE.tmp.$$" "$BOOTFILE"
 }
 clear_pid_state() {
-  rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.$" "$BOOTFILE.tmp.$"
+  rm -f "$PIDFILE" "$BOOTFILE" "$PIDFILE.tmp.$$" "$BOOTFILE.tmp.$$"
 }
 [ -r "$HOSTS_FILE" ] || { echo "Deployed hosts file is not readable: $HOSTS_FILE" >&2; exit 69; }
 bash "$SCRIPT_DIR/start-dnsproxy.sh"
