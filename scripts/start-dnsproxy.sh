@@ -78,8 +78,12 @@ SSL_CERT_FILE="$CERT" nohup "$BIN" -l 127.0.0.1 -p 5354 -u https://dns.google/dn
 LAUNCH_PID=$!
 for i in $(seq 1 20); do
   if PID="$(listener_pid)"; then
+    if ! verify_doh_listener "$PID"; then
+      echo "BROCCOLI_DOH_LISTENER_MISMATCH: new port-5354 process failed identity verification; leaving it untouched" >&2
+      exit 78
+    fi
     echo "$PID" > "$PIDFILE"
-    echo "dnsproxy DoH parallel upstreams active pid=$PID port=5354"
+    echo "dnsproxy DoH parallel upstreams active and verified pid=$PID port=5354"
     exit 0
   else
     OWNER_RC=$?
