@@ -18,24 +18,37 @@ verify_doh_listener() {
   local pid="$1"
   local cmdline_file="$PROC_ROOT/$pid/cmdline"
   local environ_file="$PROC_ROOT/$pid/environ"
-  local cmdline environ required
+  local environ
+  local -a ARGV=() EXPECTED=()
   if [ ! -r "$cmdline_file" ] || [ ! -r "$environ_file" ]; then
     echo "dnsproxy listener pid=$pid is not inspectable; refusing to accept an unverified resolver" >&2
     return 1
   fi
-  cmdline="$(tr '\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
-  for required in \
-    "https://dns.google/dns-query" \
-    "https://cloudflare-dns.com/dns-query" \
-    "--upstream-mode=parallel"; do
-    case "$cmdline" in
-      *"$required"*) ;;
-      *)
-        echo "dnsproxy listener pid=$pid is missing required DoH argument: $required" >&2
-        return 1
-        ;;
-    esac
+  mapfile -d '' -t ARGV < "$cmdline_file"
+  EXPECTED=(
+    "$BIN" "-l" "127.0.0.1" "-p" "5354"
+    "-u" "https://dns.google/dns-query"
+    "-u" "https://cloudflare-dns.com/dns-query"
+    "--upstream-mode=parallel"
+    "-b" "8.8.8.8:53" "-b" "1.1.1.1:53"
+    "--cache" "--timeout=8s" "--verbose"
+    "--output=$ROOT/logs/dnsproxy-doh.log"
+  )
+  if [ "${#ARGV[@]}" -ne "${#EXPECTED[@]}" ]; then
+    echo "dnsproxy listener pid=$pid argv length does not match the approved DoH invocation" >&2
+    return 1
+  fi
+  local i
+  for i in "${!EXPECTED[@]}"; do
+    if [ "${ARGV[$i]}" != "${EXPECTED[$i]}" ]; then
+      echo "dnsproxy listener pid=$pid argv[$i] does not match the approved DoH invocation" >&2
+      return 1
+    fi
   done
+  [ "$exe_file" -ef "$BIN" ] || {
+    echo "dnsproxy listener pid=$pid executable image does not match $BIN" >&2
+    return 1
+  }
   environ="$(tr '\0' '\n' < "$environ_file" 2>/dev/null || true)"
   if ! printf '%s\n' "$environ" | grep -Fxq "SSL_CERT_FILE=$CERT"; then
     echo "dnsproxy listener pid=$pid is not using the configured Termux CA bundle: $CERT" >&2
