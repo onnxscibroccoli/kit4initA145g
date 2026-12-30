@@ -1051,4 +1051,8 @@ is routed by `~/npx-commander-guard.sh` (sourced from `~/.bashrc`) to the execut
 
 **On-device verification — 2026-12-30:** installed the guard and executable helper; backed up the previous `.bashrc`; a fresh login shell resolved `npx` as a function; the exact rerun returned `RDC_SESSION=REUSED_ACTIVE`, printed `SHELL_CONTINUED=YES`, and then successfully ran `npx --version` (11.20.0). A separate post-run status check found the Commander service active and the same six pre-existing matching wrapper/Node processes. The on-device RDC reuse BIST passed, including the no-client runit recovery fixture and unrelated-npx delegation. No existing Commander process or service was restarted or killed, and no additional soak was run.
 
-The installation and live evidence are recorded in [the RDC / foreground forensics report](docs/ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md). Physical reboot persistence is not claimed.
+The installation and live evidence are recorded in [the RDC / foreground forensics report](docs/ANDROID-FOREGROUND-FOCUS-FORENSICS-20261230.md). 
+
+**Existing-shell note:** a Termux shell that was already open before this installation has the old command table in memory; run `source ~/.bashrc` once in that shell. Newly opened login shells load the guard automatically.
+
+Physical reboot persistence is not claimed.
