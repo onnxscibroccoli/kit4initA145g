@@ -30,6 +30,8 @@ grep -Fq 'https://cloudflare-dns.com/dns-query' "$ROOT/scripts/install-broccoli-
 grep -Fq 'authorized_boot_id' "$ROOT/scripts/install-broccoli-dns-runit.sh"
 grep -Fq 'bash "$SCRIPT_DIR/start-dnsproxy.sh"' "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
 grep -Fq 'bash "$SCRIPT_DIR/start-dnsmasq.sh"' "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
+grep -Fq 'bash "$SCRIPT_DIR/start-dnsproxy.sh"' "$ROOT/scripts/start-dnsmasq.sh"
+! grep -Fq 'bash "$ROOT/start-dnsproxy.sh"' "$ROOT/scripts/start-dnsmasq.sh"
 ! grep -Fq 'bash "$ROOT/start-dnsproxy.sh"' "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
 ! grep -Fq 'bash "$ROOT/start-dnsmasq.sh"' "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
 bash -n "$ROOT/scripts/start-broccoli-dns-ksu-aware.sh"
