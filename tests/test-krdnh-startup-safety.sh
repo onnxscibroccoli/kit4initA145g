@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 
 files=(
   scripts/krdnh
+  scripts/termux-boot/20-overlay-image-backup
   scripts/nethunter-rustdesk-start.sh
   scripts/rust-init
   scripts/firefox-kali
@@ -28,6 +29,12 @@ grep -q 'RUST_INIT=' scripts/krdnh
 grep -q 'ensure_rustdesk_boot_init' scripts/krdnh
 grep -q 'BLOCKED_CURRENT_BOOT_AUTH_REQUIRED' scripts/krdnh
 grep -q 'START_SCRIPT' scripts/krdnh
+grep -q 'service-daemon.*start' scripts/termux-boot/20-overlay-image-backup
+grep -q 'SVDIR=' scripts/termux-boot/20-overlay-image-backup
+if grep -q 'nohup runsvdir' scripts/termux-boot/20-overlay-image-backup; then
+  echo "FAIL: Termux:Boot bypasses service-daemon PID ownership" >&2
+  exit 1
+fi
 grep -q 'termux-wake-lock' scripts/termux-services/commander/run
 grep -q 'dist/index.js' scripts/termux-services/commander/run
 grep -q 'exec.*npx.*desktop-commander' scripts/termux-services/commander/run
