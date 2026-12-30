@@ -99,7 +99,10 @@ Manager checksum, OOM/wakelock, and launcher validation steps respectively.
 These are repository CI results only. They do not establish that the latest
 artifact is installed or that the phone's live state is healthy.
 
-## Post-audit CI/test cleanup — pending fresh CI
+## Post-audit CI/test cleanup — exact-head CI verified
+
+The workflow/test cleanup was committed and verified on
+`c4f5adb2da5cadb0f659b04fcf515296a810a525`:
 
 - `cc6bcb86ea99357b9b1a4213595e837f1cd170be`: removed a duplicate
   push-branch entry from the Termux/Kali launcher workflow and added the
@@ -107,13 +110,24 @@ artifact is installed or that the phone's live state is healthy.
 - `d086016a4b4c01f6f495cc05b5af2cd1a5e26548`: added the integration branch
   to the Android OOM-guard workflow's push trigger.
 - `54074c13d345923bb0aa3b6f34e34937b1fe2089`: corrected the synthetic OOM
-  test's executable-path lookup from `/proc/$/exe` to `/proc/$$/exe`.
+  test's executable-path lookup from `/proc/$/exe` to `/proc/$/exe`.
 
-The GitHub connector returned no push or pull-request workflow runs for
-`54074c13d345923bb0aa3b6f34e34937b1fe2089` at the time of this check.
-Therefore these follow-up changes are `SOURCE_DOCUMENTED`, not
-`VERIFIED_BY_EXECUTION`. Do not treat the earlier green runs as proof for
-these later commits. Re-run the OOM and launcher workflows before merging.
+Fresh exact-head GitHub Actions results for `c4f5adb2`:
+
+| Workflow | Run | Result |
+|---|---:|---|
+| Android OOM guard (push) | `52821723452` (run 95) | SUCCESS |
+| DISU native AArch64 / Manager (push) | `52821723624` (run 328) | SUCCESS |
+| Android OOM guard (pull request) | `52821732916` (run 96) | SUCCESS |
+| Termux/Kali launcher regression (pull request) | `52821733234` (run 136) | SUCCESS |
+| DISU native AArch64 / Manager (pull request) | `52821732921` (run 329) | SUCCESS |
+| DISU Manager checksum (pull request) | `52821733115` (run 171) | SUCCESS |
+
+These are source/CI results for the exact `c4f5adb2` commit only. They
+do not establish that the phone has the same scripts installed or that
+the live services are running. The subsequent README-only documentation
+commit `87565618c03ed5b8b299a151000cf794f65f8b55` did not change runtime
+code and was not represented as a fresh workflow run.
 
 
 ## Remaining device acceptance gates
@@ -139,3 +153,33 @@ RustDesk state, approved hosts source, KernelSU modules, or Kali rootfs were
 modified by this integration session. Device deployment and acceptance remain
 gated on responsive RDC, manifest-verified artifact deployment, live DISU
 host UID/GID/context acceptance, and Firefox/RustDesk coexistence retest.
+
+
+## RDC and Android foreground/background recheck — 2026-12-30
+
+**BLOCKED / NOT_PROVEN:** The phone remained registered as `localhost`, but
+the RDC registry heartbeat became stale (last seen 8 minutes ago in the
+latest check). A fresh minimal shell probe (`echo` + `date`) timed out with
+`Timeout - no response from device`. A process-list RPC remained executing
+for more than 10 minutes; a read-only multi-file request and recent-call
+history request also timed out. RDC configuration metadata reports Android
+arm64, Node.js 26.4.0, Desktop Commander 0.3.9 and process metadata PID
+10116, but metadata is not a live shell round-trip.
+
+No Android service, process, OOM score, app-op, battery policy, navigation
+setting or home-screen setting was changed during this recheck. No existing
+RustDesk, XFCE, Firefox, DNS or DISU process was stopped or restarted.
+
+The source audit confirms the intended design remains present: the
+runit-managed `commander` process is an OOM-guard target only when its Node/npm
+process has a `runsv`/`runsvdir` ancestor; synthetic tests deliberately
+exclude a manual duplicate. The runit-managed partial CPU wakelock is installed
+by the manual KSU services-init path when Termux:API is available. Current-boot
+installation, live process ancestry, wakelock acquisition, and Android
+battery-optimization exemption remain NOT_PROVEN.
+
+The user-reported Home/Recents launch behavior has not yet been reproduced
+with live focus or activity logs. Do not attribute it to touchscreen ghost
+input, an accessibility service, the navigation bar, or the launcher without
+fresh evidence. Samsung One UI's `Lock Home screen layout` remains a separate
+user-interface setting and is still NOT_PROVEN disabled.
