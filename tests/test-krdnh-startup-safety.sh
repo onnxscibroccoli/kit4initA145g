@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 
 files=(
   scripts/krdnh
+  scripts/rdc
   scripts/termux-boot/20-overlay-image-backup
   scripts/nethunter-rustdesk-start.sh
   scripts/rust-init
@@ -122,3 +123,18 @@ grep -Fq 'xdotool type --clearmodifiers --delay 25' scripts/firefox-kali || {
   echo "FAIL: Firefox URL entry uses an unsafe key typing interval" >&2
   exit 1
 }
+
+# A single RDC recovery entrypoint must hand ownership to runit rather than
+# starting another npm/npx client from an interactive shell.
+grep -q 'sv.*restart.*commander' scripts/rdc || {
+  echo "FAIL: rdc recovery does not restart the supervised Commander service" >&2
+  exit 1
+}
+grep -q 'RDC_MANAGED=READY' scripts/rdc || {
+  echo "FAIL: rdc recovery lacks an explicit managed-ready verification" >&2
+  exit 1
+}
+if grep -Eq 'npx .*desktop-commander|npm exec .*desktop-commander' scripts/rdc; then
+  echo "FAIL: rdc recovery starts a second unmanaged Commander client" >&2
+  exit 1
+fi
