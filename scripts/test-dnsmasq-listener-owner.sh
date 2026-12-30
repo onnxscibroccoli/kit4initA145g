@@ -43,8 +43,9 @@ chmod 755 "$BIN_TEST/dnsmasq"
 cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 
 write_dnsproxy_process() {
+  ln -sfn "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" "$PROC_TEST/$DNSPID/exe"
   printf '%s\0' \
-    '/data/data/com.termux/files/usr/bin/dnsproxy' \
+    "$HOME_TEST/broccoli-dns/bin/linux-arm64/dnsproxy" \
     '-l' '127.0.0.1' '-p' '5354' \
     '-u' 'https://dns.google/dns-query' \
     '-u' 'https://cloudflare-dns.com/dns-query' \
