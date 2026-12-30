@@ -195,7 +195,7 @@ grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_OWNER_UNKNOWN' "$T/unknown-owner.out"
 # this still-running process; a fresh daemon attempt should follow.
 awk '$2 != "0100007F:14E9" {print}' "$PROC_TEST/net/udp" > "$T/udp.no-dnsmasq"
 mv "$T/udp.no-dnsmasq" "$PROC_TEST/net/udp"
-REUSED_PID="$"
+REUSED_PID="$$"
 mkdir -p "$PROC_TEST/$REUSED_PID"
 printf 'Name:\ttermux-test\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$REUSED_PID/status"
 printf '%s\0' '/system/bin/sh' '-c' 'sleep 60' > "$PROC_TEST/$REUSED_PID/cmdline"
