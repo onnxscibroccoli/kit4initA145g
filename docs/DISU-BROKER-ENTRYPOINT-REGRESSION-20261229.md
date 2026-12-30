@@ -199,3 +199,13 @@ untouched. This handles the case where the optional runit service is already
 running but did not create the manual PID file. The fake-proc regression
 `scripts/test-dnsmasq-listener-owner.sh` covers exact-config reuse,
 wrong-config rejection, and unknown-owner rejection.
+
+The dnsmasq ownership guard additionally checks the live process executable
+path, not just its config filename. It accepts only the Android system
+`/system/bin/dnsmasq` path used by the manual launcher or the Termux
+`$PREFIX/bin/dnsmasq` path used by the optional runit service. For the
+Termux binary, it checks the reported version and refuses the known
+busy-looping 2.51 release. A foreign executable with the same config is not
+accepted. The fake-proc regression covers both approved executable paths,
+Termux 2.51 rejection, foreign executable rejection, wrong-config rejection,
+and unknown listener ownership.
