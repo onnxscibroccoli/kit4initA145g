@@ -20,18 +20,36 @@ listener_pid() {
 verify_dnsmasq_listener() {
   local pid="$1"
   local cmdline_file="$PROC_ROOT/$pid/cmdline"
-  local cmdline
-  if [ ! -r "$cmdline_file" ]; then
-    echo "dnsmasq listener pid=$pid is not inspectable; refusing to accept an unverified resolver" >&2
+  local exe_file="$PROC_ROOT/$pid/exe"
+  local cmdline live_exe system_exe termux_exe termux_version
+  if [ ! -r "$cmdline_file" ] || [ ! -L "$exe_file" ]; then
+    echo "dnsmasq listener pid=$pid is not fully inspectable; refusing to accept an unverified resolver" >&2
     return 1
   fi
   cmdline="$(tr '\0' ' ' < "$cmdline_file" 2>/dev/null || true)"
-  case "$cmdline" in
-    "$DNSMASQ_BIN "*)
+  live_exe="$(readlink "$exe_file" 2>/dev/null || true)"
+  system_exe="$(readlink -f "$DNSMASQ_BIN" 2>/dev/null || true)"
+  termux_exe="$(readlink -f "$TERMUX_DNSMASQ_BIN" 2>/dev/null || true)"
+  if [ -z "$live_exe" ]; then
+    echo "dnsmasq listener pid=$pid executable link cannot be read; refusing reuse" >&2
+    return 1
+  fi
+  case "$live_exe" in
+    "$system_exe")
+      case "$cmdline" in
+        "$DNSMASQ_BIN "*|"$system_exe "*) ;;
+        *) echo "dnsmasq listener pid=$pid argv does not match the system executable" >&2; return 1 ;;
+      esac
       ;;
-    "$TERMUX_DNSMASQ_BIN "*)
-      local termux_version
-      termux_version="$("$TERMUX_DNSMASQ_BIN" --version 2>/dev/null | sed -n '1p')"
+    "$termux_exe")
+      case "$cmdline" in
+        "$TERMUX_DNSMASQ_BIN "*|"$termux_exe "*) ;;
+        *) echo "dnsmasq listener pid=$pid argv does not match the Termux executable" >&2; return 1 ;;
+      esac
+      if ! termux_version="$("$TERMUX_DNSMASQ_BIN" --version 2>/dev/null | sed -n '1p')" || [ -z "$termux_version" ]; then
+        echo "dnsmasq listener pid=$pid Termux binary version cannot be verified; refusing reuse" >&2
+        return 1
+      fi
       case "$termux_version" in
         *"2.51"*)
           echo "dnsmasq listener pid=$pid uses known-busy-loop Termux dnsmasq 2.51; refusing reuse" >&2
