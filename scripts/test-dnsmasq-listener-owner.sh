@@ -18,7 +18,7 @@ DNSROOT="$HOME_TEST/broccoli-dns"
 mkdir -p "$DNSROOT/bin/linux-arm64" "$DNSROOT/run" "$DNSROOT/logs" \
   "$PREFIX_TEST/etc/tls" "$PREFIX_TEST/bin" \
   "$PROC_TEST/$DNSPID/fd" "$PROC_TEST/$MASQPID/fd" \
-  "$PROC_TEST/net" "$BIN_TEST"
+  "$PROC_TEST/net" "$PROC_TEST/sys/kernel/random" "$BIN_TEST"
 : > "$DNSROOT/bin/linux-arm64/dnsproxy"
 chmod 755 "$DNSROOT/bin/linux-arm64/dnsproxy"
 printf 'test CA bundle\n' > "$CERT"
@@ -28,6 +28,7 @@ printf '%s\n' \
   '  0: 0100007F:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12345' \
   '  1: 0100007F:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12346' \
   > "$PROC_TEST/net/udp"
+printf 'test-boot-id\n' > "$PROC_TEST/sys/kernel/random/boot_id"
 
 cat > "$BIN_TEST/dnsmasq" <<'DNSMASQ'
 #!/bin/sh
@@ -35,7 +36,7 @@ case "${1:-}" in
   --test) echo 'dnsmasq config test passed'; exit 0 ;;
   --version) echo 'Dnsmasq version 2.90'; exit 0 ;;
 esac
-echo 'FAIL: attempted to start a second dnsmasq' >&2
+[ -z "${BROCCOLI_FAKE_DNSMASQ_LAUNCH_MARKER:-}" ] || : > "$BROCCOLI_FAKE_DNSMASQ_LAUNCH_MARKER"
 exit 99
 DNSMASQ
 chmod 755 "$BIN_TEST/dnsmasq"
@@ -77,6 +78,8 @@ run_launcher() {
     BROCCOLI_PROC_ROOT="$PROC_TEST" BROCCOLI_DNS_SERVICE_UID=10347 \
     BROCCOLI_DNSMASQ_BIN="$BIN_TEST/dnsmasq" \
     BROCCOLI_SYSTEM_HOSTS="$T/android-hosts" \
+    BROCCOLI_BOOT_ID_FILE="$PROC_TEST/sys/kernel/random/boot_id" \
+    BROCCOLI_FAKE_DNSMASQ_LAUNCH_MARKER="$T/daemon-launched" \
     PATH="$BIN_TEST:$PATH" \
     bash "$SCRIPT"
 }
@@ -102,6 +105,7 @@ if run_launcher > "$T/wrong-config.out" 2>&1; then
   exit 1
 fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_MISMATCH' "$T/wrong-config.out"
+[ ! -e "$T/daemon-launched" ] || { echo 'FAIL: wrong-config listener caused a second daemon launch' >&2; exit 1; }
 
 # Termux dnsmasq 2.51 is explicitly rejected by the runit installer.
 cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_251'
