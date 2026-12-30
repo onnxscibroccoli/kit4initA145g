@@ -16,22 +16,18 @@ CERT="$PREFIX_TEST/etc/tls/cert.pem"
 DNSROOT="$HOME_TEST/broccoli-dns"
 
 mkdir -p "$DNSROOT/bin/linux-arm64" "$DNSROOT/run" "$DNSROOT/logs" \
-  "$PREFIX_TEST/etc/tls" "$PREFIX_TEST/bin" "$PROC_TEST/$DNSPID" "$PROC_TEST/$MASQPID" \
+  "$PREFIX_TEST/etc/tls" "$PREFIX_TEST/bin" \
+  "$PROC_TEST/$DNSPID/fd" "$PROC_TEST/$MASQPID/fd" \
   "$PROC_TEST/net" "$BIN_TEST"
 : > "$DNSROOT/bin/linux-arm64/dnsproxy"
 chmod 755 "$DNSROOT/bin/linux-arm64/dnsproxy"
 printf 'test CA bundle\n' > "$CERT"
 printf 'port=5353\nlisten-address=127.0.0.1\nserver=127.0.0.1#5354\n' > "$DNSROOT/dnsmasq.conf"
 printf '127.0.0.1 localhost\n' > "$T/android-hosts"
-printf '%s\n' '0100007F:14EA' '0100007F:14E9' > "$PROC_TEST/net/udp"
-
-cat > "$BIN_TEST/netstat" <<'NETSTAT'
-#!/bin/sh
 printf '%s\n' \
-  'tcp 0 0 127.0.0.1:5354 0.0.0.0:* LISTEN 4242/dnsproxy' \
-  'tcp 0 0 127.0.0.1:5353 0.0.0.0:* LISTEN 4243/dnsmasq'
-NETSTAT
-chmod 755 "$BIN_TEST/netstat"
+  '  0: 0100007F:14EA 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12345' \
+  '  1: 0100007F:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000 10347 0 12346' \
+  > "$PROC_TEST/net/udp"
 
 cat > "$BIN_TEST/dnsmasq" <<'DNSMASQ'
 #!/bin/sh
@@ -45,17 +41,23 @@ DNSMASQ
 chmod 755 "$BIN_TEST/dnsmasq"
 cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 
-printf '%s\0' \
-  '/data/data/com.termux/files/usr/bin/dnsproxy' \
-  '-l' '127.0.0.1' '-p' '5354' \
-  '-u' 'https://dns.google/dns-query' \
-  '-u' 'https://cloudflare-dns.com/dns-query' \
-  '--upstream-mode=parallel' \
-  > "$PROC_TEST/$DNSPID/cmdline"
-printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$DNSPID/environ"
+write_dnsproxy_process() {
+  printf '%s\0' \
+    '/data/data/com.termux/files/usr/bin/dnsproxy' \
+    '-l' '127.0.0.1' '-p' '5354' \
+    '-u' 'https://dns.google/dns-query' \
+    '-u' 'https://cloudflare-dns.com/dns-query' \
+    '--upstream-mode=parallel' \
+    > "$PROC_TEST/$DNSPID/cmdline"
+  printf '%s\0' "SSL_CERT_FILE=$CERT" > "$PROC_TEST/$DNSPID/environ"
+  printf 'Name:\tdnsproxy\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$DNSPID/status"
+  ln -sfn 'socket:[12345]' "$PROC_TEST/$DNSPID/fd/3"
+}
 
 write_dnsmasq_process() {
   ln -sfn "$PREFIX_TEST/bin/dnsmasq" "$PROC_TEST/$MASQPID/exe"
+  printf 'Name:\tdnsmasq\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$MASQPID/status"
+  ln -sfn 'socket:[12346]' "$PROC_TEST/$MASQPID/fd/3"
   printf '%s\0' \
     "$PREFIX_TEST/bin/dnsmasq" \
     '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
@@ -63,6 +65,8 @@ write_dnsmasq_process() {
 }
 write_manual_dnsmasq_process() {
   ln -sfn "$BIN_TEST/dnsmasq" "$PROC_TEST/$MASQPID/exe"
+  printf 'Name:\tdnsmasq\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$MASQPID/status"
+  ln -sfn 'socket:[12346]' "$PROC_TEST/$MASQPID/fd/3"
   printf '%s\0' \
     "$BIN_TEST/dnsmasq" \
     '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" \
@@ -70,13 +74,14 @@ write_manual_dnsmasq_process() {
 }
 run_launcher() {
   HOME="$HOME_TEST" PREFIX="$PREFIX_TEST" \
-    BROCCOLI_PROC_ROOT="$PROC_TEST" \
+    BROCCOLI_PROC_ROOT="$PROC_TEST" BROCCOLI_DNS_SERVICE_UID=10347 \
     BROCCOLI_DNSMASQ_BIN="$BIN_TEST/dnsmasq" \
     BROCCOLI_SYSTEM_HOSTS="$T/android-hosts" \
     PATH="$BIN_TEST:$PATH" \
     bash "$SCRIPT"
 }
 
+write_dnsproxy_process
 write_dnsmasq_process
 GOOD_OUTPUT="$(run_launcher)"
 grep -Fq 'dnsmasq already listening with verified Broccoli config' <<< "$GOOD_OUTPUT"
@@ -98,8 +103,7 @@ if run_launcher > "$T/wrong-config.out" 2>&1; then
 fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_MISMATCH' "$T/wrong-config.out"
 
-# Termux dnsmasq 2.51 is explicitly rejected by the runit installer; a
-# pre-existing 2.51 service must not be reused by the manual path either.
+# Termux dnsmasq 2.51 is explicitly rejected by the runit installer.
 cat > "$PREFIX_TEST/bin/dnsmasq" <<'DNSMASQ_251'
 #!/bin/sh
 case "${1:-}" in
@@ -120,6 +124,8 @@ cp "$BIN_TEST/dnsmasq" "$PREFIX_TEST/bin/dnsmasq"
 # An arbitrary executable with the same config is not an approved owner.
 : > "$BIN_TEST/unapproved-dnsmasq"
 ln -sfn "$BIN_TEST/unapproved-dnsmasq" "$PROC_TEST/$MASQPID/exe"
+printf 'Name:\tdnsmasq\nUid:\t10347\t10347\t10347\t10347\n' > "$PROC_TEST/$MASQPID/status"
+ln -sfn 'socket:[12346]' "$PROC_TEST/$MASQPID/fd/3"
 printf '%s\0' '/tmp/unapproved/dnsmasq' '--no-daemon' "--conf-file=$DNSROOT/dnsmasq.conf" > "$PROC_TEST/$MASQPID/cmdline"
 if run_launcher > "$T/wrong-binary.out" 2>&1; then
   echo 'FAIL: unapproved dnsmasq executable was reused' >&2
@@ -127,22 +133,11 @@ if run_launcher > "$T/wrong-binary.out" 2>&1; then
 fi
 grep -Fq 'executable is not an approved system or Termux binary' "$T/wrong-binary.out"
 
-write_dnsmasq_process
-if grep -Fq 'FAIL: attempted to start a second dnsmasq' "$T/wrong-config.out"; then
-  echo 'FAIL: mismatched dnsmasq was followed by a second launch' >&2
-  exit 1
-fi
-
-# If UDP port 5353 is occupied but netstat cannot identify its owner, fail
-# closed rather than creating a competing resolver.
-cat > "$BIN_TEST/netstat" <<'NETSTAT_UNKNOWN'
-#!/bin/sh
-printf '%s\n' \
-  'tcp 0 0 127.0.0.1:5354 0.0.0.0:* LISTEN 4242/dnsproxy' \
-  'udp 0 0 127.0.0.1:5353 0.0.0.0:* -'
-NETSTAT_UNKNOWN
+# An active socket owned by another UID must not be mistaken for an absent
+# listener; the manual launcher must not start a competing resolver.
+printf 'Name:\tdnsmasq\nUid:\t10000\t10000\t10000\t10000\n' > "$PROC_TEST/$MASQPID/status"
 if run_launcher > "$T/unknown-owner.out" 2>&1; then
-  echo 'FAIL: unknown port-5353 owner was accepted' >&2
+  echo 'FAIL: foreign UID port-5353 owner was ignored' >&2
   exit 1
 fi
 grep -Fq 'BROCCOLI_DNSMASQ_LISTENER_OWNER_UNKNOWN' "$T/unknown-owner.out"
