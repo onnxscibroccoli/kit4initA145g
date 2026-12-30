@@ -106,3 +106,12 @@ The BIST now exercises a synthetic inherited mode=600,ptmxmode=000 mount and ass
 - NOT_PROVEN: physical Android reboot acceptance. The controlled VNC/desktop cold-start and normal ~/krdnh path were tested without rebooting the handset.
 - UNAVAILABLE / separate task: the current-boot DISU broker socket was not listening (connection refused), while SELinux was Enforcing. The Android Root Terminal remains broker/approval-mediated and is not claimed to work in this acceptance. No SELinux weakening, grant widening, broker bypass, or raw-root shortcut was used.
 - The Broccoli filtering DNS service authorization marker also did not match the current kernel boot. This Firefox work used the Kali PRoot resolver's functioning public failover and did not claim that the Broccoli DNS filtering stack was active.
+
+
+## Final GitHub and real-site acceptance — 2026-12-30
+
+- GitHub Actions workflow NetHunter RustDesk static validation run 52653974756 (run number 216) completed SUCCESS for commit c7ea4768bf6020f560f368892d031256ff6540fa.
+- All workflow steps passed, including manual initrdknh boot-authorization contract, krdnh BIST, existing RustDesk/local-only policy checks, PRoot IPC/password workflow, KX-v1 validation, installer/relay capture checks, Kali chroot health/low-memory checks, and the unified syntax/ShellCheck/leak-guard/BIST validation.
+- Live Firefox GUI navigation used the existing browser window as Kali UID 100000: Wikipedia rendered a WM_NAME title containing Wikipedia; the same window then navigated back to Example Domain. The Wikipedia HTTPS HEAD request returned HTTP/2 200. The test process exited 0 with FIREFOX_REAL_SITE_NAVIGATION=PASS.
+- Firefox was intentionally left on Example Domain. No continuous open connection is required; the browser performed separate normal HTTPS navigations.
+- PR #22 remains open for review. Physical Android reboot acceptance remains NOT_PROVEN and was not simulated by stopping the only remote-control channel.

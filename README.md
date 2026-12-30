@@ -802,3 +802,6 @@ Firefox's PRoot offline/link-state issue is now VERIFIED_BY_EXECUTION on the liv
 The previous GitHub BIST failure was in the devpts test fixture, not the device mount path. The hermetic fixture now models valid devpts options and verifies an inherited mode=600,ptmxmode=000 mount is remounted in place without creating a duplicate. Local Kali PRoot results: KRDNH_BIST=PASS and ALL_TESTS_PASSED; GitHub CI must be rerun on the pushed commit before CI is called green. Physical handset reboot acceptance remains NOT_PROVEN.
 
 The Android Root Terminal is a separate DISU-dependent feature. Its broker socket was unavailable on this boot while SELinux was Enforcing; this Firefox repair did not bypass the broker, relax its default-deny policy, or claim that terminal path is functional.
+
+
+GitHub validation for PR #22 is green: NetHunter RustDesk static validation run 52653974756 (run number 216), commit c7ea4768bf6020f560f368892d031256ff6540fa, completed SUCCESS across all workflow steps, including ShellCheck and the unified BIST. A live Firefox navigation test also rendered Wikipedia and then Example Domain in the same running Kali browser window; the Wikipedia HTTPS request returned HTTP/2 200. PR #22 remains open; no physical Android reboot was performed, so reboot persistence is still NOT_PROVEN.
