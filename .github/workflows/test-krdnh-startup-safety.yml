@@ -38,4 +38,4 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Validate KRDNH and Android navigation safety
-        run: bash tests/test-krdnh-startup-safety.sh
+        run: bash -x tests/test-krdnh-startup-safety.sh
