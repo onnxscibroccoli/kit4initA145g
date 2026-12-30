@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - fix/disu-broker-entrypoint-recovery-current
-      - fix/disu-broker-entrypoint-recovery-current
+      - integration/firefox-rustdesk-disu-bootstrap-20261230
     paths:
       - 'desktop/**'
       - 'scripts/termux-kali-shell'
