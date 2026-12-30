@@ -107,7 +107,17 @@ wait_for() { # wait_for <function> [args...]
 
 mounted_at() { grep -Fq " $1 " "$MOUNTS" 2>/dev/null; }
 
-pts_mounted() { mounted_at "$ROOTFS/dev/pts"; }
+pts_mount_options() {
+  awk -v target="$ROOTFS/dev/pts" '$2 == target && $3 == "devpts" {print $4; exit}' "$MOUNTS" 2>/dev/null
+}
+
+# A devpts mount with mode=600,ptmxmode=000 is mounted but unusable by
+# xfce4-terminal. Treat it as not ready so post-boot init repairs the options.
+pts_mounted() {
+  local opts
+  opts=",$(pts_mount_options),"
+  [[ "$opts" == *,mode=620,* && "$opts" == *,ptmxmode=666,* && "$opts" == *,gid=5,* ]]
+}
 # The rootfs under /data/local/tmp may not be readable by the Termux user, so ask root.
 ptmx_ok() {
   if have_su; then
@@ -236,7 +246,13 @@ ensure_mounts() {
   if [ "$MODE" = dry-run ]; then
     mounted_at "$ROOTFS/proc" && say "DRY_RUN: /proc already mounted" || say "DRY_RUN: su -M -c mount --bind $PROC_SRC $ROOTFS/proc"
     mounted_at "$ROOTFS/sys" && say "DRY_RUN: /sys already mounted" || say "DRY_RUN: su -M -c mount --bind $SYS_SRC $ROOTFS/sys (optional)"
-    pts_mounted && say "DRY_RUN: devpts already mounted" || say "DRY_RUN: su -M -c mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $ROOTFS/dev/pts"
+    if pts_mounted; then
+      say "DRY_RUN: devpts options verified"
+    elif mounted_at "$ROOTFS/dev/pts"; then
+      say "DRY_RUN: su -M -c mount -o remount,mode=620,ptmxmode=666,gid=5 $ROOTFS/dev/pts"
+    else
+      say "DRY_RUN: su -M -c mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $ROOTFS/dev/pts"
+    fi
     ptmx_ok && say "DRY_RUN: /dev/ptmx already -> pts/ptmx" || say "DRY_RUN: su -M -c ln -s pts/ptmx $ROOTFS/dev/ptmx (only if missing)"
     return 0
   fi
@@ -253,12 +269,19 @@ ensure_mounts() {
     root_sh "mkdir -p $(q "$ROOTFS/sys") && mount --bind $(q "$SYS_SRC") $(q "$ROOTFS/sys")" >/dev/null 2>&1 || true
     if mounted_at "$ROOTFS/sys"; then say "MOUNT_SYS=MOUNTED"; else say "MOUNT_SYS=SKIPPED"; fi
   fi
-  # Live PTY fix from REPORT-017.
+  # Live PTY fix from REPORT-017. A mount can survive reboot with unusable
+  # mode=600,ptmxmode=000 options; remount it in place without disturbing the
+  # existing devpts mount or active namespace.
   if pts_mounted; then
-    say "DEVPTS=ALREADY_MOUNTED"
+    say "DEVPTS=OPTIONS_VERIFIED"
   else
-    root_sh "mkdir -p $(q "$ROOTFS/dev/pts") && mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $(q "$ROOTFS/dev/pts")" >/dev/null 2>&1 || true
-    if pts_mounted; then say "DEVPTS=MOUNTED"; else say "DEVPTS=FAIL"; rc=1; fi
+    if mounted_at "$ROOTFS/dev/pts"; then
+      say "DEVPTS=RECONFIGURING_EXISTING_MOUNT options=$(pts_mount_options)"
+      root_sh "mount -o remount,mode=620,ptmxmode=666,gid=5 $(q "$ROOTFS/dev/pts")" >/dev/null 2>&1 || true
+    else
+      root_sh "mkdir -p $(q "$ROOTFS/dev/pts") && mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $(q "$ROOTFS/dev/pts")" >/dev/null 2>&1 || true
+    fi
+    if pts_mounted; then say "DEVPTS=REPAIRED mode=620 ptmxmode=666 gid=5"; else say "DEVPTS=FAIL options=$(pts_mount_options)"; rc=1; fi
   fi
   if ptmx_ok; then
     say "PTMX=ALREADY_LINKED"
