@@ -6,7 +6,7 @@ LOG="$ROOT/logs/dnsmasq.log"
 mkdir -p "$ROOT/logs" "$ROOT/run" "$ROOT/state"
 [ -r /system/etc/hosts ] || { echo "Deployed /system/etc/hosts is not readable" >&2; exit 69; }
 bash "$ROOT/start-dnsproxy.sh"
-grep -Fq '0100007F:14EA' /proc/net/udp || { echo "DoT proxy listener 127.0.0.1:5354 missing" >&2; exit 1; }
+grep -Fq '0100007F:14EA' /proc/net/udp || { echo "DoH proxy listener 127.0.0.1:5354 missing" >&2; exit 1; }
 /system/bin/dnsmasq --test --conf-file="$ROOT/dnsmasq.conf"
 if [ -f "$PIDFILE" ]; then
   OLD_PID=$(cat "$PIDFILE")
@@ -18,4 +18,4 @@ PID=$!
 echo "$PID" > "$PIDFILE"
 sleep 1
 if ! kill -0 "$PID" 2>/dev/null || ! grep -Fq '0100007F:14E9' /proc/net/udp; then echo "dnsmasq failed to remain listening; see $LOG" >&2; rm -f "$PIDFILE"; exit 1; fi
-echo "dnsmasq started pid=$PID (hosts=/system/etc/hosts upstream=DoT:127.0.0.1#5354)"
+echo "dnsmasq started pid=$PID (hosts=/system/etc/hosts upstream=DoH:127.0.0.1#5354)"
