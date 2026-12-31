@@ -7,16 +7,26 @@ SERVER_DIR="$BASE/server"
 LOG_DIR="$BASE/logs"
 STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
 AUTH_FILE="$STATE_DIR/authorized_boot_id"
+ROOTLESS_AUTH_FILE="$STATE_DIR/rootless_authorized_boot_id"
 BIN="$HOME_TERMUX/.local/libexec/rustdesk-server/hbbs"
 mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 exec >> "$LOG_DIR/hbbs.log" 2>&1
 
-authorized() {
+auth_mode() {
   current="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
   auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
-  [ -n "$current" ] && [ "$auth" = "$current" ]
+  rootless_auth="$(cat "$ROOTLESS_AUTH_FILE" 2>/dev/null || true)"
+  [ -n "$current" ] || { echo none; return; }
+  # The current-boot marker is the authority. Do not probe KSU with su
+  # every two seconds from both runit services; that creates avoidable IPC,
+  # prompts, and latency. Rootful authorization always supersedes rootless.
+  if [ "$auth" = "$current" ]; then echo rootful
+  elif [ "$rootless_auth" = "$current" ]; then echo rootless
+  else echo none
+  fi
 }
+authorized() { [ "$(auth_mode)" != none ]; }
 
 child=""
 stop_child() {
@@ -32,24 +42,31 @@ trap stop_child TERM INT HUP
 echo "HBBS_GATE=WAITING_FOR_CURRENT_BOOT_AUTH"
 while ! authorized; do sleep 5; done
 
-echo "HBBS_GATE=AUTHORIZED boot_id=$(cat /proc/sys/kernel/random/boot_id)"
-SU_BIN="/data/data/com.termux/files/usr/bin/su"
-FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
-[ -x "$SU_BIN" ] || { echo "HBBS_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
-[ -x "$FIREWALL_MANAGER" ] || { echo "HBBS_FIREWALL=MANAGER_MISSING"; exit 77; }
-if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall apply"; then
-  echo "HBBS_FIREWALL=APPLY_FAILED; refusing to start wildcard-bound server"
-  exit 77
+mode="$(auth_mode)"
+echo "HBBS_GATE=AUTHORIZED mode=$mode boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+BIND_ADDR=0.0.0.0
+if [ "$mode" = rootful ]; then
+  SU_BIN="/data/data/com.termux/files/usr/bin/su"
+  FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
+  [ -x "$SU_BIN" ] || { echo "HBBS_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
+  [ -x "$FIREWALL_MANAGER" ] || { echo "HBBS_FIREWALL=MANAGER_MISSING"; exit 77; }
+  if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall apply"; then
+    echo "HBBS_FIREWALL=APPLY_FAILED; refusing to start wildcard-bound server"
+    exit 77
+  fi
+  if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check"; then
+    echo "HBBS_FIREWALL=VERIFY_FAILED; refusing to start wildcard-bound server"
+    exit 77
+  fi
+  echo "HBBS_FIREWALL=LOCAL_ONLY"
+else
+  BIND_ADDR=127.0.0.1
+  echo "HBBS_FIREWALL=NOT_REQUIRED_LOOPBACK"
 fi
-if ! "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check"; then
-  echo "HBBS_FIREWALL=VERIFY_FAILED; refusing to start wildcard-bound server"
-  exit 77
-fi
-echo "HBBS_FIREWALL=LOCAL_ONLY"
 cd "$SERVER_DIR"
 export RUST_LOG=info
 export ALWAYS_USE_RELAY=N
-"$BIN" -p 21116 -r 127.0.0.1:21117 &
+"$BIN" -b "$BIND_ADDR" -p 21116 -r 127.0.0.1:21117 &
 child=$!
 while kill -0 "$child" 2>/dev/null; do
   if ! authorized; then

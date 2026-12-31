@@ -22,11 +22,14 @@ DATA_PATH="${KRDNH_DATA_PATH:-/data}"
 BOOT_ID_FILE="${KRDNH_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 STATE_DIR="${KRDNH_STATE_DIR:-$TERMUX_HOME/.local/state/rustdesk-desktop}"
 AUTH_FILE="$STATE_DIR/authorized_boot_id"
+ROOTLESS_AUTH_FILE="$STATE_DIR/rootless_authorized_boot_id"
+DESKTOP_RECONCILED_BOOT_FILE="$STATE_DIR/krdnh-desktop-reconciled-boot-id"
 SVDIR="${KRDNH_SVDIR:-$PREFIX/var/service}"
 START_SCRIPT="${KRDNH_START_SCRIPT:-$REPO/scripts/nethunter-rustdesk-start.sh}"
 RUST_INIT="${KRDNH_RUST_INIT:-$TERMUX_HOME/rust-init}"
 WAIT_TRIES="${KRDNH_WAIT_TRIES:-120}"
 SLEEP_STEP="${KRDNH_SLEEP:-0.25}"
+ROOT_MODE=0
 
 MODE=start
 case "${1:-}" in
@@ -68,6 +71,23 @@ say() { printf '%s\n' "$*"; }
 have_su() { [ -n "$SU" ] && [ -x "$SU" ]; }
 # Run a command as KernelSU root in the global mount namespace (same as repo scripts).
 root_sh() { "$SU" -M -c "$1"; }
+detect_root_mode() {
+  local probe
+  ROOT_MODE=0
+  if ! have_su; then
+    say "KSU_ROOT=UNAVAILABLE; selecting rootless PRoot mode"
+    return 1
+  fi
+  probe="$(root_sh 'id -u; id -Z' 2>/dev/null || true)"
+  if printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' &&
+     printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
+    ROOT_MODE=1
+    say "KSU_ROOT=VERIFIED"
+    return 0
+  fi
+  say "KSU_ROOT=NOT_VERIFIED; selecting rootless PRoot mode"
+  return 1
+}
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 port_up() {
@@ -115,6 +135,10 @@ pts_mounted() {
   opts=",$(pts_mount_options),"
   [[ "$opts" == *,mode=620,* && "$opts" == *,ptmxmode=666,* && "$opts" == *,gid=5,* ]]
 }
+pty_smoke() {
+  have_su || return 1
+  root_sh "chroot $(q "$ROOTFS") /usr/bin/python3 -c 'import os,pty; m,s=pty.openpty(); os.close(m); os.close(s)'" >/dev/null 2>&1
+}
 # The rootfs under /data/local/tmp may not be readable by the Termux user, so ask root.
 ptmx_ok() {
   if have_su; then
@@ -151,25 +175,47 @@ boot_authorized() {
   auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
   [ -n "$cur" ] && [ "$auth" = "$cur" ]
 }
+rootless_boot_authorized() {
+  local cur auth
+  cur="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
+  auth="$(cat "$ROOTLESS_AUTH_FILE" 2>/dev/null || true)"
+  [ -n "$cur" ] && [ "$auth" = "$cur" ]
+}
 
 # ---------------------------------------------------------------- actions
 
 ensure_rustdesk_boot_init() {
-  local probe
-  if [ "$MODE" = dry-run ]; then
-    say "DRY_RUN: verify KSU UID=0/context=u:r:ksu:s0; run $(q "$RUST_INIT") start"
+  if [ "$ROOT_MODE" -ne 1 ]; then
+    local current_boot
+    current_boot="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
+    [ -n "$current_boot" ] || { say "ROOTLESS_BOOT_AUTH=BOOT_ID_UNAVAILABLE"; return 1; }
+    if [ "$MODE" = dry-run ]; then
+      say "DRY_RUN: authorize rootless loopback relays for current boot (no KSU/root required)"
+      return 0
+    fi
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$current_boot" > "$ROOTLESS_AUTH_FILE"
+    chmod 600 "$ROOTLESS_AUTH_FILE" 2>/dev/null || true
+    say "ROOTLESS_BOOT_AUTH=AUTHORIZED loopback_only=yes"
+    say "RUSTDESK_BOOT_INIT=ROOTLESS_AUTHORIZED"
     return 0
   fi
-  if ! have_su; then
-    say "KSU_SU=UNAVAILABLE (run ~/init first)"
-    return 1
+  if [ "$MODE" = dry-run ]; then
+    if boot_authorized && relay_ready hbbs 21116 && relay_ready hbbr 21117; then
+      say "DRY_RUN: current-boot authorization and both supervised relays already healthy; skip rust-init"
+    else
+      say "DRY_RUN: verify KSU UID=0/context=u:r:ksu:s0; run $(q "$RUST_INIT") start"
+    fi
+    return 0
   fi
-  probe="$(root_sh 'id -u; id -Z' 2>/dev/null || true)"
-  if ! printf '%s\n' "$probe" | head -n1 | grep -Fxq '0' || ! printf '%s\n' "$probe" | grep -Fq 'u:r:ksu:s0'; then
-    say "KSU_ROOT=NOT_VERIFIED; refusing RustDesk service authorization"
-    return 1
+  # Fast path: avoid the full KSU/DNS/overlay reconciliation on every reconnect.
+  # rust-init is needed only when the current-boot marker or either relay is stale.
+  if boot_authorized && svc_supervised hbbs && svc_supervised hbbr &&
+     svc_gated hbbs && svc_gated hbbr &&
+     relay_ready hbbs 21116 && relay_ready hbbr 21117; then
+    say "RUSTDESK_BOOT_INIT=ALREADY_READY current_boot_authorized=yes relays=healthy"
+    return 0
   fi
-  say "KSU_ROOT=VERIFIED"
   if [ ! -x "$RUST_INIT" ]; then
     say "RUST_INIT=MISSING_OR_NOT_EXECUTABLE path=$RUST_INIT"
     return 1
@@ -217,10 +263,14 @@ ensure_relay() { # ensure_relay hbbs|hbbr port
     say "${name^^}=RUNIT_NOT_SUPERVISED refusing unmanaged fallback"
     return 1
   fi
-  if svc_gated "$name" && ! boot_authorized; then
-    say "${name^^}=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED"
-    say "NEXT_STEP=run ~/rust-init start after manual KSU root verification"
-    return 1
+  if svc_gated "$name" && ! boot_authorized && ! rootless_boot_authorized; then
+    if [ "$MODE" = dry-run ] && [ "$ROOT_MODE" -ne 1 ]; then
+      say "DRY_RUN: rootless current-boot authorization will permit loopback-only $name"
+    else
+      say "${name^^}=BLOCKED_CURRENT_BOOT_AUTH_REQUIRED"
+      say "NEXT_STEP=run ~/krdnh to authorize the rootless loopback path, or ~/init with KSU root"
+      return 1
+    fi
   fi
   if relay_ready "$name" "$port"; then say "${name^^}=ALREADY_RUNNING via=runit port=$port"; return 0; fi
   if [ "$MODE" = dry-run ]; then
@@ -236,6 +286,7 @@ ensure_relay() { # ensure_relay hbbs|hbbr port
 
 ensure_mounts() {
   local r rc=0
+  if [ "$ROOT_MODE" -ne 1 ]; then say "MOUNTS=SKIPPED_ROOTLESS_PROOT"; return 0; fi
   if ! have_su; then say "MOUNTS=SKIPPED_SU_UNAVAILABLE"; return 1; fi
   if [ "$MODE" = dry-run ]; then
     mounted_at "$ROOTFS/proc" && say "DRY_RUN: /proc already mounted" || say "DRY_RUN: su -M -c mount --bind $PROC_SRC $ROOTFS/proc"
@@ -269,7 +320,14 @@ ensure_mounts() {
     else
       root_sh "mkdir -p $(q "$ROOTFS/dev/pts") && mount -t devpts -o newinstance,mode=620,ptmxmode=666,gid=5 devpts $(q "$ROOTFS/dev/pts")" >/dev/null 2>&1 || true
     fi
-    if pts_mounted; then say "DEVPTS=REPAIRED mode=620 ptmxmode=666 gid=5"; else say "DEVPTS=FAIL options=$(pts_mount_options)"; rc=1; fi
+    if pts_mounted; then
+      say "DEVPTS=REPAIRED mode=620 ptmxmode=666 gid=5"
+    elif pty_smoke; then
+      say "DEVPTS=FUNCTIONAL_OPTIONS_UNVERIFIED"
+    else
+      say "DEVPTS=FAIL options=$(pts_mount_options)"
+      rc=1
+    fi
   fi
   if ptmx_ok; then
     say "PTMX=ALREADY_LINKED"
@@ -289,34 +347,46 @@ desktop_status_ok() {
 }
 
 ensure_desktop_stack() {
-  local start_rc=0
+  local start_rc=0 current_boot reconciled_boot
   if [ ! -x "$START_SCRIPT" ]; then
     say "RUSTDESK_DESKTOP_STACK=START_SCRIPT_MISSING path=$START_SCRIPT"
     return 1
   fi
+  current_boot="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
+  reconciled_boot="$(cat "$DESKTOP_RECONCILED_BOOT_FILE" 2>/dev/null || true)"
   if [ "$MODE" = dry-run ]; then
-    if desktop_status_ok; then
-      say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor"
+    if desktop_status_ok && [ -n "$current_boot" ] && [ "$reconciled_boot" = "$current_boot" ]; then
+      say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor boot_reconciled=yes"
+    elif desktop_status_ok; then
+      say "DRY_RUN: $START_SCRIPT start (first desktop reconcile this boot; serialized by canonical START_LOCK_DIR)"
     else
-      say "DRY_RUN: $START_SCRIPT start (serialized by canonical START_LOCK_DIR; validates RustDesk IPC + VNC + X11)"
+      say "DRY_RUN: $START_SCRIPT start (desktop health check failed; canonical supervisor will reconcile)"
     fi
     return 0
   fi
+  # Perform the full desktop/browser reconciliation once per Android boot.
+  # Later krdnh invocations (including RustDesk Android reconnects) must not
+  # rerun Firefox/network setup when the supervised desktop is already healthy.
+  if desktop_status_ok && [ -n "$current_boot" ] && [ "$reconciled_boot" = "$current_boot" ]; then
+    say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor boot_reconciled=yes"
+    return 0
+  fi
   if desktop_status_ok; then
-    say "RUSTDESK_DESKTOP_STACK=ALREADY_READY via=canonical_supervisor"
+    say "RUSTDESK_DESKTOP_STACK=FIRST_BOOT_RECONCILIATION via=canonical_supervisor"
   else
     say "RUSTDESK_DESKTOP_STACK=RECONCILING via=canonical_supervisor"
   fi
-  # Always run the idempotent canonical start, even when VNC/X11 are already
-  # healthy. It refreshes Firefox's Xauthority/profile state and guarantees the
-  # browser is open and online after the normal ~/init -> ~/krdnh sequence.
   "$START_SCRIPT" start || start_rc=$?
   if [ "$start_rc" -ne 0 ]; then
     say "RUSTDESK_DESKTOP_STACK=START_FAILED start_rc=$start_rc"
     return 1
   fi
   if wait_for desktop_status_ok; then
-    say "RUSTDESK_DESKTOP_STACK=READY via=canonical_supervisor"
+    if [ -n "$current_boot" ]; then
+      mkdir -p "$STATE_DIR"
+      printf '%s\n' "$current_boot" > "$DESKTOP_RECONCILED_BOOT_FILE"
+    fi
+    say "RUSTDESK_DESKTOP_STACK=READY via=canonical_supervisor boot_reconciled=yes"
     return 0
   fi
   say "RUSTDESK_DESKTOP_STACK=FAIL start_rc=$start_rc (see $STATE_DIR/supervisor.log and $ROOTFS/root/rd-chroot-server.log)"
@@ -365,6 +435,27 @@ print_status() {
   local rc=0 pct avail
   read -r pct avail <<<"$(data_usage)" || true
   say "DATA_USAGE=${pct:-?}% free_kb=${avail:-?}"
+  if [ "$ROOT_MODE" -ne 1 ]; then
+    say "RUSTDESK_EXECUTION_MODE=ROOTLESS_PROOT"
+    if boot_authorized; then
+      say "RUSTDESK_BOOT_AUTH=ROOTFUL_VALID"
+    elif rootless_boot_authorized; then
+      say "RUSTDESK_BOOT_AUTH=ROOTLESS_VALID loopback_only=yes"
+    else
+      say "RUSTDESK_BOOT_AUTH=STALE"
+      rc=1
+    fi
+    st_relay HBBS 21116 || rc=1
+    st_relay HBBR 21117 || rc=1
+    if [ -x "$START_SCRIPT" ] && "$START_SCRIPT" status; then
+      say "RUSTDESK_DESKTOP_STACK=READY_ROOTLESS_OR_ADOPTED"
+    else
+      say "RUSTDESK_DESKTOP_STACK=NOT_READY_ROOTLESS"
+      rc=1
+    fi
+    if [ "$rc" = 0 ]; then say "KRDNH_STATUS=READY_ROOTLESS"; else say "KRDNH_STATUS=NOT_READY_ROOTLESS"; fi
+    return "$rc"
+  fi
   if svc_supervised hbbs && svc_supervised hbbr && svc_gated hbbs && svc_gated hbbr; then
     if boot_authorized; then say "RUSTDESK_BOOT_AUTH=VALID"; else say "RUSTDESK_BOOT_AUTH=STALE"; rc=1; fi
   else
@@ -374,7 +465,14 @@ print_status() {
   st_relay HBBS 21116 || rc=1
   st_relay HBBR 21117 || rc=1
   if mounted_at "$ROOTFS/proc"; then say "MOUNT_PROC=OK"; else say "MOUNT_PROC=MISSING"; rc=1; fi
-  if pts_mounted; then say "DEVPTS=OK"; else say "DEVPTS=MISSING"; rc=1; fi
+  if pts_mounted; then
+    say "DEVPTS=OK"
+  elif pty_smoke; then
+    say "DEVPTS=FUNCTIONAL_OPTIONS_UNVERIFIED"
+  else
+    say "DEVPTS=MISSING_OR_UNUSABLE"
+    rc=1
+  fi
   if ptmx_ok; then say "PTMX=OK"; else say "PTMX=MISSING"; rc=1; fi
   if [ -x "$START_SCRIPT" ] && "$START_SCRIPT" status; then
     say "RUSTDESK_DESKTOP_STACK=READY"
@@ -393,36 +491,68 @@ rc=0
 case "$MODE" in
   status)
     say "== krdnh status (read-only) =="
+    detect_root_mode || true
     print_status || rc=1
     ;;
   dry-run)
     say "== krdnh dry-run (no changes) =="
+    detect_root_mode || true
     do_wake_lock
     check_storage
-    ensure_relay hbbs 21116
-    ensure_relay hbbr 21117
-    ensure_mounts || true
-    ensure_desktop_stack || true
+    if [ "$ROOT_MODE" -eq 1 ]; then
+      ensure_relay hbbs 21116
+      ensure_relay hbbr 21117
+      ensure_mounts || true
+      ensure_desktop_stack || true
+    else
+      ensure_rustdesk_boot_init || rc=1
+      ensure_relay hbbs 21116 || rc=1
+      ensure_relay hbbr 21117 || rc=1
+      say "DRY_RUN: rootless PRoot supervisor via $START_SCRIPT start; no Android root, mounts, device UI or input actions"
+    fi
     say "DRY_RUN=DONE changes=0"
     ;;
   start|restart)
     say "== krdnh $MODE =="
+    detect_root_mode || true
     do_wake_lock
     check_storage
-    if ! ensure_rustdesk_boot_init; then
-      say "KRDNH_STATUS=BLOCKED_BEFORE_RELAY_OR_KALI; fix KSU/RustDesk authorization and rerun"
-      exit 1
+    if [ "$ROOT_MODE" -eq 1 ]; then
+      if ! ensure_rustdesk_boot_init; then
+        say "KRDNH_STATUS=BLOCKED_BEFORE_RELAY_OR_KALI; fix KSU/RustDesk authorization and rerun"
+        exit 1
+      fi
+      if [ "$MODE" = restart ]; then
+        stop_relay hbbr 21117
+        stop_relay hbbs 21116
+      fi
+      ensure_relay hbbs 21116 || rc=1
+      ensure_relay hbbr 21117 || rc=1
+      say "POST_INIT_STAGE=KALI_MOUNTS"
+      ensure_mounts || rc=1
+      say "POST_INIT_STAGE=KALI_RUSTDESK_DESKTOP"
+      ensure_desktop_stack || rc=1
+    else
+      say "RUSTDESK_EXECUTION_MODE=ROOTLESS_PROOT"
+      ensure_rustdesk_boot_init || rc=1
+      if [ "$rc" -eq 0 ] && [ "$MODE" = restart ]; then
+        stop_relay hbbr 21117
+        stop_relay hbbs 21116
+      fi
+      if [ "$rc" -eq 0 ]; then
+        ensure_relay hbbs 21116 || rc=1
+        ensure_relay hbbr 21117 || rc=1
+      fi
+      if [ "$rc" -eq 0 ] && [ -x "$START_SCRIPT" ]; then
+        # --restart is relay-only. Keep the desktop supervisor on its
+        # idempotent start path so a healthy rootless VNC/XFCE/RustDesk session
+        # is not torn down during a relay reconnect.
+        "$START_SCRIPT" start || rc=1
+      elif [ ! -x "$START_SCRIPT" ]; then
+        say "RUSTDESK_ROOTLESS=START_SCRIPT_MISSING path=$START_SCRIPT"
+        rc=1
+      fi
     fi
-    if [ "$MODE" = restart ]; then
-      stop_relay hbbr 21117
-      stop_relay hbbs 21116
-    fi
-    ensure_relay hbbs 21116 || rc=1
-    ensure_relay hbbr 21117 || rc=1
-    say "POST_INIT_STAGE=KALI_MOUNTS"
-    ensure_mounts || rc=1
-    say "POST_INIT_STAGE=KALI_RUSTDESK_DESKTOP"
-    ensure_desktop_stack || rc=1
     say "-- summary --"
     KRDNH_STARTUP_FAILED=0
     [ "$rc" -eq 0 ] || KRDNH_STARTUP_FAILED=1

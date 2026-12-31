@@ -12,7 +12,7 @@ exec >>/root/.vnc/rustdesk-xstartup-server.log 2>&1
 set -eu
 unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
 export DISPLAY="${DISPLAY:-:1}"
-export XAUTHORITY=/root/.Xauthority
+export XAUTHORITY="${XAUTHORITY:-/root/.Xauthority}"
 export XDG_RUNTIME_DIR=/tmp/runtime-root-rustdesk
 export XDG_SESSION_TYPE=x11
 export XDG_DATA_DIRS="/usr/local/share:/usr/share"
@@ -89,12 +89,26 @@ if [ "$PROFILE" = full ]; then
     sed -i '/<value type="int" value="6"\/>/d' "$PANEL_XML"
   fi
   if dbus-run-session -- /bin/sh -c '
+    same_display_running() {
+      name="$1"
+      host_uid="$(ps -p "$$" -o uid= 2>/dev/null | tr -d " ")"
+      [ -n "$host_uid" ] || return 1
+      for pid in $(pgrep -f "^$name([[:space:]]|$)" 2>/dev/null || true); do
+        pid_uid="$(ps -p "$pid" -o uid= 2>/dev/null | tr -d " ")"
+        [ "$pid_uid" = "$host_uid" ] || continue
+        if tr "\000" "\n" < "/proc/$pid/environ" 2>/dev/null | grep -Fxq "DISPLAY=$DISPLAY"; then
+          return 0
+        fi
+      done
+      return 1
+    }
     start_once() {
       name="$1"
       shift
-      if ps -A -o comm= 2>/dev/null | grep -Fxq "$name"; then
-        return 0
-      fi
+      # Process-name-only checks are global to Android shared /proc and
+      # incorrectly let a different display (or rootful desktop) satisfy this
+      # session. Scope every optional component to this UID and DISPLAY.
+      if same_display_running "$name"; then return 0; fi
       "$@" &
     }
     startxfce4 &

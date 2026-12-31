@@ -20,7 +20,9 @@ grep -Fq '"$SUPERVISOR" start' "$START"
 grep -Fq 'vncserver :1 -localhost yes' "$START"
 
 # The VNC xstartup is desktop-only; the daemon must not run under PRoot.
-grep -Fq 'export XAUTHORITY=/root/.Xauthority' "$XSTARTUP"
+grep -Fq 'same_display_running()' "$XSTARTUP"
+grep -Fq 'DISPLAY=$DISPLAY' "$XSTARTUP"
+grep -Fq 'export XAUTHORITY="${XAUTHORITY:-/root/.Xauthority}"' "$XSTARTUP"
 grep -Fq 'twm &' "$XSTARTUP"
 grep -Fq 'xterm -geometry' "$XSTARTUP"
 if grep -Fq 'rustdesk --server &' "$XSTARTUP"; then

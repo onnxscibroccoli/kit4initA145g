@@ -53,8 +53,16 @@ if grep -E 'chown -R|chmod -R' "$ROOT/scripts/nethunter-rustdesk-prepare-proot."
 fi
 grep -F '127.0.0.1:21117' "$ROOT/scripts/nethunter-rustdesk-local.sh" >/dev/null
 grep -F '6a4ae3c5ca257a4278ded72fd17eb2ca4eeb0356a5425e63a3e7fcb0ec6c155c' "$ROOT/scripts/nethunter-rustdesk-install-server.sh" >/dev/null
-if grep -E 'RustDesk2\.toml|vnc-password|OAuth|token=' "$ROOT/scripts/"nethunter-rustdesk-*.sh; then
-  echo "Potential secret/config path embedded in scripts" >&2
+# Config filenames may be referenced for protected rootless staging, but
+# credentials themselves must never be embedded in scripts. The staged
+# identity is shell-owned, mode 0600, beneath a mode-0700 home directory.
+if grep -E 'vnc-password|OAuth|token=|BEGIN (OPENSSH )?PRIVATE KEY|key_pair[[:space:]]*=' "$ROOT/scripts/"nethunter-rustdesk-*.sh; then
+  echo "Potential literal secret embedded in scripts" >&2
   exit 1
 fi
+grep -F 'RustDesk.toml' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
+grep -F 'RustDesk2.toml' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
+grep -F "chmod 600" "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
+grep -F 'chmod 700' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
+echo "ROOTLESS_IDENTITY_STAGING=SECURE_MODE_0600_HOME_0700"
 echo "NETHUNTER_RUSTDESK_STATIC_TESTS=PASS"

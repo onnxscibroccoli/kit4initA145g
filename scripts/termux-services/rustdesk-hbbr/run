@@ -7,17 +7,27 @@ SERVER_DIR="$BASE/server"
 LOG_DIR="$BASE/logs"
 STATE_DIR="$HOME_TERMUX/.local/state/rustdesk-desktop"
 AUTH_FILE="$STATE_DIR/authorized_boot_id"
+ROOTLESS_AUTH_FILE="$STATE_DIR/rootless_authorized_boot_id"
 BIN="$HOME_TERMUX/.local/libexec/rustdesk-server/hbbr"
 PUB_FILE="$SERVER_DIR/id_ed25519.pub"
 mkdir -p "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 chmod 700 "$SERVER_DIR" "$LOG_DIR" "$STATE_DIR"
 exec >> "$LOG_DIR/hbbr.log" 2>&1
 
-authorized() {
+auth_mode() {
   current="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
   auth="$(cat "$AUTH_FILE" 2>/dev/null || true)"
-  [ -n "$current" ] && [ "$auth" = "$current" ]
+  rootless_auth="$(cat "$ROOTLESS_AUTH_FILE" 2>/dev/null || true)"
+  [ -n "$current" ] || { echo none; return; }
+  # The current-boot marker is the authority. Do not probe KSU with su
+  # every two seconds from both runit services; that creates avoidable IPC,
+  # prompts, and latency. Rootful authorization always supersedes rootless.
+  if [ "$auth" = "$current" ]; then echo rootful
+  elif [ "$rootless_auth" = "$current" ]; then echo rootless
+  else echo none
+  fi
 }
+authorized() { [ "$(auth_mode)" != none ]; }
 
 child=""
 stop_child() {
@@ -41,22 +51,29 @@ while [ ! -s "$PUB_FILE" ]; do
   sleep 0.2
 done
 PUB="$(cat "$PUB_FILE")"
-SU_BIN="/data/data/com.termux/files/usr/bin/su"
-FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
-[ -x "$SU_BIN" ] || { echo "HBBR_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
-[ -x "$FIREWALL_MANAGER" ] || { echo "HBBR_FIREWALL=MANAGER_MISSING"; exit 77; }
-n=0
-until "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check" >/dev/null 2>&1; do
-  authorized || { echo "HBBR_GATE=REVOKED_BEFORE_FIREWALL"; exit 0; }
-  n=$((n+1))
-  [ "$n" -lt 100 ] || { echo "HBBR_FIREWALL=NOT_READY; refusing to start relay"; exit 77; }
-  sleep 0.2
-done
-echo "HBBR_FIREWALL=LOCAL_ONLY"
+mode="$(auth_mode)"
+BIND_ADDR=0.0.0.0
+if [ "$mode" = rootful ]; then
+  SU_BIN="/data/data/com.termux/files/usr/bin/su"
+  FIREWALL_MANAGER="$HOME_TERMUX/.local/bin/broccoli-local-rustdesk"
+  [ -x "$SU_BIN" ] || { echo "HBBR_FIREWALL=ROOT_BRIDGE_MISSING"; exit 77; }
+  [ -x "$FIREWALL_MANAGER" ] || { echo "HBBR_FIREWALL=MANAGER_MISSING"; exit 77; }
+  n=0
+  until "$SU_BIN" -M -c "sh '$FIREWALL_MANAGER' firewall check" >/dev/null 2>&1; do
+    authorized || { echo "HBBR_GATE=REVOKED_BEFORE_FIREWALL"; exit 0; }
+    n=$((n+1))
+    [ "$n" -lt 100 ] || { echo "HBBR_FIREWALL=NOT_READY; refusing to start relay"; exit 77; }
+    sleep 0.2
+  done
+  echo "HBBR_FIREWALL=LOCAL_ONLY"
+else
+  BIND_ADDR=127.0.0.1
+  echo "HBBR_FIREWALL=NOT_REQUIRED_LOOPBACK"
+fi
 cd "$SERVER_DIR"
 export RUST_LOG=info
-echo "HBBR_GATE=AUTHORIZED boot_id=$(cat /proc/sys/kernel/random/boot_id)"
-"$BIN" -p 21117 -k "$PUB" &
+echo "HBBR_GATE=AUTHORIZED mode=$mode boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+"$BIN" -b "$BIND_ADDR" -p 21117 -k "$PUB" &
 child=$!
 while kill -0 "$child" 2>/dev/null; do
   if ! authorized; then
