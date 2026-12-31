@@ -35,8 +35,8 @@ Usage:
   kit-nethunter stop   [--rootfs PATH] [--dry-run]
 
 root:  DISU-authorized real UID 0/GID 0 chroot, Android root at /android,
-       proc/sys/dev/devpts mounts, Broccoli DNS resolver at 127.0.0.1.
-proot: PRoot guest UID 0 emulation; host-root writes use KSU direct root when invoked in u:r:ksu:s0, otherwise DISU su.
+       proc/sys/dev/devpts mounts, Broccoli DNS primary 127.0.0.1 with public failover 1.1.1.1/1.0.0.1.
+proot: PRoot guest UID 0 emulation; host-root writes use KSU direct root when invoked in u:r:ksu:s0, otherwise DISU su. DNS uses 127.0.0.1 first, then 1.1.1.1/1.0.0.1 if local DNS is unavailable.
 EOF
 }
 die() { printf 'kit-nethunter: ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
@@ -87,33 +87,6 @@ check_proot() {
   else
     check_broker
     PROOT_ROOT_BRIDGE=disu
-  fi
-}
-
-# PRoot emulates guest UID 0 but cannot bypass Android DAC on the backing
-# rootfs. Kali commonly ships /root as 0700; because PRoot itself runs as the
-# Termux app UID, bash then cannot read /root/.bash_profile. Repair only the
-# guest home directory and its standard shell startup files through DISU.
-prepare_proot_home() {
-  local guest_home="$1/root" qhome command
-  [ -d "$guest_home" ] || return 0
-  if [ -r "$guest_home" ] && [ -x "$guest_home" ] \
-      && { [ ! -f "$guest_home/.bash_profile" ] || [ -r "$guest_home/.bash_profile" ]; } \
-      && { [ ! -f "$guest_home/.bashrc" ] || [ -r "$guest_home/.bashrc" ]; } \
-      && { [ ! -f "$guest_home/.profile" ] || [ -r "$guest_home/.profile" ]; } \
-      && { [ ! -f "$guest_home/.profile" ] || ! grep -q '^PATH=' "$guest_home/.profile" || grep -Fq "$DISU_BIN_GUEST" "$guest_home/.profile"; }; then
-    return 0
-  fi
-  printf -v qhome '%q' "$guest_home"
-  command="home=$qhome; chmod 0755 \"\$home\"; for name in .bash_profile .bashrc .profile; do [ ! -f \"\$home/\$name\" ] || chmod 0644 \"\$home/\$name\"; done; if [ -f \"\$home/.profile\" ] && grep -q '^PATH=' \"\$home/.profile\" && ! grep -Fq '$DISU_BIN_GUEST' \"\$home/.profile\"; then cp -p \"\$home/.profile\" \"\$home/.profile.bak.nh-disu-path.\$(date +%Y%m%d-%H%M%S)\"; sed -i 's|^PATH=|PATH=$DISU_BIN_GUEST:|' \"\$home/.profile\"; fi"
-  log "repairing Kali /root access and preserving the DISU shim in login PATH through DISU"
-  "$DISU_SU" -u 0 -g 0 -c "$command" >/dev/null \
-    || die "cannot make Kali /root readable to the unprivileged PRoot host process" 77
-  [ -r "$guest_home" ] && [ -x "$guest_home" ] \
-    || die "Kali /root remains inaccessible after DISU permission repair" 77
-  if [ -f "$guest_home/.profile" ] && grep -q '^PATH=' "$guest_home/.profile"; then
-    grep -Fq "$DISU_BIN_GUEST" "$guest_home/.profile" \
-      || die "Kali login profile still overrides the DISU shim PATH" 77
   fi
 }
 
@@ -211,7 +184,6 @@ cmd_start() {
       printf 'CMD: %s\n' "$(quote_command "${args[@]}")"
       return 0
     fi
-    prepare_proot_home "$rootfs"
     mkdir -p "$PROOT_TMP_DIR"
     printf 'nameserver %s\n' "$DNS_SERVER" > "$PROOT_RESOLV_CONF"
     if [ "$DNS_SERVER" = 127.0.0.1 ]; then

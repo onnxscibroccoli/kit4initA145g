@@ -20,23 +20,62 @@ spawn_gui_wanted() {
   if [ -z "$v" ] && [ -f "$GUI_POLICY_FILE" ]; then v="$(tr -dc '01' < "$GUI_POLICY_FILE" | head -c 1)"; fi
   case "$v" in 1) printf '1' ;; *) printf '0' ;; esac
 }
-tray_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--tray/ {print $1}'; }
-gui_tree_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server/ {print $1}'; }
+# Only count or signal processes whose root/executable belongs to this Kali rootfs.
+# This prevents a host Android RustDesk app or another user's RustDesk process from
+# being mistaken for the Kali server/GUI.
+pid_in_kali() {
+  local pid="$1" root exe cmd
+  root="$(readlink "/proc/$pid/root" 2>/dev/null || true)"
+  [ "$root" = "$ROOTFS" ] && return 0
+  exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+  case "$exe" in "$ROOTFS"/*) return 0 ;; esac
+  cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+  case "$cmd" in *"$ROOTFS/usr/share/rustdesk/rustdesk"*) return 0 ;; esac
+  return 1
+}
+rustdesk_matching_pids() {
+  local pattern="$1" pid stat comm args
+  while read -r pid stat comm args; do
+    [[ "$pid" =~ ^[0-9]+$ && "$stat" != Z* && "$comm" = rustdesk ]] || continue
+    case "$args" in *"$pattern"*) ;; *) continue ;; esac
+    pid_in_kali "$pid" && printf '%s\n' "$pid"
+  done < <(ps -A -o pid=,stat=,comm=,args=)
+}
+tray_pids() { rustdesk_matching_pids --tray; }
+gui_tree_pids() {
+  local pid stat comm args
+  while read -r pid stat comm args; do
+    [[ "$pid" =~ ^[0-9]+$ && "$stat" != Z* && "$comm" = rustdesk ]] || continue
+    case "$args" in *--server*) continue ;; esac
+    pid_in_kali "$pid" && printf '%s\n' "$pid"
+  done < <(ps -A -o pid=,stat=,comm=,args=)
+}
 stop_gui_tree() {
   local p n
-  for p in $(gui_tree_pids); do kill -TERM "$p" 2>/dev/null || true; done
+  for p in $(gui_tree_pids); do
+    pid_in_kali "$p" && kill -TERM "$p" 2>/dev/null || true
+  done
   n=0
   while [ -n "$(gui_tree_pids || true)" ] && [ "$n" -lt 12 ]; do n=$((n+1)); sleep 0.25; done
-  for p in $(gui_tree_pids); do kill -KILL "$p" 2>/dev/null || true; done
+  for p in $(gui_tree_pids); do
+    pid_in_kali "$p" && kill -KILL "$p" 2>/dev/null || true
+  done
   [ -z "$(gui_tree_pids || true)" ]
 }
 
-server_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 ~ /--server/ {print $1; exit}'; }
+server_pid() { rustdesk_matching_pids --server | head -n 1; }
 # Only the main RustDesk GUI window qualifies; --server and --tray children
 # must never satisfy the GUI health marker.
-gui_pid() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ && $0 !~ /--server|--tray/ {print $1; exit}'; }
-# Enumerate every live RustDesk process so stop verifies server, GUI and tray are gone.
-rustdesk_pids() { ps -A -o pid,stat,comm,args | awk '$3=="rustdesk" && $2 !~ /^Z/ {print $1}'; }
+gui_pid() {
+  local pid stat comm args
+  while read -r pid stat comm args; do
+    [[ "$pid" =~ ^[0-9]+$ && "$stat" != Z* && "$comm" = rustdesk ]] || continue
+    case "$args" in *--server*|*--tray*) continue ;; esac
+    if pid_in_kali "$pid"; then printf '%s\n' "$pid"; return 0; fi
+  done < <(ps -A -o pid=,stat=,comm=,args=)
+}
+# Enumerate only this Kali rootfs's RustDesk processes; never touch the Android app.
+rustdesk_pids() { rustdesk_matching_pids ''; }
 ipc_ready() { [ -S "$IPC_HOST" ] && grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; }
 desktop_profile() {
   local profile
@@ -47,16 +86,14 @@ desktop_profile() {
   esac
 }
 proc_running() {
-  local wanted="$1"
-  ps -A -o pid,args | awk -v wanted="$wanted" -v self="$$" '
-    NR == 1 { next }
-    $1 != self {
-      cmd = $2
-      sub(/^.*\//, "", cmd)
-      if (cmd == wanted) found = 1
-    }
-    END { exit !found }
-  '
+  local wanted="$1" pid comm args cmd
+  while read -r pid comm args; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    cmd="$comm"
+    case "$cmd" in "$wanted") ;; *) continue ;; esac
+    pid_in_kali "$pid" && return 0
+  done < <(ps -A -o pid=,comm=,args=)
+  return 1
 }
 desktop_ready() {
   local profile tree p
@@ -278,7 +315,9 @@ status_root() {
 }
 stop_root() {
   local p n
-  for p in $(rustdesk_pids); do kill "$p" 2>/dev/null || true; done
+  for p in $(rustdesk_pids); do
+    pid_in_kali "$p" && kill -TERM "$p" 2>/dev/null || true
+  done
   n=0
   while [ "$n" -lt 20 ]; do
     if [ -z "$(rustdesk_pids || true)" ] && ! grep -Fq '/tmp/RustDesk-0/ipc' /proc/net/unix; then

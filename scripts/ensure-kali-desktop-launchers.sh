@@ -101,14 +101,58 @@ Categories=System;TerminalEmulator;
 StartupNotify=true
 Keywords=kali;terminal;shell;nethunter;proot;
 DESKTOP
+ANDROID_ROOT_TERMINAL=$(p /usr/local/bin/android-root-terminal)
+mkdir -p "$(dirname "$ANDROID_ROOT_TERMINAL")"
+cat > "$ANDROID_ROOT_TERMINAL" <<'WRAPPER'
+#!/bin/sh
+set -eu
+DISU_SOCKET=/android/data/local/tmp/disu/su.sock
+DISU_CTL=/android/data/local/tmp/disu/bin/disu-ctl
+DISU_SU=/android/data/local/tmp/disu/bin/su
+SELINUX_STATE=$(/android/system/bin/getenforce 2>/dev/null || echo unknown)
+echo "=== Android Root via DISU ==="
+if [ ! -S "$DISU_SOCKET" ] || [ ! -x "$DISU_CTL" ]; then
+  echo "DISU_BROKER=NOT_READY"
+  echo "The broker socket or disu-ctl is unavailable. Run ~/init, then ~/krdnh."
+  exit 69
+fi
+status="$("$DISU_CTL" status 2>&1)" || {
+  echo "DISU_BROKER=NOT_READY"
+  if [ "$SELINUX_STATE" = "Enforcing" ]; then
+    echo "SELinux is Enforcing; the existing init safety gate is blocking the DISU toolbox launch."
+    echo "The launcher will not change SELinux or bypass DISU approval."
+  else
+    echo "The DISU broker is not accepting connections. Run the approved ~/init sequence, then ~/krdnh."
+  fi
+  echo "$status"
+  exit 69
+}
+case "$status" in *admin_uid=10347*) ;; *)
+  echo "DISU_BROKER=UNSAFE_ADMIN_UID"
+  echo "$status"
+  exit 77
+esac
+case "$status" in *allow_all_cli=false*) ;; *)
+  echo "DISU_BROKER=UNSAFE_POLICY"
+  echo "The launcher requires allow_all_cli=false; no policy changes were made."
+  echo "$status"
+  exit 77
+esac
+[ -x "$DISU_SU" ] || { echo "DISU su shim is missing: $DISU_SU" >&2; exit 69; }
+echo "DISU_BROKER=READY admin_uid=10347 allow_all_cli=false"
+exec "$DISU_SU" -u 0 -g 0 -c /system/bin/sh
+WRAPPER
+chmod 0755 "$ANDROID_ROOT_TERMINAL"
+
 cat > "$APPS/android-root-terminal.desktop" <<'DESKTOP'
 [Desktop Entry]
 Version=1.0
 Type=Application
 Name=Android Root Terminal
 GenericName=Android Host Root Shell
-Comment=Open an Android host-root shell through the DISU broker
-Exec=xfce4-terminal --hold --command="/bin/bash -lc 'echo \"=== Android Root via DISU ===\"; export DISU_SOCKET=/android/data/local/tmp/disu/su.sock; exec /android/data/local/tmp/disu/bin/su -u 0 -g 0 -c /system/bin/sh'"
+Comment=Open an Android host-root shell through the default-deny DISU broker
+TryExec=/usr/local/bin/android-root-terminal
+Exec=xfce4-terminal --hold --command=/usr/local/bin/android-root-terminal
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;

@@ -12,6 +12,12 @@ on:
       - 'tests/test-rdc-command-reuse.sh'
       - 'scripts/termux-boot/20-overlay-image-backup'
       - 'scripts/nethunter-rustdesk-start.sh'
+      - 'scripts/nethunter-rustdesk-rootless-supervisor.sh'
+      - 'scripts/nethunter-rustdesk-rootless-guest.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
+      - 'tests/rootless-runtime-layout-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'tests/krdnh-bist.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
       - 'scripts/termux-services/commander/run'
@@ -27,6 +33,12 @@ on:
       - 'scripts/termux/npx-commander-guard.sh'
       - 'tests/test-rdc-command-reuse.sh'
       - 'scripts/nethunter-rustdesk-start.sh'
+      - 'scripts/nethunter-rustdesk-rootless-supervisor.sh'
+      - 'scripts/nethunter-rustdesk-rootless-guest.sh'
+      - 'scripts/nethunter-rustdesk-xstartup.sh'
+      - 'tests/rootless-runtime-layout-static.sh'
+      - 'tests/nethunter-rustdesk-session-static.sh'
+      - 'tests/krdnh-bist.sh'
       - 'scripts/rust-init'
       - 'scripts/firefox-kali'
       - 'scripts/termux-services/rustdesk-desktop/run'
@@ -48,4 +60,10 @@ jobs:
       - name: Validate KRDNH and Android navigation safety
         run: |
           bash tests/test-krdnh-startup-safety.sh
+          bash tests/krdnh-bist.sh
+          bash tests/krdnh-single-pass-static.sh
+          bash tests/rootless-runtime-layout-static.sh
+          bash tests/nethunter-rustdesk-session-static.sh
+          bash tests/nethunter-rustdesk-static.sh
+          bash tests/test-krdnh-desktop-idempotency.sh
           bash tests/test-rdc-command-reuse.sh
