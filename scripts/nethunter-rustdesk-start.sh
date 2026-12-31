@@ -178,8 +178,27 @@ vnc_proot_count() {
 }
 
 start_vnc() {
-  local proot_count
+  local proot_count rootless_status
   proot_count="$(vnc_proot_count)"
+
+  # A rootless session can own the default VNC port before KSU becomes
+  # available. On a manual rootful start, hand off only a positively identified
+  # KRDNH rootless session; never kill an unknown listener.
+  if port_up "$VNC_PORT" && [ "$proot_count" -eq 0 ] && ! x11_up; then
+    rootless_status="$("$ROOTLESS_HELPER_REPO" status 2>/dev/null || true)"
+    if printf '%s\n' "$rootless_status" | grep -q '^ROOTLESS_SESSION=READY$'; then
+      echo "RUSTDESK_ROOTLESS_HANDOFF=TO_ROOTFUL"
+      "$ROOTLESS_HELPER_REPO" stop || {
+        echo "RUSTDESK_ROOTLESS_HANDOFF=STOP_FAILED"
+        return 1
+      }
+      if ! wait_port "$VNC_PORT" down; then
+        echo "RUSTDESK_ROOTLESS_HANDOFF=PORT_STILL_BUSY"
+        return 1
+      fi
+      proot_count=0
+    fi
+  fi
 
   if port_up "$VNC_PORT"; then
     if x11_up; then

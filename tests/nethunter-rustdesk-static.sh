@@ -66,3 +66,6 @@ grep -F "chmod 600" "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
 grep -F 'chmod 700' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
 echo "ROOTLESS_IDENTITY_STAGING=SECURE_MODE_0600_HOME_0700"
 echo "NETHUNTER_RUSTDESK_STATIC_TESTS=PASS"
+
+grep -F 'RUSTDESK_ROOTLESS_HANDOFF=TO_ROOTFUL' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null
+grep -F 'ROOTLESS_SESSION=READY' "$ROOT/scripts/nethunter-rustdesk-start.sh" >/dev/null

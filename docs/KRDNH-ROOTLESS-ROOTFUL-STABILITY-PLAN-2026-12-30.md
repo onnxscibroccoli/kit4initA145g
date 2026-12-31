@@ -74,3 +74,5 @@ The earlier inspection row showing closed ports is superseded by the subsequent 
 - Device storage reported 98% used with approximately 2.5 GB free. This is a separate performance risk; no cleanup was performed in this task.
 
 **Status update:** IMPLEMENTED and locally verified; publication to GitHub and CI result remain pending.
+
+- Rootless-to-rootful handoff: when a manual rootful start finds the default VNC port occupied, it now asks the canonical rootless supervisor for a positive READY identity, stops only that owned rootless session, waits for the port to close, then starts the rootful desktop. Unknown listeners remain untouched. Static regression coverage was added.
