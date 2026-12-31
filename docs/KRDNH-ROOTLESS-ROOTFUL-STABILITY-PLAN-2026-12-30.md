@@ -1,7 +1,7 @@
 # KRDNH Rootless/Rootful Stability Plan — 2026-12-30
 
-**Status:** IN_PROGRESS  
-**Branch:** `fix/krdnh-rootless-rustdesk-20261230`  
+**Status:** IMPLEMENTED; local verification complete; GitHub CI pending
+**Branch:** fix/krdnh-rootless-rustdesk-20261230
 **Scope:** KRDNH, Kali RustDesk host, local RustDesk rendezvous/relay, and safe reconnect behavior. Grok autonomy coordination is tracked separately in GitHub issue #25.
 
 ## Required outcomes
